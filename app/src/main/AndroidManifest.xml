@@ -125,6 +125,16 @@
             android:enabled="true"
             android:exported="true"
             android:permission="android.permission.INTERNET" />
+        <!-- Pictures saved from a page, handed to other apps to share or paste. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.pictures"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/picture_paths" />
+        </provider>
         <!-- Read aloud (from obsi-core): the media notification and lock screen controls. Declared per app,
              because ObsiTube and the others have their own player service. -->
         <service

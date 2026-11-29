@@ -274,6 +274,9 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     val pictures = rememberPicturesReady(built, imageWidth)?.let { if (settings.showPictures) it else emptyMap() }
 
     var tview by remember { mutableStateOf<TranscriptView?>(null) }
+    // The picture under a held finger, by its place in the text. Its menu opens on it.
+    var heldPicture by remember(videoId) { mutableStateOf<Int?>(null) }
+    val imageUrls = remember(built) { built?.images?.toMap().orEmpty() }
     // Listen: the page is read out loud, it keeps going with the screen off, and the spoken word is lit.
     val pageListen = rememberPageListen(videoId, video.meta.title, video.meta.siteName, built)
     val listen = pageListen.engine
@@ -421,7 +424,12 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             tv.onErase = { a, bb ->
                                 app.library.edit(videoId) { it.copy(highlights = Highlights.erase(it.highlights, d.words, d::plainText, a, bb)) }
                             }
-                            tv.bind(d, style, b.styles, pics, imageWidth)
+                            // A picture held down opens its own menu: keep it, share it, copy it.
+                            tv.onImageLongPress = { at, _ ->
+                                heldPicture = at
+                                true
+                            }
+                            tv.bind(d, style, b.styles, pics, imageWidth, imageUrls)
                             colors?.let { tv.applyHighlights(it, runs.orEmpty()) }
                             noted?.let { tv.applyNotes(it) }
                         },
@@ -614,6 +622,19 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         }
 
         if (showReading) ReadingSheet(onDismiss = { showReading = false })
+
+        // A picture you held down: what you can do with it.
+        val held = heldPicture
+        val heldPic = held?.let { pictures?.get(it) }
+        if (held != null && heldPic != null) {
+            PictureSheet(
+                bitmap = heldPic,
+                url = imageUrls[held],
+                title = video.meta.siteName.ifBlank { video.meta.title },
+                onSaid = { message -> scope.launch { snackbar.showSnackbar(message) } },
+                onDismiss = { heldPicture = null },
+            )
+        }
 
         // The link card goes over everything, the top bar too.
         LinkPeek(peekUrl, style.copy(topPx = -1), imageWidth, onClose = { peekUrl = null })
