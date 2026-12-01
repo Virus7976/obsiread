@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import app.obsi.core.data.TextIndex
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -100,7 +101,18 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
 
     val all by produceState(emptyList<Hit>(), query, videos, playlists) {
         delay(30)
-        value = withContext(Dispatchers.Default) { LibrarySearch.search(query, videos, playlists) }
+        value = withContext(Dispatchers.Default) {
+            val titled = videos.associateBy { it.meta.id }
+            // Inside the full text: the phrase as you typed it.
+            val inside = runCatching { app.textIndex.search(query, videos.map { TextIndex.Item(it.meta.id, true) }) }.getOrDefault(emptyList()).mapNotNull { f ->
+                val v = titled[f.id] ?: return@mapNotNull null
+                Hit(
+                    HitKind.Text, v.meta.title, Place.label(f.at, v.meta.words), snippet = f.snippet,
+                    snippetMatch = f.matchStart until (f.matchStart + f.matchLen), score = 30.0, videoId = f.id, sec = f.at,
+                )
+            }
+            LibrarySearch.search(query, videos, playlists) + inside
+        }
     }
     // The other Obsi apps answer too, so one search finds everything.
     val others = rememberOtherHits(query)
@@ -111,7 +123,7 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
         if (query.isNotBlank()) app.settings.update { it.copy(recentSearches = (listOf(query.trim()) + it.recentSearches).distinct().take(12)) }
         when (h.kind) {
             HitKind.Video -> nav.openVideo(h.videoId)
-            HitKind.Highlight -> {
+            HitKind.Highlight, HitKind.Text -> {
                 // Start the reader at the highlight. A video that is already playing is moved there now.
                 app.library.edit(h.videoId) { it.copy(positionSec = h.sec) }
                 app.pendingSeek.value = h.videoId to h.sec
@@ -179,6 +191,7 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
 private fun kindLabel(k: HitKind) = when (k) {
     HitKind.Video -> "Articles"
     HitKind.Highlight -> "Highlights"
+    HitKind.Text -> "In articles"
     HitKind.Playlist -> "Lists"
     HitKind.Channel -> "Channels"
 }
@@ -254,6 +267,7 @@ private fun HitRow(h: Hit, onClick: () -> Unit) {
                 // The colour you marked it in, the same bar as on the highlights page.
                 Box(Modifier.padding(top = 3.dp).size(width = 4.dp, height = 34.dp).clip(RoundedCornerShape(2.dp)).background(c))
             }
+            HitKind.Text -> Box(Modifier.padding(top = 3.dp).size(width = 4.dp, height = 34.dp).clip(RoundedCornerShape(2.dp)).background(scheme.outlineVariant))
             HitKind.Playlist -> Box(Modifier.size(38.dp).clip(CircleShape).background(scheme.tertiaryContainer), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.QueueMusic, null, tint = scheme.onTertiaryContainer, modifier = Modifier.size(20.dp))
             }
@@ -263,7 +277,7 @@ private fun HitRow(h: Hit, onClick: () -> Unit) {
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            if (h.kind == HitKind.Highlight) {
+            if (h.kind == HitKind.Highlight || h.kind == HitKind.Text) {
                 // The words come first, because they are what you were looking for.
                 h.snippet?.let { s ->
                     Text(

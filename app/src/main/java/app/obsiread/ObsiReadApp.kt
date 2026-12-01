@@ -44,6 +44,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     override lateinit var settings: SettingsStore
         private set
     lateinit var library: Library
+    /** The full text of every transcript or article, for search. */
+    lateinit var textIndex: app.obsi.core.data.TextIndex
         private set
     override lateinit var updates: SelfUpdate
         private set
@@ -87,6 +89,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         // PdfBox reads where the pictures sit on a PDF page. It needs its own files found first.
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
         app.obsi.core.Brand.init(app.obsi.core.ObsiApp.Read)
+        app.obsi.core.ObsiStart.onCreate(this)
         app.obsi.core.share.SharedHighlights.source = ::sharedHighlights
         app.obsi.core.share.SharedSetup.source = { app.obsi.core.share.SharedSetup.of(settings.value) }
         app.obsi.core.share.SharedStyle.source = { app.obsi.core.share.ObsiStyle.of(settings.value) }
@@ -95,15 +98,24 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         app.obsi.core.share.SharedSearch.source = { q ->
             app.obsiread.data.LibrarySearch.search(q, library.articles.value, playlists.all.value).mapNotNull { h ->
                 when (h.kind) { app.obsiread.data.HitKind.Video -> hitFor(h, "item"); app.obsiread.data.HitKind.Highlight -> hitFor(h, "highlight"); else -> null }
+            } + runCatching { textIndex.search(q, library.articles.value.map { app.obsi.core.data.TextIndex.Item(it.meta.id, true) }, perItem = 2, limit = 20) }.getOrDefault(emptyList()).mapNotNull { f ->
+                val v = library.get(f.id) ?: return@mapNotNull null
+                app.obsi.core.share.SharedHit(app.obsi.core.ObsiApp.Read, "text", v.meta.title, "", f.snippet, f.id, f.at.toString(), 30.0)
             }
         }
         settings = SettingsStore(this)
         vaults = VaultStore(this) { settings.value.vaultFolders }
         updates = SelfUpdate(this, settings)
         library = Library(this)
+        textIndex = app.obsi.core.data.TextIndex(java.io.File(filesDir, "text-index"), { null }, { library.bodyStamp(it) }, { id -> library.loadBody(id)?.let { org.jsoup.Jsoup.parse(it).text() } })
         reviews = app.obsiread.data.Reviews(this)
         feeds = app.obsiread.data.FeedStore(this)
         playlists = Playlists(this)
+        // The same library on every device, through files in the vault.
+        app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("playlists", app.obsi.core.data.Playlist.serializer(), { it.id }, { playlists.all.value }, { playlists.replaceAll(it) }, playlists.all))
+        app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("review", app.obsi.core.data.ReviewCard.serializer(), { it.id }, { reviews.cards.value.values.toList() }, { reviews.replaceAll(it) }, reviews.cards))
+        app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("library", app.obsiread.data.Article.serializer(), { it.meta.id }, { library.articles.value }, { library.replaceAll(it) }, library.articles))
+        app.obsi.core.share.DeviceSync.start(this)
         queue = PlayQueue(settings)
         appScope.launch {
             settings.state.map { it.reviewReminder to it.reviewHour }.distinctUntilChanged().collect { (on, hour) ->

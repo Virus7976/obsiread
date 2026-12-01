@@ -33,6 +33,12 @@ class Library(private val context: Context) :
 
     fun get(id: String): Article? = _state.value.firstOrNull { it.meta.id == id }
 
+    /** Puts in the whole list at once (another device's changes). */
+    fun replaceAll(list: List<Article>) {
+        _state.value = list
+        persist(list)
+    }
+
     fun upsert(video: Article) {
         _state.update { list ->
             val without = list.filterNot { it.meta.id == video.meta.id }
@@ -55,6 +61,9 @@ class Library(private val context: Context) :
     }
 
     private fun bodyDir() = File(context.filesDir, "articles").also { it.mkdirs() }
+
+    /** When an article's text was last saved, so search reads it again. */
+    fun bodyStamp(id: String): Long = bodyDir().listFiles { f -> f.name.startsWith("$id.") }?.maxOfOrNull { it.lastModified() } ?: 0L
 
     /** The cleaned article, as HTML. It is kept apart from the list so the list stays small. */
     fun saveBody(id: String, html: String) {
