@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Edit
 import app.obsi.core.speech.ReadAloud
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInNew
@@ -201,6 +202,7 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Art
     // Looking costs nothing. A choice that needs the video in the library puts it there first.
     fun act(block: () -> Unit) { if (inLib) block() }
     var confirmRemove by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
     var newPlaylist by remember { mutableStateOf(false) }
 
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
@@ -271,6 +273,11 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Art
                 if (videoNote(app, v) != null) {
                     RowDivider()
                     ListRow(Icons.Rounded.Description, "Open note") { if (openVideoNote(ctx, app, v)) onDismiss() }
+                }
+                // A saved page or file can come back with a name that makes no sense. This fixes it.
+                if (inLib) {
+                    RowDivider()
+                    ListRow(Icons.Rounded.Edit, "Change the name") { renaming = true }
                 }
                 // Audio to listen with no internet. Only for a voice that needs the internet.
                 val listen = remember { ReadAloud.get(ctx) }
@@ -367,7 +374,40 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Art
         },
     )
 
+    if (renaming) RenameDialog(
+        title = v.meta.title,
+        onDismiss = { renaming = false },
+        onSave = { name -> app.library.edit(videoId) { it.copy(meta = it.meta.copy(title = name)) }; renaming = false },
+    )
+
     if (confirmRemove) RemoveVideoDialog(onKeep = { confirmRemove = false }, onRemove = { confirmRemove = false; app.removeVideo(videoId); onDismiss() })
+}
+
+/** A page or a file can arrive with a name that means nothing. This lets the reader fix it. */
+@Composable
+fun RenameDialog(title: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf(title) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Change the name") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = false,
+                maxLines = 4,
+                placeholder = { Text("A name you will know") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { val name = text.trim(); if (name.isNotEmpty()) onSave(name) },
+                enabled = text.trim().isNotEmpty() && text.trim() != title,
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** One question, asked the same way wherever a video can be removed. */
