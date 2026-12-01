@@ -59,6 +59,7 @@
 | **The Web Clipper reader** | Pages are read by [Defuddle](https://github.com/kepano/defuddle), the same reader inside Obsidian Web Clipper. |
 | **Real pages** | The page loads in the phone's own browser engine, so pages that build themselves with scripts read the way you see them. |
 | **Pictures in place** | The article's own pictures show where they belong. Nothing extra is added. |
+| **Files, not only pages** | Tap **Add a file** to read a PDF, Word file, slides, sheets, an EPUB or plain text from the phone, or paste a link to one. Pictures and diagrams stay where they belong, and a PDF can be shown as pages. |
 | **Hold a picture** | Press and hold a picture: see it bigger, save it to the phone, save it to your vault, share it, or copy it. |
 | **Contents** | Tap the time left at the bottom to see every heading. The one you are on is marked. Tap one to jump there. |
 | **Comments in full** | Forums and comment threads load every reply. Each reply sits under the one it answers. |

@@ -68,6 +68,11 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
 
     val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
 
+    /** Downloading a PDF, and asking a server what it has. */
+    private val client: okhttp3.OkHttpClient by lazy {
+        okhttp3.OkHttpClient.Builder().build()
+    }
+
     /** A highlight picked in search: the reader scrolls to it when it opens. Article id and word. */
     val pendingSeek = MutableStateFlow<Pair<String, Double>?>(null)
 
@@ -79,6 +84,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
 
     override fun onCreate() {
         super.onCreate()
+        // PdfBox reads where the pictures sit on a PDF page. It needs its own files found first.
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
         app.obsi.core.Brand.init(app.obsi.core.ObsiApp.Read)
         app.obsi.core.share.SharedHighlights.source = ::sharedHighlights
         app.obsi.core.share.SharedSetup.source = { app.obsi.core.share.SharedSetup.of(settings.value) }
@@ -163,6 +170,11 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     suspend fun addFromUrl(url: String): String {
         val id = Clipper.idFor(url)
         if (library.get(id) != null) return id
+        // A link to a document is downloaded instead of read as a page.
+        if (app.obsiread.data.DocStore.looksLikeDoc(url)) {
+            addDocFromUrl(url)?.let { return it }
+            throw java.io.IOException("Could not download that file.")
+        }
         clipping.update { it + (url to "Reading the page…") }
         try {
             val found = app.obsiread.web.WebReader(this).read(url)
@@ -173,10 +185,71 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             library.upsert(Article(meta = clipped.meta, addedAt = System.currentTimeMillis()))
             keepAudio(clipped.meta.id)
             return clipped.meta.id
+        } catch (e: Throwable) {
+            // Some addresses answer with a file rather than a page: take it that way.
+            val page = addDocFromUrl(url)
+            if (page != null) return page
+            throw e
         } finally {
             clipping.update { it - url }
         }
     }
+
+    /** Adds a document from its web address: downloads it, then reads it into the library. */
+    suspend fun addDocFromUrl(url: String): String? {
+        val id = app.obsiread.data.DocStore.idForUrl(url)
+        if (library.get(id) != null) return id
+        val ext = app.obsiread.data.DocStore.ext(url)
+        clipping.update { it + (url to "Downloading the file…") }
+        try {
+            val file = app.obsiread.data.DocStore.target(this, id, ext)
+            val got = withContext(Dispatchers.IO) {
+                app.obsiread.data.DocStore.download(url, file, client)
+            } ?: run { file.delete(); return null }
+            return withContext(Dispatchers.Default) {
+                keepDoc(got, id, ext, app.obsiread.data.DocStore.title(url, ext), url)
+            }
+        } finally {
+            clipping.update { it - url }
+        }
+    }
+
+    /**
+     * Adds a document picked on the phone or shared from another app. Returns the article id, or throws
+     * with a message that can be shown.
+     */
+    suspend fun addDocFromUri(uri: android.net.Uri, name: String?): String {
+        val taken = withContext(Dispatchers.IO) { app.obsiread.data.DocStore.take(this@ObsiReadApp, uri, name) }
+            ?: throw java.io.IOException("That file could not be read.")
+        val (id, title, ext) = taken
+        if (library.get(id) != null) return id
+        return withContext(Dispatchers.Default) {
+            val file = app.obsiread.data.DocStore.file(this@ObsiReadApp, id) ?: throw java.io.IOException("That file could not be read.")
+            keepDoc(file, id, ext, title, "")
+        }
+    }
+
+    /** Reads a document already in the folder into the library, and returns the article id. */
+    private fun keepDoc(file: java.io.File, id: String, ext: String, title: String, url: String): String {
+        val entry = app.obsiread.data.DocStore.entry(this, id, ext, title, url)
+            ?: throw java.io.IOException("That file has no readable text.")
+        val (meta, html) = entry
+        library.saveBody(meta.id, html)
+        library.upsert(Article(meta = meta, addedAt = System.currentTimeMillis()))
+        // A document can run to hundreds of pages, so its voice is made only when it is asked for.
+        return meta.id
+    }
+
+    /** Reads a document again, from the file already on the phone. */
+    private suspend fun rebuildDoc(a: Article) {
+        val entry = withContext(Dispatchers.Default) {
+            app.obsiread.data.DocStore.entry(this@ObsiReadApp, a.meta.id, a.meta.docExt, a.meta.title, a.meta.url)
+        } ?: return
+        val (meta, html) = entry
+        library.saveBody(a.meta.id, html)
+        library.edit(a.meta.id) { it.copy(meta = meta.copy(id = a.meta.id)) }
+    }
+
 
     /** Saves a page Defuddle already read, from the app's own browser. Returns the article id. */
     suspend fun addFound(found: String, url: String): String {
@@ -195,6 +268,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     /** Reads the page again, for an article that changed. Highlights stay by their words. */
     suspend fun refresh(id: String) {
         val a = library.get(id) ?: return
+        // A PDF does not change on the web: read the file that is already here.
+        if (a.meta.doc) return rebuildDoc(a)
         val found = app.obsiread.web.WebReader(this).read(a.meta.url)
         val clipped = withContext(Dispatchers.Default) { Clipper.fromDefuddle(found, a.meta.url) }
         library.saveBody(id, clipped.html)
@@ -210,6 +285,9 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         val listen = app.obsi.core.speech.ReadAloud.peek()
         if (listen != null) { if (listen.ui.value.docId == id) listen.stop(); listen.removeKept(id) }
         else appScope.launch { app.obsi.core.speech.KeptAudio.delete(this@ObsiReadApp, id) }
+        // A PDF's own file and its pictures go too.
+        app.obsiread.data.DocStore.file(this, id)?.delete()
+        app.obsiread.data.DocStore.pictureDir(this, id).deleteRecursively()
     }
 
     fun setDone(id: String, done: Boolean) {

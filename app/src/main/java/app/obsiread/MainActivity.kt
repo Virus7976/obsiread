@@ -18,6 +18,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.obsiread.data.Clipper
 import app.obsiread.ui.AppRoot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private var incoming by mutableStateOf<String?>(null)
@@ -32,6 +35,8 @@ class MainActivity : ComponentActivity() {
         // Opened only to pass a link on: step out of the way.
         if (routedAway) { finish(); return }
         openFrom(intent)
+        // A PDF shared from Files or any other app: read it, then open it.
+        if (savedInstanceState == null) fileFrom(intent)?.let { addDoc(app, it) }
         if (intent?.getBooleanExtra(ReviewReminder.EXTRA_REVIEW, false) == true) app.openReview.value = true
         setContent {
             AppRoot(app, incoming) { incoming = null }
@@ -44,7 +49,42 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(ReviewReminder.EXTRA_REVIEW, false)) (application as ObsiReadApp).openReview.value = true
         linkFrom(intent)?.let { incoming = it }
         openFrom(intent)
+        fileFrom(intent)?.let { addDoc(application as ObsiReadApp, it) }
     }
+
+    /** Reads a PDF another app shared, then opens it. A file that cannot be read says why. */
+    private fun addDoc(app: ObsiReadApp, uri: android.net.Uri) {
+        app.appScope.launch {
+            runCatching { app.addDocFromUri(uri, fileName(uri)) }
+                .onSuccess { id -> app.openItem.value = id to -1.0 }
+                .onFailure { e ->
+                    val said = HttpWords.error(e, "Could not read that file.")
+                    withContext(Dispatchers.Main) {
+                        android.widget.Toast.makeText(this@MainActivity, said, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+        }
+    }
+
+    /** The file a share or an open sent, when it is one: a PDF shared from another app. */
+    private fun fileFrom(intent: Intent?): android.net.Uri? {
+        intent ?: return null
+        return when (intent.action) {
+            Intent.ACTION_SEND -> {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri
+            }
+            Intent.ACTION_VIEW -> intent.data?.takeIf { intent.type == "application/pdf" || it.toString().endsWith(".pdf", true) }
+            else -> null
+        }
+    }
+
+    /** The name the file has in the app that shared it. */
+    private fun fileName(uri: android.net.Uri): String? = runCatching {
+        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
 
     /** A web address shared from a browser or any other app. Shared text often has the title first. */
     private fun linkFrom(intent: Intent?): String? {

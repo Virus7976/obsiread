@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -168,6 +169,8 @@ import kotlinx.coroutines.coroutineScope
 import coil3.toBitmap
 import coil3.request.allowHardware
 import app.obsiread.data.Place
+import app.obsiread.data.DocStore
+import app.obsiread.doc.Docs
 import app.obsi.core.obsidian.Template
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
@@ -217,6 +220,8 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     var topRowHeight by remember { mutableStateOf(0) }
     var reloads by remember(videoId) { mutableIntStateOf(0) }
     var showReading by remember { mutableStateOf(false) }
+    // A PDF can also be looked at as pages, as it was made.
+    var showPages by remember { mutableStateOf(false) }
     val activity = remember(ctx) {
         var c: android.content.Context = ctx
         while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
@@ -578,7 +583,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             trailingIcon = { if (settings.showPictures) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
                             onClick = { menu = false; app.settings.update { it.copy(showPictures = !it.showPictures) } },
                         )
-                        DropdownMenuItem(
+                        if (video.meta.url.isNotBlank()) DropdownMenuItem(
                             text = { Text("Open the web page") },
                             leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) },
                             onClick = { menu = false; openLink(video.meta.url) },
@@ -589,7 +594,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             onClick = { menu = false; share() },
                         )
                         DropdownMenuItem(
-                            text = { Text("Read the page again") },
+                            text = { Text(if (video.meta.doc) "Read the file again" else "Read the page again") },
                             leadingIcon = { Icon(Icons.Rounded.Refresh, null) },
                             onClick = {
                                 menu = false
@@ -604,6 +609,11 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             text = { Text("Tags and more") },
                             leadingIcon = { Icon(Icons.Rounded.Sell, null) },
                             onClick = { menu = false; showActions = true },
+                        )
+                        if (video.meta.docExt == "pdf" && Docs.hasPages(video.meta.docExt)) DropdownMenuItem(
+                            text = { Text("Show the pages") },
+                            leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) },
+                            onClick = { menu = false; showPages = true },
                         )
                         }
                     }
@@ -634,6 +644,12 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 onSaid = { message -> scope.launch { snackbar.showSnackbar(message) } },
                 onDismiss = { heldPicture = null },
             )
+        }
+
+        // A PDF looked at as pages.
+        if (showPages) {
+            val pdf = DocStore.file(ctx, videoId)
+            if (pdf != null && pdf.exists()) PdfPagesDialog(pdf, onClose = { showPages = false })
         }
 
         // The link card goes over everything, the top bar too.

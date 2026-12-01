@@ -1,4 +1,4 @@
-﻿plugins {
+plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -14,8 +14,8 @@ android {
         applicationId = "app.obsiread"
         minSdk = 26
         targetSdk = 36
-        versionCode = 35
-        versionName = "0.11.4"
+        versionCode = 36
+        versionName = "0.11.5"
     }
 
     // The release key never lives in the repo. GitHub passes it in through secrets (see
@@ -113,6 +113,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Cleans the article HTML that Defuddle finds, and turns it into the reader page and Markdown.
     implementation("org.jsoup:jsoup:1.21.1")
+    // Reads where each picture sits on a PDF page, so a PDF shows its pictures where they belong (Apache 2.0).
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 

@@ -629,7 +629,7 @@ private fun EmptyShelf() {
     ) {
         Text("Nothing here yet", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Tap + to paste a web address. Or, in your browser, tap Share and pick ObsiRead.",
+            "Tap + to paste a web address or pick a file. Or, in your browser, tap Share and pick ObsiRead.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

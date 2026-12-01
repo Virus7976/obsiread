@@ -28,3 +28,6 @@
 -dontwarn com.github.MuntashirAkon.**
 -dontwarn org.conscrypt.**
 -dontwarn android.sun.**
+
+# PDF pictures (pdfbox). JPEG 2000 support is optional and not bundled.
+-dontwarn com.gemalto.jp2.**

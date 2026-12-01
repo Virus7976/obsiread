@@ -12,6 +12,8 @@ import app.obsi.core.share.*
 
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +68,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -127,6 +130,19 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
         }
     }
 
+    // A PDF on the phone: picked from Files, or wherever it is kept.
+    val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        error = null
+        busy = true
+        scope.launch {
+            runCatching { app.addDocFromUri(uri, fileName(ctx, uri)) }
+                .onSuccess { id -> onDismiss(); nav.openVideo(id) }
+                .onFailure { error = HttpWords.error(it, "Could not read that file.") }
+            busy = false
+        }
+    }
+
     LaunchedEffect(Unit) {
         if (!initial.isNullOrBlank()) go(initial)
         else { sheet.awaitOpen(); runCatching { focus.requestFocus() } }
@@ -166,6 +182,16 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
                 if (input.isNotBlank() && !busy) Button(onClick = { go(input) }, shapes = ButtonDefaults.shapes()) { Text("Add") }
                 if (input.isNotBlank() && !busy) androidx.compose.material3.OutlinedButton(onClick = { follow(input) }, shapes = ButtonDefaults.shapes()) { Text("Follow") }
             }
+            // A PDF: from the phone, or one saved in another app.
+            FilledTonalButton(
+                onClick = { pickPdf.launch(docTypes) },
+                enabled = !busy,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Icon(Icons.Rounded.Description, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Add a file")
+            }
             if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
                 LoadingIndicator(Modifier.size(40.dp))
                 Spacer(Modifier.width(8.dp))
@@ -179,7 +205,7 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
                 }
             }
             Text(
-                "Tip: in your browser, tap Share and pick ObsiRead.",
+                "Tip: in your browser, tap Share and pick ObsiRead. A file can be picked above, or shared here.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -206,3 +232,26 @@ private fun readClip(ctx: Context): String? {
     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     return cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim()
 }
+
+/** The name a picked file has in the app that owns it, like "Week 3 notes.pdf". */
+private fun fileName(ctx: Context, uri: android.net.Uri): String? = runCatching {
+    ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) else null
+    }
+}.getOrNull()
+
+/** The file types the reader reads itself: documents, books, sheets, slides and plain text. */
+private val docTypes = arrayOf(
+    "application/pdf",
+    "application/epub+zip",
+    "application/rtf",
+    "text/rtf",
+    "text/*",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.ms-powerpoint",
+    "application/vnd.ms-excel",
+    "application/vnd.oasis.opendocument.text",
+)

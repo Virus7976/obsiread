@@ -29,6 +29,12 @@ data class ArticleMeta(
     val words: Int = 0,
     /** The page's language code, like "en". */
     val lang: String = "",
+    /** True when this came from a file on the phone or a document online, not a web page. */
+    val doc: Boolean = false,
+    /** The file's type, like "pdf" or "docx". Empty for a web page. */
+    val docExt: String = "",
+    /** Where the file itself is kept, under the app's files folder. Empty for a web page. */
+    val docPath: String = "",
 ) {
     val thumb: String get() = image
     /** Minutes to read at 230 words a minute. At least 1. */
