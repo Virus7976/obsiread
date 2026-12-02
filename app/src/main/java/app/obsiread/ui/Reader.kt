@@ -32,6 +32,16 @@ import androidx.compose.foundation.border
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.CollectionsBookmark
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.graphics.graphicsLayer
@@ -222,6 +232,26 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     var showReading by remember { mutableStateOf(false) }
     // A PDF can also be looked at as pages, as it was made.
     var showPages by remember { mutableStateOf(false) }
+    // The parts of a real reader: marks, jump, brightness, look up, translate, speed and paragraph modes.
+    var showMarks by remember { mutableStateOf(false) }
+    var marksOnNotes by remember { mutableStateOf(false) }
+    var showJump by remember { mutableStateOf(false) }
+    var showBright by remember { mutableStateOf(false) }
+    var showStats by remember { mutableStateOf(false) }
+    var showVocab by remember { mutableStateOf(false) }
+    var lookup by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var translate by remember { mutableStateOf<String?>(null) }
+    var speedFrom by remember { mutableStateOf<Int?>(null) }
+    var paraFrom by remember { mutableStateOf<Int?>(null) }
+    var autoOn by remember { mutableStateOf(false) }
+    var backTo by remember(videoId) { mutableStateOf<Float?>(null) }
+    var lastMove by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    var pageNow by remember(videoId) { mutableIntStateOf(0) }
+    var pageCount by remember(videoId) { mutableIntStateOf(0) }
+    var measuring by remember(videoId) { mutableStateOf(false) }
+    ReaderBrightness(settings.readerBrightness)
+    ReadTimer({ lastMove }) { ms -> app.library.edit(videoId) { it.copy(readMs = it.readMs + ms) } }
+    LaunchedEffect(videoId) { if (video.startedAt == 0L) app.library.edit(videoId) { it.copy(startedAt = System.currentTimeMillis()) } }
     val activity = remember(ctx) {
         var c: android.content.Context = ctx
         while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
@@ -326,6 +356,28 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     // The headings, each with the first word under it, for the side panel.
     val heads = remember(built) { headingsOf(built) }
     val hereHead = heads.indexOfLast { it.word <= lookWord }
+    // A bookmark remembers the first word on the screen, with its chapter and first words as its name.
+    fun addBookmark() {
+        val d = doc ?: return
+        val w = atWord.coerceAtLeast(0)
+        val chapter = heads.lastOrNull { it.word <= w }?.text
+        val words = d.plainText(w, (w + 12).coerceAtMost(d.words.lastIndex)).trim()
+            .let { t -> if (chapter != null && t.startsWith(chapter)) t.removePrefix(chapter).trim() else t }
+            .split(' ').take(9).joinToString(" ")
+        val label = listOfNotNull(chapter, "\u201C$words\u2026\u201D").joinToString(" \u00B7 ")
+        app.library.edit(videoId) { it.copy(bookmarks = it.bookmarks + Bookmark(word = w, label = label)) }
+    }
+    fun goWord(w: Int) {
+        val tv = tview ?: return
+        backTo = tv.progress()
+        tv.scrollToWord(w)
+    }
+    // The volume keys turn pages, unless a note is open or another mode covers the page.
+    VolumePageTurns(settings.volumeKeysTurn && editingId == null && speedFrom == null && paraFrom == null && !noteFocused) { tview?.page(it) }
+    LaunchedEffect(autoOn, settings.autoScrollSpeed, tview) {
+        val tv = tview ?: return@LaunchedEffect
+        if (autoOn) tv.autoScroll(settings.autoScrollSpeed.toFloat()) else tv.stopAutoScroll()
+    }
 
     fun openLink(url: String) {
         runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -394,7 +446,23 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                                 // Only a tap brings the bars back. Scrolling up never pops them in under your finger.
                                 else if (settings.hideBarsOnScroll && dy > 6) headerHidden = true
                             }
+                            tv.onReady = { ready -> measuring = !ready; if (ready) tv.post { tv.onMoved() } }
+                            tv.tapEdges = settings.tapToTurn
+                            tv.onMoved = {
+                                lastMove = System.currentTimeMillis()
+                                progress = tv.progress()
+                                pageNow = tv.pageNow(); pageCount = tv.pageCount()
+                                tv.firstVisibleWord().let { w -> if (w >= 0) atWord = w }
+                                tv.wordAtScreen(0.33f).let { w -> if (w >= 0) lookWord = w }
+                            }
+                            tv.onAutoScrollStop = { autoOn = false }
+                            tv.onNote = { a, bb -> tv.onPaint(a, bb, settings.highlightColor) }
+                            tv.onLookUp = { text, sentence -> lookup = text to sentence }
+                            tv.onFindText = { q -> searching = true; query = q; matchCount = tv.search(q); matchAt = if (matchCount > 0) 0 else -1 }
+                            tv.onTranslate = { text -> translate = text }
                             tv.onScrollDelta = {
+                                lastMove = System.currentTimeMillis()
+                                pageNow = tv.pageNow(); pageCount = tv.pageCount()
                                 progress = tv.progress()
                                 tv.firstVisibleWord().let { w -> if (w >= 0) atWord = w }
                                 tv.wordAtScreen(0.33f).let { w -> if (w >= 0) lookWord = w }
@@ -415,7 +483,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                                 }
                             }
                             tv.onPaint = { a, bb, color ->
-                                val next = Highlights.apply(video.highlights, d.words, d::plainText, a, bb, color)
+                                val next = Highlights.apply(video.highlights, d.words, d::plainText, a, bb, color, settings.highlightStyle)
                                 app.library.edit(videoId) { it.copy(highlights = next) }
                                 app.settings.update { s -> s.copy(highlightColor = color) }
                                 // Open the note bar on the highlight that was just made, with handles on it.
@@ -481,6 +549,10 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             app.library.edit(videoId) { v -> v.copy(highlights = v.highlights.map { if (it.id == h.id) it.copy(color = c) else it }) }
                             app.settings.update { it.copy(highlightColor = c) }
                         },
+                        onStyle = { st ->
+                            app.library.edit(videoId) { v -> v.copy(highlights = v.highlights.map { if (it.id == h.id) it.copy(style = st) else it }) }
+                            app.settings.update { it.copy(highlightStyle = st) }
+                        },
                         onDelete = {
                             editingId = null
                             app.library.edit(videoId) { v -> v.copy(highlights = v.highlights.filterNot { it.id == h.id }) }
@@ -508,7 +580,10 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         ) {
             ReadingBar(
                 progress = progress,
-                timeLeft = if (progress < 0.01f) "${video.meta.minutes} min read" else timeLeftLabel(progress, video.meta.words),
+                timeLeft = chapterLeft(heads, hereHead, lookWord, doc?.words?.size ?: 0)
+                    ?: if (progress < 0.01f) "${video.meta.minutes} min read" else timeLeftLabel(progress, video.meta.words),
+                onJump = { backTo = progress; showJump = true },
+                showHighlights = false,
                 highlights = video.highlights.size,
                 onHighlights = { showHighlights = true },
                 hasContents = heads.size >= 2,
@@ -516,7 +591,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 hearing = hearingThis,
                 canListen = listenDoc != null,
                 onListen = { listenHere() },
-                onReading = { showReading = true },
+                onReading = null,
                 clipped = video.clippedAt > 0,
                 unsaved = video.highlights.count { it.createdAt > video.clippedAt },
                 onClip = { showSave = true },
@@ -547,9 +622,16 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth().onSizeChanged { if (it.height > 0) topRowHeight = it.height }.background(scheme.background).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
                 Text(
-                    video.meta.siteName, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    if (video.meta.isBook) video.meta.title else video.meta.siteName, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall, color = scheme.onSurfaceVariant,
                 )
+                // A bookmark for this place: filled when the screen holds one. A tap adds it or takes it off.
+                val markHere = video.bookmarks.firstOrNull { b -> atWord >= 0 && b.word in (atWord - 3)..(lookWord.coerceAtLeast(atWord) + 40) }
+                IconButton(onClick = {
+                    if (markHere != null) app.library.edit(videoId) { v -> v.copy(bookmarks = v.bookmarks.filterNot { it.id == markHere.id }) }
+                    else addBookmark()
+                }) { Icon(if (markHere != null) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, if (markHere != null) "Remove bookmark" else "Bookmark this place", tint = if (markHere != null) scheme.primary else scheme.onSurfaceVariant) }
+                IconButton(onClick = { marksOnNotes = false; showMarks = true }) { Icon(Icons.Rounded.CollectionsBookmark, "Bookmarks and highlights") }
                 IconButton(onClick = { searching = !searching }) { Icon(Icons.Rounded.Search, "Find in this article") }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
@@ -561,16 +643,89 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                                 menu = false
                                 if (hearingThis) pageListen.showSheet = true else { listenHere(); pageListen.showSheet = true }
                             },
-                            QuickAction("reading", "Reading", Icons.Rounded.TextFields, on = showReading) { menu = false; showReading = true },
+                            QuickAction("reading", "Text", Icons.Rounded.TextFields, on = showReading, rowLabel = "Text and layout") { menu = false; showReading = true },
                             QuickAction("done", "Done", Icons.Rounded.TaskAlt, on = video.done) { app.setDone(videoId, !video.done) },
                             QuickAction("pictures", "Pictures", Icons.Rounded.Image, on = settings.showPictures) { app.settings.update { it.copy(showPictures = !it.showPictures) } },
                             QuickAction("share", "Share", Icons.Rounded.Share) { menu = false; share() },
                             QuickAction("web", "Web page", Icons.Rounded.OpenInNew) { menu = false; openLink(video.meta.url) },
                         )
+                        val thing = if (video.meta.isBook) "book" else if (video.meta.doc) "file" else "page"
+                        val pages = listOf(
+                            MenuPage("ways", "Ways to read") {
+                                DropdownMenuItem(
+                                    text = { Text("Auto scroll") },
+                                    leadingIcon = { Icon(Icons.Rounded.KeyboardDoubleArrowDown, null) },
+                                    trailingIcon = { if (autoOn) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
+                                    onClick = { menu = false; autoOn = !autoOn; if (autoOn) headerHidden = true },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Speed reading") },
+                                    leadingIcon = { Icon(Icons.Rounded.Speed, null) },
+                                    onClick = { menu = false; speedFrom = atWord.coerceAtLeast(0) },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Paragraph mode") },
+                                    leadingIcon = { Icon(Icons.Rounded.ViewAgenda, null) },
+                                    onClick = { menu = false; paraFrom = tview?.paraAtTop() ?: 0 },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Brightness") },
+                                    leadingIcon = { Icon(Icons.Rounded.LightMode, null) },
+                                    onClick = { menu = false; showBright = true },
+                                )
+                            },
+                            MenuPage("item", "This $thing") {
+                                if (video.meta.url.isNotBlank()) DropdownMenuItem(
+                                    text = { Text("Open the web page") },
+                                    leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) },
+                                    onClick = { menu = false; openLink(video.meta.url) },
+                                )
+                                if (video.meta.url.isNotBlank()) DropdownMenuItem(
+                                    text = { Text("Share the link") },
+                                    leadingIcon = { Icon(Icons.Rounded.Share, null) },
+                                    onClick = { menu = false; share() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Tags and more") },
+                                    leadingIcon = { Icon(Icons.Rounded.Sell, null) },
+                                    onClick = { menu = false; showActions = true },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (video.meta.doc) "Read the file again" else "Read the page again") },
+                                    leadingIcon = { Icon(Icons.Rounded.Refresh, null) },
+                                    onClick = {
+                                        menu = false
+                                        scope.launch {
+                                            runCatching { app.refresh(videoId) }
+                                                .onSuccess { reloads++; snackbar.showSnackbar(if (video.meta.doc) "Read the file again." else "Read the page again.") }
+                                                .onFailure { if (it is WebReader.Check) nav.openBrowser(video.meta.url, CHECK_NOTE) else snackbar.showSnackbar(HttpWords.error(it, "Could not read the page.")) }
+                                        }
+                                    },
+                                )
+                            },
+                        )
                         ActionMenu(
                             quick, settings.quickButtons ?: listOf("find", "contents", "listen", "reading"),
                             onPicked = { keys -> app.settings.update { it.copy(quickButtons = keys) } },
-                        ) { _ ->
+                            pages = pages,
+                            always = listOf("reading"),
+                        ) { open ->
+                        MenuGroupRow("Ways to read", Icons.Rounded.ViewAgenda, if (autoOn) "Auto scroll is on" else "Auto scroll, speed reading, brightness") { open("ways") }
+                        if (video.meta.docExt == "pdf" && Docs.hasPages(video.meta.docExt)) DropdownMenuItem(
+                            text = { Text("Show as PDF") },
+                            leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) },
+                            onClick = { menu = false; showPages = true },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Vocabulary") },
+                            leadingIcon = { Icon(Icons.Rounded.School, null) },
+                            onClick = { menu = false; showVocab = true },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Reading stats") },
+                            leadingIcon = { Icon(Icons.Rounded.BarChart, null) },
+                            onClick = { menu = false; showStats = true },
+                        )
                         DropdownMenuItem(
                             text = { Text("Mark as done") },
                             leadingIcon = { Icon(Icons.Rounded.TaskAlt, null) },
@@ -583,38 +738,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             trailingIcon = { if (settings.showPictures) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
                             onClick = { menu = false; app.settings.update { it.copy(showPictures = !it.showPictures) } },
                         )
-                        if (video.meta.url.isNotBlank()) DropdownMenuItem(
-                            text = { Text("Open the web page") },
-                            leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) },
-                            onClick = { menu = false; openLink(video.meta.url) },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Share the link") },
-                            leadingIcon = { Icon(Icons.Rounded.Share, null) },
-                            onClick = { menu = false; share() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(if (video.meta.doc) "Read the file again" else "Read the page again") },
-                            leadingIcon = { Icon(Icons.Rounded.Refresh, null) },
-                            onClick = {
-                                menu = false
-                                scope.launch {
-                                    runCatching { app.refresh(videoId) }
-                                        .onSuccess { reloads++; snackbar.showSnackbar("Read the page again.") }
-                                        .onFailure { if (it is WebReader.Check) nav.openBrowser(video.meta.url, CHECK_NOTE) else snackbar.showSnackbar(HttpWords.error(it, "Could not read the page.")) }
-                                }
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Tags and more") },
-                            leadingIcon = { Icon(Icons.Rounded.Sell, null) },
-                            onClick = { menu = false; showActions = true },
-                        )
-                        if (video.meta.docExt == "pdf" && Docs.hasPages(video.meta.docExt)) DropdownMenuItem(
-                            text = { Text("Show the pages") },
-                            leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) },
-                            onClick = { menu = false; showPages = true },
-                        )
+                        MenuGroupRow("This $thing", Icons.Rounded.Sell, if (video.meta.url.isNotBlank()) "Share, tags, read it again" else "Tags, read it again") { open("item") }
                         }
                     }
                 }
@@ -628,7 +752,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
             modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).padding(end = 18.dp, bottom = 6.dp),
             enter = fadeIn(), exit = fadeOut(),
         ) {
-            Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = scheme.onSurface.copy(alpha = 0.4f))
+            Text(if (settings.pageInfo && pageCount > 2) "$pageNow / $pageCount" else "${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = scheme.onSurface.copy(alpha = 0.4f))
         }
 
         if (showReading) ReadingSheet(onDismiss = { showReading = false })
@@ -649,8 +773,67 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         // A PDF looked at as pages.
         if (showPages) {
             val pdf = DocStore.file(ctx, videoId)
-            if (pdf != null && pdf.exists()) PdfPagesDialog(pdf, onClose = { showPages = false })
+            if (pdf != null && pdf.exists()) PdfPagesDialog(pdf, video.meta.title, onClose = { showPages = false })
         }
+
+        if (measuring) Box(Modifier.align(Alignment.Center)) { LoadingIndicator() }
+        // While you read: the chapter on top, the page at the bottom. Faint, like a printed book.
+        val longText = pageCount > 2
+        if (settings.pageInfo && barsHidden && longText && built != null && speedFrom == null && paraFrom == null) {
+            heads.getOrNull(hereHead)?.let { h ->
+                Text(h.text, Modifier.align(Alignment.TopStart).padding(top = statusTop + 14.dp, start = 22.dp, end = 22.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelMedium, color = scheme.onSurface.copy(alpha = 0.45f))
+            }
+        }
+        // "Back to 34%" after a jump, until you read on from the new place.
+        val back = backTo
+        if (back != null && kotlin.math.abs(back - progress) > 0.01f && !showJump) {
+            BackToChip("Back to ${(back * 100).toInt()}%", onBack = { backTo = null; tview?.jumpToFraction(back) }, onClose = { backTo = null },
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = statusTop + 64.dp))
+        }
+        if (showMarks) MarksSheet(
+            bookmarks = video.bookmarks, highlights = video.highlights,
+            hereMarked = video.bookmarks.any { it.word == atWord.coerceAtLeast(0) },
+            onAddHere = { addBookmark() },
+            onGoWord = { w -> showMarks = false; goWord(w) },
+            onRemoveBookmark = { b -> app.library.edit(videoId) { v -> v.copy(bookmarks = v.bookmarks.filterNot { it.id == b.id }) } },
+            onDismiss = { showMarks = false }, startOnNotes = marksOnNotes,
+        )
+        if (showJump) {
+            val tv = tview
+            val top = heads.minOfOrNull { it.level } ?: 1
+            val marks = remember(heads, tv, pageCount) { if (tv == null) emptyList() else heads.filter { it.level == top }.map { ChapterMark(it.text, tv.fractionOfWord(it.word).coerceAtLeast(0f)) } }
+            JumpSheet(
+                at = progress, chapters = marks,
+                pageLabel = { f -> tv?.let { "page ${it.pageAt(f)} of ${it.pageCount()}" }.orEmpty() },
+                onJump = { f -> tv?.jumpToFraction(f) },
+                onDismiss = { showJump = false },
+            )
+        }
+        if (showBright) BrightnessSheet(settings.readerBrightness, { v -> app.settings.update { it.copy(readerBrightness = v) } }, onDismiss = { showBright = false })
+        if (showStats) {
+            val df = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+            val minutes = video.readMs / 60_000.0
+            val wordsRead = (progress * video.meta.words).toInt()
+            StatsSheet(video.meta.title, listOfNotNull(
+                "Read" to "${(progress * 100).toInt()}%",
+                "Time spent" to readTimeLabel(video.readMs),
+                if (minutes >= 2 && wordsRead > 0) "Your speed" to "${(wordsRead / minutes).toInt()} words a minute" else null,
+                "Left" to timeLeftLabel(progress, video.meta.words),
+                "Words" to "%,d".format(video.meta.words),
+                if (pageCount > 0) "Pages" to "$pageCount" else null,
+                "Highlights" to "${video.highlights.size}",
+                "Notes" to "${video.highlights.count { it.note.isNotBlank() }}",
+                "Bookmarks" to "${video.bookmarks.size}",
+                if (video.startedAt > 0) "Started" to df.format(java.util.Date(video.startedAt)) else null,
+                if (video.done) "Finished" to df.format(java.util.Date(video.doneAt)) else null,
+            ), onDismiss = { showStats = false })
+        }
+        lookup?.let { (word, sentence) ->
+            LookupSheet(word, sentence, video.meta.title, videoId, video.meta.lang.ifBlank { "en" },
+                onOpenUrl = { url -> lookup = null; if (settings.linksInApp) peekUrl = url else openLink(url) }, onDismiss = { lookup = null })
+        }
+        translate?.let { t -> TranslateSheet(t, onOpenUrl = { url -> translate = null; openLink(url) }, onDismiss = { translate = null }) }
 
         // The link card goes over everything, the top bar too.
         LinkPeek(peekUrl, style.copy(topPx = -1), imageWidth, onClose = { peekUrl = null })
@@ -659,6 +842,24 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
             snackbar,
             Modifier.align(Alignment.BottomCenter).padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 72.dp),
         )
+        // Speed reading and paragraph mode cover the page. Closing one leaves the page where you stopped.
+        speedFrom?.let { from ->
+            val d = doc
+            if (d != null) {
+                val words = remember(d) { d.words.map { d.text.substring(it.charStart, it.charEnd) } }
+                SpeedReader(words, from, settings.speedReadWpm, onWpm = { w -> app.settings.update { it.copy(speedReadWpm = w) } }) { end ->
+                    speedFrom = null
+                    tview?.jumpToWord(end)
+                }
+            }
+        }
+        paraFrom?.let { from ->
+            val paras = remember(built) { tview?.paragraphTexts().orEmpty().filter { it.isNotBlank() } }
+            if (paras.isNotEmpty()) ParagraphReader(paras, from) { end -> paraFrom = null; tview?.followPara(end) }
+            else paraFrom = null
+        }
+        // Your words, over the whole screen, from every Obsi app.
+        if (showVocab) VocabularyScreen(onBack = { showVocab = false }, onOpenUrl = { url -> if (settings.linksInApp) peekUrl = url else openLink(url) })
     }
 
     // A highlight picked in search: show the place it came from.
@@ -830,6 +1031,7 @@ private fun HighlightNoteBar(
     suggestTags: List<String>,
     onTyping: (Boolean) -> Unit,
     onColor: (Int) -> Unit,
+    onStyle: (Int) -> Unit,
     onDelete: () -> Unit,
     onPlay: () -> Unit,
     onClose: () -> Unit,
@@ -917,7 +1119,15 @@ private fun HighlightNoteBar(
                 }
             }
             TagIdeasRow(h.text, suggestTags, tags, { addTag(it) }, open = tagMode, note = text, writing = (noteFocus && imeUp) || linking)
-            if (colorOpen) ColorDots(h.color, Modifier.fillMaxWidth()) { onColor(it); colorOpen = false }
+            if (colorOpen) {
+                ColorDots(h.color, Modifier.fillMaxWidth()) { onColor(it); colorOpen = false }
+                // Fill, underline or a wavy line, like a pen on paper.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                    listOf("Fill", "Underline", "Wavy").forEachIndexed { i, label ->
+                        androidx.compose.material3.FilterChip(h.style == i, { onStyle(i) }, { Text(label) })
+                    }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(40.dp).clip(circle).clickable(onClickLabel = "Change the colour") { colorOpen = !colorOpen },
@@ -981,3 +1191,12 @@ private fun FindBar(query: String, count: Int, at: Int, onQuery: (String) -> Uni
     }
 }
 
+
+
+/** "8 min left in chapter" for a long text with chapters, or null to use the time left in the whole text. */
+internal fun chapterLeft(heads: List<Heading>, here: Int, word: Int, total: Int): String? {
+    if (heads.size < 3 || here < 0 || word < 0) return null
+    val end = heads.getOrNull(here + 1)?.word ?: total
+    val left = ((end - word).coerceAtLeast(0) + 229) / 230
+    return if (left <= 0) null else "$left min left in chapter"
+}

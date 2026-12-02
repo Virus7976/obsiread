@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 
 class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.core.ObsiHost {
     /**
@@ -146,6 +147,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                 appScope.launch { library.edit(id) { it.copy(positionSec = word.toDouble(), playedAt = now) } }
             }
         }
+        // Books read by an older book reader are read again, for chapters, pictures and covers.
+        appScope.launch { kotlinx.coroutines.delay(8_000); upgradeBooks() }
         // Audio that was still being saved when the app closed goes on saving.
         if (app.obsi.core.speech.ListenPrefs(this).queued().isNotEmpty()) {
             app.obsi.core.speech.ReadAloud.get(this).resumeKeeps { listenDoc(it) }
@@ -252,6 +255,91 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         return meta.id
     }
 
+    // ---------- books ----------
+
+    private val bookPrefs by lazy { getSharedPreferences("books", MODE_PRIVATE) }
+
+    /** What the Books tab is doing, like "Adding 3 of 40 books…". Null when it is idle. */
+    val bookWork = MutableStateFlow<String?>(null)
+
+    /** The phone folders you added books from. */
+    fun bookFolders(): List<android.net.Uri> = bookPrefs.getStringSet("folders", emptySet()).orEmpty().map { android.net.Uri.parse(it) }
+
+    /** Adds every EPUB in a phone folder and its folders, keeping their folder names. It is checked again for new books later. */
+    suspend fun addBookFolder(tree: android.net.Uri): Int {
+        runCatching { contentResolver.takePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        bookPrefs.edit().putStringSet("folders", bookPrefs.getStringSet("folders", emptySet()).orEmpty() + tree.toString()).apply()
+        return scanBookFolder(tree)
+    }
+
+    /** Looks in every added folder for books that are new. */
+    suspend fun rescanBookFolders(): Int {
+        var n = 0
+        for (f in bookFolders()) n += runCatching { scanBookFolder(f) }.getOrDefault(0)
+        return n
+    }
+
+    fun forgetBookFolder(tree: android.net.Uri) {
+        bookPrefs.edit().putStringSet("folders", bookPrefs.getStringSet("folders", emptySet()).orEmpty() - tree.toString()).apply()
+        runCatching { contentResolver.releasePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
+
+    private val scanLock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun scanBookFolder(tree: android.net.Uri): Int = scanLock.withLock {
+        withContext(Dispatchers.IO) {
+            val root = androidx.documentfile.provider.DocumentFile.fromTreeUri(this@ObsiReadApp, tree) ?: return@withContext 0
+            bookWork.value = "Looking for books…"
+            val found = ArrayList<Pair<androidx.documentfile.provider.DocumentFile, String>>()
+            fun walk(dir: androidx.documentfile.provider.DocumentFile, path: String, depth: Int) {
+                if (depth > 8) return
+                for (f in dir.listFiles()) {
+                    val name = f.name.orEmpty()
+                    if (name.startsWith(".")) continue
+                    if (f.isDirectory) walk(f, if (path.isEmpty()) name else "$path/$name", depth + 1)
+                    else if (name.endsWith(".epub", true)) found += f to path
+                }
+            }
+            val top = root.name.orEmpty().ifBlank { "Books" }
+            walk(root, top, 0)
+            val skipped = bookPrefs.getStringSet("skipped", emptySet()).orEmpty()
+            val known = library.articles.value.map { it.meta.source }.filter { it.isNotEmpty() }.toSet()
+            val fresh = found.filter { (f, _) -> key(tree, f) !in known && key(tree, f) !in skipped }
+            var added = 0
+            fresh.forEachIndexed { i, (f, shelf) ->
+                bookWork.value = "Adding ${i + 1} of ${fresh.size} books…"
+                runCatching {
+                    val id = addDocFromUri(f.uri, f.name)
+                    library.edit(id) { it.copy(meta = it.meta.copy(shelf = shelf, source = key(tree, f))) }
+                    added++
+                }
+            }
+            bookWork.value = null
+            added
+        }
+    }
+
+    /** Names a book file in an added folder, so the same file is never added twice. */
+    private fun key(tree: android.net.Uri, f: androidx.documentfile.provider.DocumentFile) = tree.toString() + "|" + f.uri.toString() + "|" + f.length()
+
+    /** Puts a book in a folder of the Books tab. */
+    fun setShelf(id: String, shelf: String) = library.edit(id) { it.copy(meta = it.meta.copy(shelf = shelf.trim('/').trim())) }
+
+    /** Books made by an older book reader, and with no highlights yet, are read again from their file. */
+    private suspend fun upgradeBooks() {
+        library.articles.value.filter { it.meta.isBook && it.meta.bookVer < app.obsiread.data.DocStore.BOOK_VER && it.highlights.isEmpty() }.forEach { a ->
+            runCatching {
+                val entry = withContext(Dispatchers.Default) {
+                    app.obsiread.data.DocStore.entry(this@ObsiReadApp, a.meta.id, a.meta.docExt, a.meta.title, a.meta.url)
+                } ?: return@runCatching
+                val (meta, html) = entry
+                library.saveBody(a.meta.id, html)
+                // A book read again starts where it was by the share of the way through, not by an old word number.
+                library.edit(a.meta.id) { it.copy(meta = meta.copy(id = a.meta.id, shelf = a.meta.shelf, source = a.meta.source), positionSec = 0.0) }
+            }
+        }
+    }
+
     /** Reads a document again, from the file already on the phone. */
     private suspend fun rebuildDoc(a: Article) {
         val entry = withContext(Dispatchers.Default) {
@@ -297,6 +385,10 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         val listen = app.obsi.core.speech.ReadAloud.peek()
         if (listen != null) { if (listen.ui.value.docId == id) listen.stop(); listen.removeKept(id) }
         else appScope.launch { app.obsi.core.speech.KeptAudio.delete(this@ObsiReadApp, id) }
+        // A book from an added folder is not added back the next time the folder is checked.
+        library.get(id)?.meta?.source?.takeIf { it.isNotEmpty() }?.let { src ->
+            bookPrefs.edit().putStringSet("skipped", bookPrefs.getStringSet("skipped", emptySet()).orEmpty() + src).apply()
+        }
         // A PDF's own file and its pictures go too.
         app.obsiread.data.DocStore.file(this, id)?.delete()
         app.obsiread.data.DocStore.pictureDir(this, id).deleteRecursively()

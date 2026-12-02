@@ -43,6 +43,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** While a book or article is open, the volume keys can turn its pages. */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        app.obsi.core.ui.ReaderKeys.handle(event) || super.dispatchKeyEvent(event)
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

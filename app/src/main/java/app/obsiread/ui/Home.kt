@@ -53,6 +53,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.ui.graphics.graphicsLayer
@@ -182,10 +183,17 @@ fun HomeScreen(
     val showLibrary = tab == "library" || visibleTabs.size == 1
     val showFeed = false
     val showQueue = tab == "queue"
+    val showBooks = tab == "books"
+    val books = rememberBooksState()
+    val bookWork by app.bookWork.collectAsState()
+    // New books in the folders you added come in once each time the app opens the tab.
+    var booksChecked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(showBooks) { if (showBooks && !booksChecked) { booksChecked = true; app.rescanBookFolders() } }
     OnChanged(tab) { query = ""; page = null }
-    androidx.activity.compose.BackHandler(enabled = query.isNotEmpty() || page != null || openPlaylist != null) {
+    androidx.activity.compose.BackHandler(enabled = query.isNotEmpty() || page != null || openPlaylist != null || (showBooks && books.deep)) {
         when {
             query.isNotEmpty() -> query = ""
+            showBooks && books.deep -> books.back()
             openPlaylist != null -> openPlaylist = null
             else -> page = null
         }
@@ -223,6 +231,7 @@ fun HomeScreen(
                 settings.vaultFolders.keys.forEach { app.vaults.refresh(it, force = true) }
                 app.updates.check()
                 scope.launch { app.feeds.check(0) }
+                scope.launch { app.rescanBookFolders() }
                 scope.launch { kotlinx.coroutines.delay(900); refreshing = false }
             },
             state = pullState,
@@ -260,14 +269,17 @@ fun HomeScreen(
                     )
                     // Small round buttons, like Apple's. Search sits by the tabs when there are tabs.
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(end = 12.dp)) {
-                        RoundButton(Icons.Rounded.Add, "Add a page") { addInitial = null; addOpen = true }
+                        if (showBooks) RoundButton(Icons.Rounded.Add, "Add books") { books.addOpen.value = true }
+                        else RoundButton(Icons.Rounded.Add, "Add a page") { addInitial = null; addOpen = true }
                         if (visibleTabs.size <= 1) RoundButton(Icons.Rounded.Search, "Search everything") { searchOpen = true }
                         RoundButton(Icons.Rounded.Settings, "Settings", onSettings)
                     }
                 }
             }
 
-            val libraryVideos = videos.filter { it.playlistId.isEmpty() }
+            // Books live in their own tab.
+            val libraryVideos = videos.filter { it.playlistId.isEmpty() && !it.meta.isBook }
+            val bookList = videos.filter { it.meta.isBook }
             val inPlaylist = showLibrary && openPlaylist != null && playlists.any { it.id == openPlaylist }
             val searching = query.isNotBlank()
             val browsing = showLibrary && !inPlaylist && !searching && page == null
@@ -314,6 +326,7 @@ fun HomeScreen(
             // The search icon covers everything you saved. A box here is only for a long list of this one kind.
             val listSize = when {
                 showQueue -> queue.size
+                showBooks -> bookList.size
                 inPlaylist -> playlists.firstOrNull { it.id == openPlaylist }?.videoIds?.size ?: 0
                 page == "playlists" -> playlists.size
                 page == "resume" -> resumeAll.size
@@ -325,6 +338,7 @@ fun HomeScreen(
                     query, { query = it },
                     when {
                         showQueue -> "Search the queue"
+                        showBooks -> "Search your books"
                         openPlaylist != null -> "Search this list"
                         else -> "Search this list"
                     },
@@ -338,6 +352,8 @@ fun HomeScreen(
                 onClear = { app.queue.clear() }, onRemove = { app.queue.remove(it) },
                 onMore = { actionsInPlaylist = false; actionsFor = it },
             )
+
+            if (showBooks) booksTab(bookList, books, bookWork, query, onOpen)
 
             if (inPlaylist) playlistsTab(
                 playlists = playlists, videos = if (query.isBlank()) videos else videos.filter { it.matchesQuery(query) }, openId = openPlaylist,
@@ -465,6 +481,9 @@ fun HomeScreen(
             onDismiss = { addOpen = false; addInitial = null },
             onPlaylist = { openPlaylist = it; tabRequest = "library" },
         )
+
+        if (books.addOpen.value) AddBooksSheet(onDismiss = { books.addOpen.value = false }, onMessage = { m -> scope.launch { snackbar.showSnackbar(m) } })
+        books.bookFor.value?.let { id -> BookSheet(id, onOpen = onOpen, onMore = { actionsInPlaylist = false; actionsFor = it }, onDismiss = { books.bookFor.value = null }) }
 
         actionsFor?.let { id -> VideoActionsSheet(id, inPlaylist = actionsInPlaylist, pending = actionsMeta, onDismiss = { actionsFor = null }) }
 
@@ -738,6 +757,7 @@ private fun BottomTabs(ids: List<String>, selected: String, queueCount: Int, onS
 
 private fun tabIcon(id: String) = when (id) {
     "queue" -> Icons.AutoMirrored.Rounded.PlaylistPlay
+    "books" -> Icons.AutoMirrored.Rounded.MenuBook
     else -> Icons.Rounded.AutoStories
 }
 

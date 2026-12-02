@@ -107,6 +107,7 @@ object DocStore {
     fun entry(context: Context, id: String, ext: String, title: String, url: String = ""): Pair<ArticleMeta, String>? {
         val file = file(context, id) ?: return null
         val dir = pictureDir(context, id)
+        if (ext == "epub") return book(file, dir, id, title, url)
         val html = Docs.build(file, ext, dir) ?: return null
         val words = Markdown.from(html).split(Regex("\\s+")).count { it.isNotBlank() }
         // The first picture of the file makes a cover for the library card.
@@ -122,6 +123,33 @@ object DocStore {
             doc = true,
             docExt = ext,
             docPath = (file.parentFile?.name ?: "docs") + "/" + file.name,
+        )
+        return meta to html
+    }
+
+    /** The version of the book reader. Raise it when [book] makes different text, so old books are read again. */
+    const val BOOK_VER = 1
+
+    /** An EPUB: its own name, author, cover and series, and its chapters in order. */
+    private fun book(file: File, dir: File, id: String, title: String, url: String): Pair<ArticleMeta, String>? {
+        val b = app.obsi.core.data.Epub.read(file, dir) ?: return null
+        val html = b.html
+        val words = Markdown.from(html).split(Regex("\\s+")).count { it.isNotBlank() }
+        val meta = ArticleMeta(
+            id = id,
+            title = b.title.ifBlank { title },
+            author = b.author,
+            url = url,
+            site = "EPUB",
+            image = b.cover?.let { android.net.Uri.fromFile(it).toString() }.orEmpty(),
+            words = words,
+            lang = b.language.take(2).lowercase(),
+            doc = true,
+            docExt = "epub",
+            docPath = (file.parentFile?.name ?: "docs") + "/" + file.name,
+            series = b.series,
+            seriesIndex = b.seriesIndex,
+            bookVer = BOOK_VER,
         )
         return meta to html
     }

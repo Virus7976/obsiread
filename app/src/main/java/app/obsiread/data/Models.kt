@@ -35,7 +35,18 @@ data class ArticleMeta(
     val docExt: String = "",
     /** Where the file itself is kept, under the app's files folder. Empty for a web page. */
     val docPath: String = "",
+    /** A book's folder in the Books tab, like "Fantasy/Tolkien". Empty is the top. */
+    val shelf: String = "",
+    /** A book's series and its number in it. */
+    val series: String = "",
+    val seriesIndex: Double = 0.0,
+    /** Where a book came from on the phone (a folder you added), so it is not added twice. */
+    val source: String = "",
+    /** Which version of the book reader made this text. A book made by an older one is read again. */
+    val bookVer: Int = 0,
 ) {
+    /** True for an EPUB book: it lives in the Books tab. */
+    val isBook: Boolean get() = doc && docExt == "epub"
     val thumb: String get() = image
     /** Minutes to read at 230 words a minute. At least 1. */
     val minutes: Int get() = ((words + 229) / 230).coerceAtLeast(1)
@@ -66,6 +77,12 @@ data class Article(
     val doneAt: Long = 0L,
     /** Last time it played, so what you just watched comes first. */
     val playedAt: Long = 0L,
+    /** Places you marked to come back to. */
+    val bookmarks: List<app.obsi.core.data.Bookmark> = emptyList(),
+    /** Time spent reading it, in milliseconds. */
+    val readMs: Long = 0L,
+    /** When you first opened it. */
+    val startedAt: Long = 0L,
 ) {
     val done: Boolean get() = doneAt > 0
 
