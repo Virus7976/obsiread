@@ -1,5 +1,10 @@
 package app.obsiread.ui
 
+import app.obsi.core.ui.ListRow
+import app.obsi.core.ui.GroupCard
+import app.obsi.core.ui.SheetHeader
+import app.obsi.core.ui.ChoiceStep
+import app.obsi.core.ui.SheetPages
 import app.obsi.core.ui.Report
 import app.obsi.core.ui.Reports
 import android.net.Uri
@@ -43,8 +48,8 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.obsi.core.ui.DrawerMenu
+import app.obsi.core.ui.MenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -439,42 +444,44 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
         }
     }
     val folders = remember { app.bookFolders() }
-    if (askFolders) {
-        fun pick(keep: Boolean) {
-            keepFolders = keep
-            askFolders = false
-            readest.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
-        }
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { askFolders = false },
-            title = { Text("Keep your Readest folders?") },
-            text = { Text("Books in a Readest group go into a folder with the same name.") },
-            confirmButton = { TextButton(onClick = { pick(true) }) { Text("Keep folders") } },
-            dismissButton = { TextButton(onClick = { pick(false) }) { Text("No folders") } },
-        )
+    fun pick(keep: Boolean) {
+        keepFolders = keep
+        askFolders = false
+        readest.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
     }
     SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 20.dp)) {
-            Text("Add books", Modifier.padding(start = 12.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
-            GroupRow(Icons.Rounded.NoteAdd, "Pick EPUB files", "One or more books") {
-                files.launch(arrayOf("application/epub+zip", "application/octet-stream"))
-            }
-            GroupRow(Icons.Rounded.CreateNewFolder, "Add a folder", "Every EPUB in it, in its own folders. New ones come in by themselves.") { folder.launch(null) }
-            GroupRow(Icons.Rounded.Restore, "Import from Readest", "Pick a Readest backup. Your books come in with your page and highlights.") {
-                askFolders = true
+      SheetPages(if (askFolders) "readest" else null, onBack = { askFolders = false }) { page ->
+        if (page == "readest") ChoiceStep(
+            "Keep your Readest folders?", "Books in a Readest group go into a folder with the same name.",
+            onBack = { askFolders = false },
+            "Keep folders" to { pick(true) },
+            "No folders" to { pick(false) },
+        ) else Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SheetHeader("Add books")
+            GroupCard {
+                ListRow(Icons.Rounded.NoteAdd, "Pick EPUB files", subtitle = "One or more books") {
+                    files.launch(arrayOf("application/epub+zip", "application/octet-stream"))
+                }
+                ListRow(Icons.Rounded.CreateNewFolder, "Add a folder", subtitle = "Every EPUB in it, in its own folders. New ones come in by themselves.") { folder.launch(null) }
+                ListRow(Icons.Rounded.Restore, "Import from Readest", subtitle = "Pick a Readest backup. Your books come in with your page and highlights.") { askFolders = true }
             }
             if (folders.isNotEmpty()) {
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Text("Folders you added", Modifier.padding(start = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                folders.forEach { f ->
-                    Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(Uri.decode(f.lastPathSegment.orEmpty()).substringAfterLast(':').ifBlank { "A folder" }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        TextButton(onClick = { onDismiss(); app.appScope.launch { val n = app.rescanBookFolders(); onMessage(if (n == 0) "No new books." else "Added $n new book${if (n == 1) "" else "s"}.") } }) { Text("Check now") }
-                        TextButton(onClick = { app.forgetBookFolder(f); onDismiss(); onMessage("That folder is no longer checked. Its books stay.") }) { Text("Stop") }
+                Text("Folders you added", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                GroupCard {
+                    folders.forEach { f ->
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(Uri.decode(f.lastPathSegment.orEmpty()).substringAfterLast(':').ifBlank { "A folder" }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            TextButton(onClick = { onDismiss(); app.appScope.launch { val n = app.rescanBookFolders(); onMessage(if (n == 0) "No new books." else "Added $n new book${if (n == 1) "" else "s"}.") } }) { Text("Check now") }
+                            TextButton(onClick = { app.forgetBookFolder(f); onDismiss(); onMessage("That folder is no longer checked. Its books stay.") }) { Text("Stop") }
+                        }
                     }
                 }
             }
         }
+      }
     }
 }
 

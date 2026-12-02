@@ -153,7 +153,7 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
             Modifier.imePadding().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Add a page", style = MaterialTheme.typography.headlineSmall)
+            SheetHeader("Add a page")
             OutlinedTextField(
                 value = input, onValueChange = { input = it },
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),

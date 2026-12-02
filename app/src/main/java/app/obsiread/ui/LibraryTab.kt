@@ -61,6 +61,14 @@ import androidx.compose.ui.unit.dp
 import app.obsi.core.data.ListTree
 import app.obsi.core.data.Playlist
 import app.obsi.core.ui.BackRow
+import app.obsi.core.ui.SheetPages
+import app.obsi.core.ui.SheetHeader
+import app.obsi.core.ui.GroupCard
+import app.obsi.core.ui.ListRow
+import app.obsi.core.ui.ExportPanel
+import app.obsi.core.ui.TextStep
+import app.obsi.core.ui.QuickPickPanel
+import app.obsi.core.ui.ConfirmStep
 import app.obsi.core.ui.MenuChip
 import app.obsi.core.ui.MenuChoice
 import app.obsi.core.ui.PickItem
@@ -368,88 +376,90 @@ fun ListOptionsSheet(path: String, st: LibraryState, onDismiss: () -> Unit) {
     val videos by app.library.articles.collectAsState()
     val list = playlists.firstOrNull { ListTree.clean(it.title) == path }
     val below = playlists.filter { ListTree.clean(it.title).let { t -> t == path || t.startsWith("$path/") } }
-    var renaming by remember { mutableStateOf(false) }
-    var moving by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf(false) }
-    var exporting by remember { mutableStateOf(false) }
+    // Rename, move, export and delete slide in inside this sheet. Back slides back to the list's rows.
+    var step by remember { mutableStateOf<String?>(null) }
+    val back = { step = null }
+    val scheme = MaterialTheme.colorScheme
     SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 20.dp)) {
-            Text(ListTree.leaf(path), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(ListTree.parent(path).ifEmpty { "Lists" }, Modifier.padding(start = 12.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            GroupRow(Icons.Rounded.Folder, "Open", countsLabel(list?.videoIds?.size ?: 0, below.count { it.id != list?.id })) { st.openList(path); onDismiss() }
+      SheetPages(step, onBack = back) { page -> when (page) {
+        null -> Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SheetHeader(ListTree.leaf(path), ListTree.parent(path).ifEmpty { "Lists" })
             val all = below.flatMap { it.videoIds }.distinct()
-            if (all.isNotEmpty()) GroupRow(Icons.Rounded.QueueMusic, "Add all to Up next", "${articleCount(all.size)}, lists inside it too") { app.queue.add(*all.toTypedArray()); onDismiss() }
-            if (list != null) GroupRow(
-                Icons.Rounded.CheckCircle,
-                if (list.removeWhenWatched) "Keep articles I finish" else "Remove articles as I finish them",
-                if (list.removeWhenWatched) "Now a finished article leaves this list." else "Now finished articles stay in this list.",
-            ) { app.playlists.setRemoveWhenWatched(list.id, !list.removeWhenWatched) }
-            GroupRow(Icons.Rounded.CreateNewFolder, "New list inside", "It goes in ${ListTree.leaf(path)}") { st.newListIn.value = path; onDismiss() }
-            GroupRow(Icons.Rounded.Edit, "Rename", "Lists inside it keep their place") { renaming = true }
-            GroupRow(Icons.Rounded.DriveFileMove, "Move into a list", ListTree.parent(path).ifEmpty { "Now at the top" }) { moving = true }
-            if (all.isNotEmpty()) GroupRow(Icons.Rounded.IosShare, "Export this list", "As a file: its articles, or their highlights") { exporting = true }
-            if (list != null) GroupRow(Icons.Rounded.Delete, "Delete this list", if (below.size > 1) "The lists inside it stay" else "Articles with highlights stay") { deleting = true }
+            GroupCard {
+                ListRow(Icons.Rounded.Folder, "Open", subtitle = countsLabel(list?.videoIds?.size ?: 0, below.count { it.id != list?.id })) { st.openList(path); onDismiss() }
+                if (all.isNotEmpty()) ListRow(Icons.Rounded.QueueMusic, "Add all to Up next", subtitle = "${articleCount(all.size)}, lists inside it too") { app.queue.add(*all.toTypedArray()); onDismiss() }
+                if (list != null) ListRow(
+                    Icons.Rounded.CheckCircle,
+                    if (list.removeWhenWatched) "Keep articles I finish" else "Remove articles as I finish them",
+                    subtitle = if (list.removeWhenWatched) "Now a finished article leaves this list." else "Now finished articles stay in this list.",
+                ) { app.playlists.setRemoveWhenWatched(list.id, !list.removeWhenWatched) }
+            }
+            GroupCard {
+                ListRow(Icons.Rounded.CreateNewFolder, "New list inside", subtitle = "It goes in ${ListTree.leaf(path)}") { st.newListIn.value = path; onDismiss() }
+                ListRow(Icons.Rounded.Edit, "Rename", subtitle = "Lists inside it keep their place") { step = "rename" }
+                ListRow(Icons.Rounded.DriveFileMove, "Move into a list", subtitle = ListTree.parent(path).ifEmpty { "Now at the top" }) { step = "move" }
+                if (all.isNotEmpty()) ListRow(Icons.Rounded.IosShare, "Export this list", subtitle = "As a file: its articles, or their highlights") { step = "export" }
+            }
+            if (list != null) GroupCard {
+                ListRow(Icons.Rounded.Delete, "Delete this list", scheme.error, if (below.size > 1) "The lists inside it stay" else "Articles with highlights stay") { step = "delete" }
+            }
         }
-    }
-    if (exporting) {
-        val items = below.flatMap { it.videoIds }.distinct().mapNotNull { id -> videos.firstOrNull { it.meta.id == id } }
-        val name = ListTree.leaf(path)
-        val ex = Export
-        ExportSheet(
-            "Export $name",
-            buildList {
-                add(ExportChoice("items", "Articles", name, count = items.size, rows = { items.map(app::exportRow) }))
-                val marked = items.filter { it.highlights.isNotEmpty() }
-                if (marked.isNotEmpty()) add(ExportChoice("hl", "Highlights", "$name highlights", count = marked.sumOf { it.highlights.size }, highlights = { marked.map(app::exportSource) }))
-            },
-            onDismiss = { exporting = false; onDismiss() },
-        )
-    }
-    if (renaming) RenameDialog(ListTree.leaf(path), onDismiss = { renaming = false }) { name ->
-        val to = ListTree.clean(ListTree.parent(path).let { if (it.isEmpty()) name.replace('/', ' ') else "$it/${name.replace('/', ' ')}" })
-        app.playlists.renamePath(path, to)
-        if (st.path.value == path || st.path.value.startsWith("$path/")) st.path.value = to + st.path.value.removePrefix(path)
-        renaming = false
-        onDismiss()
-    }
-    if (moving) {
-        val targets = ListTree.allPaths(playlists.map { it.title }).filter { it != path && !it.startsWith("$path/") && it != ListTree.parent(path) }
-        QuickPick(
-            title = "Move into a list",
-            items = (if (ListTree.parent(path).isNotEmpty()) listOf(PickItem("", "The top", "Not inside a list")) else emptyList()) +
-                targets.map { PickItem(it, ListTree.leaf(it), ListTree.parent(it)) },
-            selected = ListTree.parent(path),
-            onPick = { pick ->
-                val to = ListTree.clean(if (pick.id.isEmpty()) ListTree.leaf(path) else "${ListTree.clean(pick.id)}/${ListTree.leaf(path)}")
-                app.playlists.renamePath(path, to)
-                if (st.path.value == path || st.path.value.startsWith("$path/")) st.path.value = to + st.path.value.removePrefix(path)
-                moving = false
-                onDismiss()
-            },
-            onDismiss = { moving = false },
-            placeholder = "Type a list, like Work/Research",
-            allowTyped = true,
-        )
-    }
-    if (deleting && list != null) AlertDialog(
-        onDismissRequest = { deleting = false },
-        title = { Text("Delete this list?") },
-        text = { Text("Articles with highlights stay in your library. The others are removed. Lists inside it stay.") },
-        confirmButton = {
-            TextButton(onClick = {
-                deleting = false
-                list.videoIds.forEach { id ->
-                    val v = videos.firstOrNull { it.meta.id == id } ?: return@forEach
-                    if (v.playlistId == list.id) {
-                        if (v.highlights.isNotEmpty() || v.clippedAt > 0) app.library.edit(id) { it.copy(playlistId = "") }
-                        else app.removeVideo(id)
-                    }
+        "export" -> {
+            val items = below.flatMap { it.videoIds }.distinct().mapNotNull { id -> videos.firstOrNull { it.meta.id == id } }
+            val name = ListTree.leaf(path)
+            ExportPanel(
+                "Export $name",
+                buildList {
+                    add(ExportChoice("items", "Articles", name, count = items.size, rows = { items.map(app::exportRow) }))
+                    val marked = items.filter { it.highlights.isNotEmpty() }
+                    if (marked.isNotEmpty()) add(ExportChoice("hl", "Highlights", "$name highlights", count = marked.sumOf { it.highlights.size }, highlights = { marked.map(app::exportSource) }))
+                },
+                onDone = onDismiss, onBack = back,
+            )
+        }
+        "rename" -> TextStep("Rename", ListTree.leaf(path), "A name you will know", onBack = back) { name ->
+            val to = ListTree.clean(ListTree.parent(path).let { if (it.isEmpty()) name.replace('/', ' ') else "$it/${name.replace('/', ' ')}" })
+            app.playlists.renamePath(path, to)
+            if (st.path.value == path || st.path.value.startsWith("$path/")) st.path.value = to + st.path.value.removePrefix(path)
+            onDismiss()
+        }
+        "move" -> {
+            val targets = ListTree.allPaths(playlists.map { it.title }).filter { it != path && !it.startsWith("$path/") && it != ListTree.parent(path) }
+            QuickPickPanel(
+                title = "Move into a list",
+                items = (if (ListTree.parent(path).isNotEmpty()) listOf(PickItem("", "The top", "Not inside a list")) else emptyList()) +
+                    targets.map { PickItem(it, ListTree.leaf(it), ListTree.parent(it)) },
+                selected = ListTree.parent(path),
+                onPick = { pick ->
+                    val to = ListTree.clean(if (pick.id.isEmpty()) ListTree.leaf(path) else "${ListTree.clean(pick.id)}/${ListTree.leaf(path)}")
+                    app.playlists.renamePath(path, to)
+                    if (st.path.value == path || st.path.value.startsWith("$path/")) st.path.value = to + st.path.value.removePrefix(path)
+                    onDismiss()
+                },
+                placeholder = "Type a list, like Work/Research",
+                allowTyped = true,
+                onBack = back,
+            )
+        }
+        "delete" -> if (list != null) ConfirmStep(
+            "Delete this list?", "Articles with highlights stay in your library. The others are removed. Lists inside it stay.", "Delete", "Keep",
+            onBack = back,
+        ) {
+            list.videoIds.forEach { id ->
+                val v = videos.firstOrNull { it.meta.id == id } ?: return@forEach
+                if (v.playlistId == list.id) {
+                    if (v.highlights.isNotEmpty() || v.clippedAt > 0) app.library.edit(id) { it.copy(playlistId = "") }
+                    else app.removeVideo(id)
                 }
-                app.playlists.remove(list.id)
-                if (st.path.value == path) st.path.value = ListTree.parent(path)
-                onDismiss()
-            }) { Text("Delete") }
-        },
-        dismissButton = { TextButton(onClick = { deleting = false }) { Text("Keep") } },
-    )
+            }
+            app.playlists.remove(list.id)
+            if (st.path.value == path) st.path.value = ListTree.parent(path)
+            onDismiss()
+        }
+        else -> androidx.compose.runtime.LaunchedEffect(page) { step = null }
+      } }
+    }
 }

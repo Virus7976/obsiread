@@ -107,13 +107,13 @@ import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
+import app.obsi.core.ui.DrawerMenu
 import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.material3.DropdownMenuItem
+import app.obsi.core.ui.MenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -654,7 +654,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 IconButton(onClick = { searching = !searching }) { Icon(Icons.Rounded.Search, "Find in this article") }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(24.dp)) {
+                    DrawerMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(24.dp)) {
                         val quick = listOf(
                             QuickAction("find", "Find", Icons.Rounded.Search, on = searching) { menu = false; searching = true },
                             QuickAction("contents", "Contents", Icons.Rounded.FormatListBulleted, enabled = heads.isNotEmpty()) { menu = false; showContents = true },
@@ -671,45 +671,45 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                         val thing = if (video.meta.isBook) "book" else if (video.meta.doc) "file" else "page"
                         val pages = listOf(
                             MenuPage("ways", "Ways to read") {
-                                DropdownMenuItem(
+                                MenuItem(
                                     text = { Text("Auto scroll") },
                                     leadingIcon = { Icon(Icons.Rounded.KeyboardDoubleArrowDown, null) },
                                     trailingIcon = { if (autoOn) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
                                     onClick = { menu = false; autoOn = !autoOn; if (autoOn) headerHidden = true },
                                 )
-                                DropdownMenuItem(
+                                MenuItem(
                                     text = { Text("Speed reading") },
                                     leadingIcon = { Icon(Icons.Rounded.Speed, null) },
                                     onClick = { menu = false; speedFrom = atWord.coerceAtLeast(0) },
                                 )
-                                DropdownMenuItem(
+                                MenuItem(
                                     text = { Text("Paragraph mode") },
                                     leadingIcon = { Icon(Icons.Rounded.ViewAgenda, null) },
                                     onClick = { menu = false; paraFrom = tview?.paraAtTop() ?: 0 },
                                 )
-                                DropdownMenuItem(
+                                MenuItem(
                                     text = { Text("Brightness") },
                                     leadingIcon = { Icon(Icons.Rounded.LightMode, null) },
                                     onClick = { menu = false; showBright = true },
                                 )
                             },
                             MenuPage("item", "This $thing") {
-                                if (video.meta.url.isNotBlank()) DropdownMenuItem(
+                                if (video.meta.url.isNotBlank()) MenuItem(
                                     text = { Text("Open the web page") },
                                     leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) },
                                     onClick = { menu = false; openLink(video.meta.url) },
                                 )
-                                if (video.meta.url.isNotBlank()) DropdownMenuItem(
+                                if (video.meta.url.isNotBlank()) MenuItem(
                                     text = { Text("Share the link") },
                                     leadingIcon = { Icon(Icons.Rounded.Share, null) },
                                     onClick = { menu = false; share() },
                                 )
-                                DropdownMenuItem(
+                                MenuItem(
                                     text = { Text("Tags and more") },
                                     leadingIcon = { Icon(Icons.Rounded.Sell, null) },
                                     onClick = { menu = false; showActions = true },
                                 )
-                                DropdownMenuItem(
+                                MenuItem(
                                     text = { Text(if (video.meta.doc) "Read the file again" else "Read the page again") },
                                     leadingIcon = { Icon(Icons.Rounded.Refresh, null) },
                                     onClick = {
@@ -730,28 +730,28 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             always = listOf("reading"),
                         ) { open ->
                         MenuGroupRow("Ways to read", Icons.Rounded.ViewAgenda, if (autoOn) "Auto scroll is on" else "Auto scroll, speed reading, brightness") { open("ways") }
-                        if (video.meta.docExt == "pdf" && Docs.hasPages(video.meta.docExt)) DropdownMenuItem(
+                        if (video.meta.docExt == "pdf" && Docs.hasPages(video.meta.docExt)) MenuItem(
                             text = { Text("Show as PDF") },
                             leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) },
                             onClick = { menu = false; showPages = true },
                         )
-                        DropdownMenuItem(
+                        MenuItem(
                             text = { Text("Vocabulary") },
                             leadingIcon = { Icon(Icons.Rounded.School, null) },
                             onClick = { menu = false; showVocab = true },
                         )
-                        DropdownMenuItem(
+                        MenuItem(
                             text = { Text("Reading stats") },
                             leadingIcon = { Icon(Icons.Rounded.BarChart, null) },
                             onClick = { menu = false; showStats = true },
                         )
-                        DropdownMenuItem(
+                        MenuItem(
                             text = { Text("Mark as done") },
                             leadingIcon = { Icon(Icons.Rounded.TaskAlt, null) },
                             trailingIcon = { if (video.done) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
                             onClick = { app.setDone(videoId, !video.done) },
                         )
-                        DropdownMenuItem(
+                        MenuItem(
                             text = { Text("Show pictures") },
                             leadingIcon = { Icon(Icons.Rounded.Image, null) },
                             trailingIcon = { if (settings.showPictures) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
@@ -1074,10 +1074,10 @@ private fun HighlightsSheet(video: Article, onDismiss: () -> Unit, onJump: (High
                                     var menu by remember(h.id) { mutableStateOf(false) }
                                     Box {
                                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More for this highlight") }
-                                        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(20.dp)) {
+                                        DrawerMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(20.dp)) {
                                             ColorDots(h.color, Modifier.padding(horizontal = 8.dp)) { i -> change(h) { it.copy(color = i) }; menu = false }
-                                            androidx.compose.material3.DropdownMenuItem(text = { Text("Go to it") }, onClick = { menu = false; onJump(h) })
-                                            androidx.compose.material3.DropdownMenuItem(text = { Text("Delete") }, onClick = {
+                                            MenuItem(text = { Text("Go to it") }, onClick = { menu = false; onJump(h) })
+                                            MenuItem(text = { Text("Delete") }, onClick = {
                                                 menu = false
                                                 app.library.edit(video.meta.id) { v -> v.copy(highlights = v.highlights.filterNot { it.id == h.id }) }
                                                 scope.launch {

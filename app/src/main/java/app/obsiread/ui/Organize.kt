@@ -64,8 +64,8 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.obsi.core.ui.DrawerMenu
+import app.obsi.core.ui.MenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -148,16 +148,15 @@ fun VideoActionsSheet(
     val scope = rememberCoroutineScope()
     // Looking costs nothing. A choice that needs the video in the library puts it there first.
     fun act(block: () -> Unit) { if (inLib) block() }
-    var confirmRemove by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf(false) }
-    var exporting by remember { mutableStateOf(false) }
-    var newPlaylist by remember { mutableStateOf(false) }
-    var moving by remember { mutableStateOf(false) }
+    var step by remember(videoId) { mutableStateOf<String?>(null) }
     val book = v.meta.isBook
 
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    // A deeper step slides in inside this sheet, and gets the whole height.
+    androidx.compose.runtime.LaunchedEffect(step) { if (step != null) runCatching { sheet.expand() } }
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-        Column(
+      SheetPages(step, onBack = { step = null }) { page -> when (page) {
+        null -> Column(
             Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -199,8 +198,8 @@ fun VideoActionsSheet(
             val inQueue = videoId in queue
             if (book && inLib) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionTile(Icons.Rounded.CheckCircle, if (v.done) "Done" else "Mark done", v.done, Modifier.weight(1f)) { app.setDone(videoId, !v.done) }
-                ActionTile(Icons.Rounded.DriveFileMove, v.meta.shelf.substringAfterLast('/').ifBlank { "Folder" }, v.meta.shelf.isNotBlank(), Modifier.weight(1f)) { moving = true }
-                if (v.highlights.isNotEmpty()) ActionTile(Icons.Rounded.IosShare, "Export", false, Modifier.weight(1f)) { exporting = true }
+                ActionTile(Icons.Rounded.DriveFileMove, v.meta.shelf.substringAfterLast('/').ifBlank { "Folder" }, v.meta.shelf.isNotBlank(), Modifier.weight(1f)) { step = "move" }
+                if (v.highlights.isNotEmpty()) ActionTile(Icons.Rounded.IosShare, "Export", false, Modifier.weight(1f)) { step = "export" }
             } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionTile(Icons.Rounded.PlayArrow, "Play next", false, Modifier.weight(1f)) { act { app.queue.playNext(videoId); onDismiss() } }
                 ActionTile(Icons.Rounded.QueueMusic, if (inQueue) "In queue" else "Queue", inQueue, Modifier.weight(1f)) {
@@ -232,7 +231,7 @@ fun VideoActionsSheet(
                             )
                         }
                         androidx.compose.material3.AssistChip(
-                            onClick = { newPlaylist = true },
+                            onClick = { step = "playlist" },
                             label = { Text("New list") },
                             leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) },
                         )
@@ -254,11 +253,11 @@ fun VideoActionsSheet(
                 // A saved page or file can come back with a name that makes no sense. This fixes it.
                 if (inLib) {
                     if (any) RowDivider(); any = true
-                    ListRow(Icons.Rounded.Edit, "Change the name") { renaming = true }
+                    ListRow(Icons.Rounded.Edit, "Change the name") { step = "rename" }
                 }
                 if (inLib && !book && v.highlights.isNotEmpty()) {
                     if (any) RowDivider(); any = true
-                    ListRow(Icons.Rounded.IosShare, "Export highlights") { exporting = true }
+                    ListRow(Icons.Rounded.IosShare, "Export highlights") { step = "export" }
                 }
                 // Audio to listen with no internet. Only for a voice that needs the internet.
                 val listen = remember { ReadAloud.get(ctx) }
@@ -344,51 +343,47 @@ fun VideoActionsSheet(
                     ListRow(Icons.Rounded.Add, "Move to library") { app.library.edit(videoId) { it.copy(playlistId = "") }; onDismiss() }
                 }
                 RowDivider()
-                ListRow(Icons.Rounded.Delete, if (book) "Remove the book" else "Remove from ObsiRead", scheme.error) { confirmRemove = true }
+                ListRow(Icons.Rounded.Delete, if (book) "Remove the book" else "Remove from ObsiRead", scheme.error) { step = "remove" }
             }
         }
-    }
-
-    if (newPlaylist) NewPlaylistDialog(
-        onDismiss = { newPlaylist = false },
-        onCreate = { name ->
+        "playlist" -> TextStep("New list", placeholder = "For example: Read this week", saveLabel = "Create", onBack = { step = null }) { name ->
             val p = app.playlists.create(name)
             app.playlists.addVideo(p.id, videoId)
-            newPlaylist = false
-        },
-    )
-
-    if (exporting) ExportSheet(
-        "Export highlights",
-        listOf(ExportChoice("one", v.meta.title, v.meta.title, count = v.highlights.size, highlights = { listOf(app.exportSource(v)) })),
-        onDismiss = { exporting = false },
-    )
-    if (renaming) RenameDialog(
-        title = v.meta.title,
-        onDismiss = { renaming = false },
-        onSave = { name -> app.library.edit(videoId) { it.copy(meta = it.meta.copy(title = name)) }; renaming = false },
-    )
-
-    if (moving) {
-        val shelves = videos.filter { it.meta.isBook }.map { it.meta.shelf }.filter { it.isNotBlank() }
-            .flatMap { s -> s.split('/').runningReduce { a, c -> "$a/$c" } }.distinct().sorted()
-        QuickPick(
-            title = "Move to a folder",
-            items = listOf(PickItem("", "No folder", "The top of Books")) + shelves.map { PickItem(it, it.substringAfterLast('/'), it.substringBeforeLast('/', "")) },
-            selected = v.meta.shelf,
-            onPick = { app.setShelf(videoId, it.id); moving = false },
-            onDismiss = { moving = false },
-            placeholder = "Type a folder, like Fantasy/Tolkien",
-            allowTyped = true,
+            step = null
+        }
+        "remove" -> if (book) ConfirmStep(
+            "Remove this book?", "The book, its highlights and its notes leave this phone. Notes already in Obsidian stay.", "Remove",
+            onBack = { step = null },
+        ) { onDismiss(); app.removeVideo(videoId) }
+        else ConfirmStep(
+            "Remove this article?", "Its highlights and saved audio are removed from this phone. Your Obsidian note stays.", "Remove", "Keep",
+            onBack = { step = null },
+        ) { app.removeVideo(videoId); onDismiss() }
+        "export" -> ExportPanel(
+            "Export highlights",
+            listOf(ExportChoice("one", v.meta.title, v.meta.title, count = v.highlights.size, highlights = { listOf(app.exportSource(v)) })),
+            onDone = { step = null }, onBack = { step = null },
         )
+        "rename" -> TextStep("Change the name", v.meta.title, "A name you will know", onBack = { step = null }) { name ->
+            app.library.edit(videoId) { it.copy(meta = it.meta.copy(title = name)) }; step = null
+        }
+        "move" -> {
+            val shelves = videos.filter { it.meta.isBook }.map { it.meta.shelf }.filter { it.isNotBlank() }
+                .flatMap { s -> s.split('/').runningReduce { a, c -> "$a/$c" } }.distinct().sorted()
+            QuickPickPanel(
+                title = "Move to a folder",
+                items = listOf(PickItem("", "No folder", "The top of Books")) + shelves.map { PickItem(it, it.substringAfterLast('/'), it.substringBeforeLast('/', "")) },
+                selected = v.meta.shelf,
+                onPick = { app.setShelf(videoId, it.id); step = null },
+                placeholder = "Type a folder, like Fantasy/Tolkien",
+                allowTyped = true,
+                onBack = { step = null },
+            )
+        }
+        else -> androidx.compose.runtime.LaunchedEffect(page) { step = null }
+      } }
     }
-    if (confirmRemove && book) androidx.compose.material3.AlertDialog(
-        onDismissRequest = { confirmRemove = false },
-        title = { Text("Remove this book?") },
-        text = { Text("The book, its highlights and its notes leave this phone. Notes already in Obsidian stay.") },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmRemove = false; onDismiss(); app.removeVideo(videoId) }) { Text("Remove") } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmRemove = false }) { Text("Keep it") } },
-    ) else if (confirmRemove) RemoveVideoDialog(onKeep = { confirmRemove = false }, onRemove = { confirmRemove = false; app.removeVideo(videoId); onDismiss() })
+
 }
 
 /** A page or a file can arrive with a name that means nothing. This lets the reader fix it. */
@@ -428,32 +423,6 @@ fun RemoveVideoDialog(onKeep: () -> Unit, onRemove: () -> Unit) {
         confirmButton = { TextButton(onClick = onRemove) { Text("Remove") } },
         dismissButton = { TextButton(onClick = onKeep) { Text("Keep") } },
     )
-}
-
-/** A rounded panel that holds a set of related rows. */
-@Composable
-private fun GroupCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    androidx.compose.material3.Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(content = content)
-    }
-}
-
-/** One tappable line in a [GroupCard]: icon, label. */
-@Composable
-private fun ListRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = tint)
-        Spacer(Modifier.width(14.dp))
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
 }
 
 @Composable
