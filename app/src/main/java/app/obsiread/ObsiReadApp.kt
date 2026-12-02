@@ -325,6 +325,102 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     /** Puts a book in a folder of the Books tab. */
     fun setShelf(id: String, shelf: String) = library.edit(id) { it.copy(meta = it.meta.copy(shelf = shelf.trim('/').trim())) }
 
+    /** What an import from Readest did. [skipped] counts books by a type this app cannot read, like "mobi". */
+    data class ReadestResult(val added: Int, val placed: Int, val finished: Int, val skipped: Map<String, Int>, val missing: Int, val total: Int)
+
+    /**
+     * Takes in a Readest backup zip: books that are not here yet are added (in their Readest group as
+     * a folder), and each book opens at the place you were in Readest. Books you finished there are
+     * marked done. A place you read to later in this app is kept.
+     */
+    suspend fun importReadest(uri: android.net.Uri): ReadestResult = withContext(Dispatchers.IO) {
+        val rd = app.obsiread.data.ReadestImport
+        bookWork.value = "Reading the Readest backup…"
+        val zipFile = java.io.File(cacheDir, "readest-import.zip")
+        try {
+            contentResolver.openInputStream(uri)?.use { i -> zipFile.outputStream().use { o -> i.copyTo(o) } }
+                ?: throw java.io.IOException("That file could not be read.")
+            java.util.zip.ZipFile(zipFile).use { zip ->
+                fun text(name: String) = zip.getEntry(name)?.let { e -> zip.getInputStream(e).use { it.readBytes().toString(Charsets.UTF_8) } }
+                val books = text("library.json")?.let { rd.library(it) }
+                    ?: throw java.io.IOException("This is not a Readest backup. It has no library.json.")
+                // The books already here, by their Readest fingerprint and by name.
+                val mine = library.articles.value.filter { it.meta.doc && it.meta.docExt in setOf("epub", "pdf") }
+                val byPrint = HashMap<String, String>()
+                val byName = HashMap<String, String>()
+                for (a in mine) {
+                    app.obsiread.data.DocStore.file(this@ObsiReadApp, a.meta.id)?.let { f -> rd.fingerprints(f).forEach { byPrint[it] = a.meta.id } }
+                    byName.putIfAbsent(rd.key(a.meta.title, a.meta.author), a.meta.id)
+                    byName.putIfAbsent(rd.key(a.meta.title), a.meta.id)
+                }
+                val entries = zip.entries().asSequence().map { it.name }.toList()
+                var added = 0; var placed = 0; var finished = 0; var missing = 0
+                val skipped = sortedMapOf<String, Int>()
+                books.forEachIndexed { n, b ->
+                    bookWork.value = "Importing ${n + 1} of ${books.size} books…"
+                    val ext = b.format
+                    if (ext !in setOf("epub", "pdf")) {
+                        val k = ext.ifBlank { "other" }
+                        skipped[k] = (skipped[k] ?: 0) + 1
+                        return@forEachIndexed
+                    }
+                    var id = byPrint[b.hash] ?: byName[rd.key(b.title, b.author)] ?: byName[rd.key(b.title)]
+                    if (id == null) {
+                        val entry = entries.firstOrNull { it.startsWith(b.hash + "/") && it.endsWith(".$ext", true) }
+                        if (entry == null) { missing++; return@forEachIndexed }
+                        val newId = "rd" + b.hash.take(14)
+                        if (library.get(newId) == null) {
+                            val target = app.obsiread.data.DocStore.target(this@ObsiReadApp, newId, ext)
+                            zip.getInputStream(zip.getEntry(entry)).use { i -> target.outputStream().use { o -> i.copyTo(o) } }
+                            val name = b.title.ifBlank { entry.substringAfterLast('/').substringBeforeLast('.') }
+                            if (runCatching { keepDoc(target, newId, ext, name, "") }.isFailure) { target.delete(); missing++; return@forEachIndexed }
+                            if (b.group.isNotBlank()) setShelf(newId, b.group)
+                            added++
+                        }
+                        id = newId
+                    }
+                    val a = library.get(id) ?: return@forEachIndexed
+                    val file = app.obsiread.data.DocStore.file(this@ObsiReadApp, id)
+                    val place = text("${b.hash}/config.json")?.let { rd.place(it) }
+                    val at = place?.updatedAt?.takeIf { it > 0 } ?: b.updatedAt
+                    val word = file?.let { f -> wordForReadest(a, f, place, b.progress) }
+                    // Readest's place wins unless you read on here after it.
+                    if (word != null && word > 0 && (a.positionSec <= 0 || a.playedAt < at)) {
+                        library.edit(id) { it.copy(positionSec = word.toDouble(), playedAt = maxOf(it.playedAt, at), startedAt = if (it.startedAt > 0) it.startedAt else at) }
+                        placed++
+                    }
+                    if (b.finished && !a.done) {
+                        library.edit(id) { it.copy(doneAt = if (b.finishedAt > 0) b.finishedAt else System.currentTimeMillis()) }
+                        finished++
+                    }
+                }
+                ReadestResult(added, placed, finished, skipped, missing, books.size)
+            }
+        } finally {
+            zipFile.delete()
+            bookWork.value = null
+        }
+    }
+
+    /** The word in this app's text that a Readest place falls on, or null when it cannot be worked out. */
+    private fun wordForReadest(a: Article, file: java.io.File, place: app.obsiread.data.ReadestImport.Place?, libraryPages: Pair<Int, Int>?): Int? {
+        val rd = app.obsiread.data.ReadestImport
+        val total = a.meta.words
+        if (total <= 0) return null
+        val loc = place?.location.orEmpty()
+        if (a.meta.docExt == "epub" && loc.isNotBlank()) {
+            val cfi = app.obsi.core.data.Epub.cfiPlace(file, loc)
+            val book = cfi?.let { app.obsi.core.data.Epub.read(file, app.obsiread.data.DocStore.pictureDir(this, a.meta.id)) }
+            if (cfi != null && book != null) {
+                val chapters = book.chapters.map { it.spine to app.obsiread.data.Markdown.from(it.html).split(Regex("\\s+")).count { w -> w.isNotBlank() } }
+                val sum = chapters.sumOf { it.second }
+                if (sum > 0) return (rd.word(chapters, cfi.first, cfi.second).toLong() * total / sum).toInt().coerceIn(0, total - 1)
+            }
+        }
+        val frac = rd.fraction(place?.progress) ?: rd.fraction(libraryPages) ?: return null
+        return (frac * total).toInt().coerceIn(0, total - 1)
+    }
+
     /** Books made by an older book reader, and with no highlights yet, are read again from their file. */
     private suspend fun upgradeBooks() {
         library.articles.value.filter { it.meta.isBook && it.meta.bookVer < app.obsiread.data.DocStore.BOOK_VER && it.highlights.isEmpty() }.forEach { a ->

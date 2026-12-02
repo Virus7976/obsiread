@@ -1,0 +1,71 @@
+package app.obsiread
+
+import app.obsiread.data.ReadestImport
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.security.MessageDigest
+
+class ReadestImportTest {
+    @Test fun library() {
+        val books = ReadestImport.library(
+            """[
+              {"hash":"abc","format":"EPUB","title":"Dune","author":"Frank Herbert","groupName":"Sci-fi","readingStatus":"finished",
+               "readingStatusUpdatedAt":1700000000000,"progress":[120,400],"createdAt":1,"updatedAt":1700000000001},
+              {"hash":"gone","format":"EPUB","title":"Removed","author":"","deletedAt":1700000000000,"createdAt":1,"updatedAt":2},
+              {"hash":"m1","format":"MOBI","title":"Old","author":"A","progress":null,"createdAt":1,"updatedAt":2}
+            ]"""
+        )
+        assertEquals(listOf("abc", "m1"), books.map { it.hash })
+        val dune = books[0]
+        assertEquals("epub", dune.format)
+        assertEquals("Sci-fi", dune.group)
+        assertTrue(dune.finished)
+        assertEquals(1700000000000, dune.finishedAt)
+        assertEquals(120 to 400, dune.progress)
+        assertNull(books[1].progress)
+        assertTrue(ReadestImport.library("not json").isEmpty())
+    }
+
+    @Test fun place() {
+        val p = ReadestImport.place("""{"schemaVersion":3,"progress":[5,50],"location":"epubcfi(/6/8!/4/2/1:0)","booknotes":[],"updatedAt":1700000000123}""")!!
+        assertEquals("epubcfi(/6/8!/4/2/1:0)", p.location)
+        assertEquals(5 to 50, p.progress)
+        assertEquals(1700000000123, p.updatedAt)
+        assertNull(ReadestImport.place("""{"updatedAt":0}"""))
+    }
+
+    @Test fun fraction() {
+        assertEquals(0.0, ReadestImport.fraction(1 to 100)!!, 0.0001)
+        assertEquals(0.5, ReadestImport.fraction(51 to 100)!!, 0.0001)
+        assertNull(ReadestImport.fraction(0 to 0))
+        assertNull(ReadestImport.fraction(null))
+    }
+
+    @Test fun word() {
+        // Chapters at places 0, 2 and 3 with 100, 50 and 200 words. Place 1 was a blank page.
+        val ch = listOf(0 to 100, 2 to 50, 3 to 200)
+        assertEquals(0, ReadestImport.word(ch, 0, 0.0))
+        assertEquals(125, ReadestImport.word(ch, 2, 0.5))
+        assertEquals(100, ReadestImport.word(ch, 1, 0.7))
+        assertEquals(350, ReadestImport.word(ch, 9, 0.5))
+    }
+
+    @Test fun fingerprint() {
+        val f = File.createTempFile("book", ".epub")
+        val bytes = ByteArray(20000) { (it * 31 % 251).toByte() }
+        f.writeBytes(bytes)
+        // Readest: 1 KB at 0, 1024, 4096, 16384 (the next, 65536, is past the end).
+        val md = MessageDigest.getInstance("MD5")
+        for (at in listOf(0, 1024, 4096, 16384)) md.update(bytes, at, minOf(1024, bytes.size - at))
+        val want = md.digest().joinToString("") { "%02x".format(it) }
+        assertTrue(want in ReadestImport.fingerprints(f))
+        f.delete()
+    }
+
+    @Test fun nameKey() {
+        assertEquals(ReadestImport.key("Dune: Messiah", "Frank Herbert"), ReadestImport.key("dune messiah", "FRANK  HERBERT"))
+    }
+}

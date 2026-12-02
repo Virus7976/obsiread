@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
@@ -355,6 +356,20 @@ private fun EmptyBooks(st: BooksState) {
     }
 }
 
+/** What a Readest import did, in one or two short sentences. */
+private fun readestMessage(r: app.obsiread.ObsiReadApp.ReadestResult): String {
+    fun books(n: Int) = "$n book${if (n == 1) "" else "s"}"
+    val parts = buildList {
+        if (r.added > 0) add("Added ${books(r.added)}.")
+        add(if (r.placed > 0) "Moved to your Readest page in ${books(r.placed)}." else "No new pages to move to.")
+        if (r.finished > 0) add("Marked ${books(r.finished)} as done.")
+        val other = r.skipped.values.sum()
+        if (other > 0) add("Skipped ${books(other)} (${r.skipped.keys.joinToString(", ") { it.uppercase() }}).")
+        if (r.missing > 0) add("${books(r.missing)} had no file in the backup.")
+    }
+    return parts.joinToString(" ")
+}
+
 /** Add books: pick EPUB files, or a whole folder (its folders become folders here, and new books in it come in later). */
 @Composable
 fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
@@ -381,6 +396,14 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
             onMessage(if (n == 0) "No new EPUB books in that folder." else "Added $n book${if (n == 1) "" else "s"}.")
         }
     }
+    val readest = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        uri ?: return@rememberLauncherForActivityResult
+        onDismiss()
+        app.appScope.launch {
+            val r = runCatching { app.importReadest(uri) }
+            onMessage(r.fold({ readestMessage(it) }, { it.message ?: "That backup could not be read." }))
+        }
+    }
     val folders = remember { app.bookFolders() }
     SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 20.dp)) {
@@ -389,6 +412,9 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
                 files.launch(arrayOf("application/epub+zip", "application/octet-stream"))
             }
             GroupRow(Icons.Rounded.CreateNewFolder, "Add a folder", "Every EPUB in it, in its own folders. New ones come in by themselves.") { folder.launch(null) }
+            GroupRow(Icons.Rounded.Restore, "Import from Readest", "Pick a Readest backup. Your books come in, open at your page.") {
+                readest.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+            }
             if (folders.isNotEmpty()) {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Text("Folders you added", Modifier.padding(start = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
