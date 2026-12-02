@@ -320,9 +320,7 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Art
 
     if (exporting) ExportSheet(
         "Export highlights",
-        listOf(ExportChoice("one", v.meta.title, v.meta.title, count = v.highlights.size) { f ->
-            Export.highlights(listOf(app.exportSource(v)), f, v.meta.title)
-        }),
+        listOf(ExportChoice("one", v.meta.title, v.meta.title, count = v.highlights.size, highlights = { listOf(app.exportSource(v)) })),
         onDismiss = { exporting = false },
     )
     if (renaming) RenameDialog(

@@ -398,11 +398,9 @@ fun ListOptionsSheet(path: String, st: LibraryState, onDismiss: () -> Unit) {
         ExportSheet(
             "Export $name",
             buildList {
-                add(ExportChoice("items", "Articles", name, count = items.size) { f -> ex.table(items.map(app::exportRow), f, name) })
+                add(ExportChoice("items", "Articles", name, count = items.size, rows = { items.map(app::exportRow) }))
                 val marked = items.filter { it.highlights.isNotEmpty() }
-                if (marked.isNotEmpty()) add(ExportChoice("hl", "Highlights", "$name highlights", count = marked.sumOf { it.highlights.size }) { f ->
-                    ex.highlights(marked.map(app::exportSource), f, "$name highlights")
-                })
+                if (marked.isNotEmpty()) add(ExportChoice("hl", "Highlights", "$name highlights", count = marked.sumOf { it.highlights.size }, highlights = { marked.map(app::exportSource) }))
             },
             onDismiss = { exporting = false; onDismiss() },
         )

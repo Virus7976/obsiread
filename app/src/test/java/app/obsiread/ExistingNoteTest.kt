@@ -47,4 +47,21 @@ class ExistingNoteTest {
         val merged = Updater.merge(note, built, video, AppSettings())
         assertTrue(merged.text.contains("old thought"))
     }
+
+    @Test fun savedWordsGoIntoTheNoteOnceUnderTheirHeading() {
+        val t = ClipTemplate(id = "t", name = "T", properties = emptyList())
+        val video = Article(ArticleMeta("abc12345678", "T", "A"))
+        NoteBuilder.vocab = { listOf(VocabWord("laconic", sourceId = "abc12345678", meaning = "brief"), VocabWord("moot", sourceId = "other")) }
+        try {
+            assertTrue(NoteBuilder.highlightsMarkdown(video, AppSettings()).contains("## Vocabulary\n\n- **laconic**: brief"))
+            val built = NoteBuilder.build(t, video, "", AppSettings())
+            val merged = Updater.merge(note, built, video, AppSettings())
+            assertTrue(merged.text.contains("body text\n\n## Vocabulary\n\n- **laconic**: brief"))
+            assertTrue(!merged.text.contains("moot"))
+            // A second run adds nothing.
+            assertEquals(0, Updater.merge(merged.text, built, video, AppSettings()).addedHighlights)
+        } finally {
+            NoteBuilder.vocab = { emptyList() }
+        }
+    }
 }

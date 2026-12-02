@@ -57,8 +57,18 @@ object NoteBuilder {
     private fun tagText(h: app.obsi.core.data.Highlight): String =
         if (h.tags.isEmpty()) "" else " " + h.tags.joinToString(" ") { "#" + it }
 
-    fun highlightsMarkdown(video: Article, settings: AppSettings): String =
-        video.highlights.sortedBy { it.startSec }.joinToString("\n\n") { highlightEntry(video, it, settings) }
+    /** Every saved word, from every Obsi app. The app sets it when it starts. */
+    @Volatile var vocab: () -> List<app.obsi.core.data.VocabWord> = { emptyList() }
+
+    /** The words saved while reading [video]. */
+    fun vocabFor(video: Article) = VocabNote.from(runCatching { vocab() }.getOrDefault(emptyList()), video.meta.id)
+
+    /** The highlights, then the words you saved from it under a Vocabulary heading. */
+    fun highlightsMarkdown(video: Article, settings: AppSettings): String {
+        val marks = video.highlights.sortedBy { it.startSec }.joinToString("\n\n") { highlightEntry(video, it, settings) }
+        val words = VocabNote.section(vocabFor(video))
+        return listOf(marks, words).filter { it.isNotBlank() }.joinToString("\n\n")
+    }
 
     /**
      * The values a template can use, by the same names Obsidian Web Clipper uses. [article] is the
@@ -85,6 +95,7 @@ object NoteBuilder {
             "article" to article,
             "fullContent" to article,
             "highlights" to highlights,
+            "vocabulary" to VocabNote.section(vocabFor(video)),
             "image" to m.image,
             "favicon" to (if (m.host.isBlank()) "" else "https://${m.host}/favicon.ico"),
             "minutes" to m.minutes.toString(),

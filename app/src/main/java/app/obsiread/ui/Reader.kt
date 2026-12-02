@@ -1,5 +1,6 @@
 package app.obsiread.ui
 
+import app.obsi.core.data.HighlightColors
 import app.obsiread.web.WebReader
 import app.obsi.core.speech.ListenDoc
 import app.obsi.core.speech.ListenSkip
@@ -167,7 +168,6 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import app.obsiread.R
 import app.obsi.core.data.Highlight
-import app.obsi.core.data.HighlightColors
 import app.obsi.core.data.Highlights
 import app.obsiread.data.Article
 import app.obsi.core.data.TranscriptDoc
@@ -798,6 +798,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
             onGoWord = { w -> showMarks = false; goWord(w) },
             onRemoveBookmark = { b -> app.library.edit(videoId) { v -> v.copy(bookmarks = v.bookmarks.filterNot { it.id == b.id }) } },
             onDismiss = { showMarks = false }, startOnNotes = marksOnNotes,
+            place = { h -> Place.label(h.startSec, video.meta.words) },
         )
         if (showJump) {
             val tv = tview
@@ -928,73 +929,130 @@ private fun Color.luminanceApprox(): Float = 0.2126f * red + 0.7152f * green + 0
 
 // ---------- highlights sheet ----------
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun HighlightsSheet(video: Article, onDismiss: () -> Unit, onJump: (Highlight) -> Unit) {
     val app = LocalApp.current
     val scope = rememberCoroutineScope()
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val snackbar = remember { SnackbarHostState() }
+    val scheme = MaterialTheme.colorScheme
     var find by remember { mutableStateOf("") }
-    val ordered = remember(video.highlights, find) { video.highlights.sortedBy { it.startSec }.filter { matchesQuery(find, it.text, it.note, it.tags.joinToString(" ")) } }
+    var colors by remember { mutableStateOf(emptySet<Int>()) }
+    var onlyNotes by remember { mutableStateOf(false) }
+    var newest by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    val all = video.highlights.filter { it.text.isNotBlank() || it.note.isNotBlank() }
+    val used = remember(all) { all.map { it.color }.distinct().sorted() }
+    val ordered = remember(all, find, colors, onlyNotes, newest) {
+        all.filter { (colors.isEmpty() || it.color in colors) && (!onlyNotes || it.note.isNotBlank()) && matchesQuery(find, it.text, it.note, it.tags.joinToString(" ")) }
+            .let { l -> if (newest) l.sortedByDescending { it.createdAt } else l.sortedBy { it.startSec } }
+    }
+    val tokens = find.trim().split(' ').filter { it.isNotEmpty() }
     fun change(h: Highlight, block: (Highlight) -> Highlight) =
         app.library.edit(video.meta.id) { v -> v.copy(highlights = v.highlights.map { if (it.id == h.id) block(it) else it }) }
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         Box {
             Column(Modifier.padding(bottom = 24.dp)) {
-                Text(
-                    if (video.highlights.isEmpty()) "No highlights yet" else "${video.highlights.size} highlights",
-                    Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                if (video.highlights.isEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (all.isEmpty()) "No highlights yet" else "Highlights", style = MaterialTheme.typography.titleLarge)
+                        if (all.isNotEmpty()) Text(
+                            listOfNotNull("${all.size} in all", all.count { it.note.isNotBlank() }.takeIf { it > 0 }?.let { "$it with notes" }).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    if (all.size > 1) TextButton(onClick = { newest = !newest }) { Text(if (newest) "Newest first" else "In order") }
+                }
+                if (all.isEmpty()) {
                     Text(
                         "Hold a word in the article. Drag the handles to take more, then pick a colour.",
                         Modifier.padding(horizontal = 24.dp),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = scheme.onSurfaceVariant,
                     )
+                } else {
+                    SearchField(find, { find = it }, "Search words, notes and tags")
+                    // Narrow by colour or to the ones with a note. Only colours in use are shown.
+                    androidx.compose.foundation.layout.FlowRow(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (used.size > 1) used.forEach { i ->
+                            val c = HighlightColors.getOrNull(i) ?: return@forEach
+                            androidx.compose.material3.FilterChip(
+                                selected = i in colors,
+                                onClick = { colors = if (i in colors) colors - i else colors + i },
+                                label = { Text(c.name) },
+                                leadingIcon = { Box(Modifier.size(12.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(c.ui))) },
+                            )
+                        }
+                        if (all.any { it.note.isNotBlank() }) androidx.compose.material3.FilterChip(
+                            selected = onlyNotes, onClick = { onlyNotes = !onlyNotes }, label = { Text("With notes") },
+                        )
+                    }
                 }
-                // A long list is hard to scan. The box finds a word in what you highlighted or wrote.
-                if (video.highlights.size >= 5) SearchField(find, { find = it }, "Search these highlights")
-                if (find.isNotBlank() && ordered.isEmpty()) Text(
-                    "No highlight matches \"$find\".", Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                LazyColumn(Modifier.weight(1f, fill = false)) {
+                if (all.isNotEmpty() && ordered.isEmpty()) Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
+                    Text("Nothing matches.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                    TextButton(onClick = { find = ""; colors = emptySet(); onlyNotes = false }) { Text("Clear search and filters") }
+                }
+                LazyColumn(Modifier.weight(1f, fill = false), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp)) {
                     itemsIndexed(ordered, key = { _, h -> h.id }) { _, h ->
-                        Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                        val accent = Color(HighlightColors.getOrNull(h.color)?.ui ?: 0xFFF2C14E)
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
                                 .clip(MaterialTheme.shapes.large)
-                                .background(MaterialTheme.colorScheme.surfaceContainer)
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                .background(scheme.surfaceContainer)
+                                .height(androidx.compose.foundation.layout.IntrinsicSize.Min),
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { onJump(h) }) { Text(Place.label(h.startSec, video.meta.words).ifBlank { "Go to it" }) }
-                                Spacer(Modifier.weight(1f))
-                                ColorDots(h.color) { i -> change(h) { it.copy(color = i) } }
-                                IconButton(onClick = {
-                                    app.library.edit(video.meta.id) { v -> v.copy(highlights = v.highlights.filterNot { it.id == h.id }) }
-                                    scope.launch {
-                                        val r = snackbar.showSnackbar("Highlight deleted", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-                                        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.library.edit(video.meta.id) { v -> v.copy(highlights = v.highlights + h) }
+                            Box(Modifier.width(4.dp).fillMaxHeight().background(accent))
+                            Column(Modifier.weight(1f).padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (h.text.isNotBlank()) Text(
+                                    marked(h.text, tokens, scheme.primary),
+                                    Modifier.clickable(onClickLabel = "Go to this highlight") { onJump(h) },
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                if (editing == h.id) {
+                                    var note by remember(h.id) { mutableStateOf(h.note) }
+                                    SaveWhenIdle(note, h.note) { n -> change(h) { it.copy(note = n) } }
+                                    OutlinedTextField(
+                                        value = note, onValueChange = { note = it }, modifier = Modifier.fillMaxWidth(),
+                                        placeholder = { Text("Add a note") }, textStyle = MaterialTheme.typography.bodyMedium,
+                                        shape = RoundedCornerShape(14.dp),
+                                    )
+                                } else if (h.note.isNotBlank()) Text(
+                                    marked(h.note, tokens, scheme.primary),
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(scheme.surfaceContainerHighest)
+                                        .clickable(onClickLabel = "Change the note") { editing = h.id }.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    style = MaterialTheme.typography.bodyMedium, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                                )
+                                if (h.tags.isNotEmpty()) Text(
+                                    h.tags.joinToString(" ") { "#$it" }, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        listOf(Place.label(h.startSec, video.meta.words), shortDate(h.createdAt)).filter { it.isNotBlank() }.joinToString(" · "),
+                                        Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1,
+                                    )
+                                    if (editing != h.id && h.note.isBlank()) TextButton(onClick = { editing = h.id }) { Text("Add note") }
+                                    var menu by remember(h.id) { mutableStateOf(false) }
+                                    Box {
+                                        IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More for this highlight") }
+                                        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(20.dp)) {
+                                            ColorDots(h.color, Modifier.padding(horizontal = 8.dp)) { i -> change(h) { it.copy(color = i) }; menu = false }
+                                            androidx.compose.material3.DropdownMenuItem(text = { Text("Go to it") }, onClick = { menu = false; onJump(h) })
+                                            androidx.compose.material3.DropdownMenuItem(text = { Text("Delete") }, onClick = {
+                                                menu = false
+                                                app.library.edit(video.meta.id) { v -> v.copy(highlights = v.highlights.filterNot { it.id == h.id }) }
+                                                scope.launch {
+                                                    val r = snackbar.showSnackbar("Highlight deleted", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
+                                                    if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.library.edit(video.meta.id) { v -> v.copy(highlights = v.highlights + h) }
+                                                }
+                                            })
+                                        }
                                     }
-                                }) { Icon(Icons.Rounded.Close, "Remove highlight") }
+                                }
                             }
-                            if (h.text.isNotBlank()) Text(h.text, style = MaterialTheme.typography.bodyMedium)
-                            var note by remember(h.id) { mutableStateOf(h.note) }
-                            SaveWhenIdle(note, h.note) { n -> change(h) { it.copy(note = n) } }
-                            OutlinedTextField(
-                                value = note,
-                                onValueChange = { note = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = { Text("Add a note") },
-                                textStyle = MaterialTheme.typography.bodyMedium,
-                            )
-                            if (h.tags.isNotEmpty()) Text(
-                                h.tags.joinToString(" ") { "#$it" }, style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                         }
                     }
                 }
@@ -1002,6 +1060,28 @@ private fun HighlightsSheet(video: Article, onDismiss: () -> Unit, onJump: (High
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
         }
     }
+}
+
+/** [text] with each searched word marked, so you can see why it matched. */
+private fun marked(text: String, tokens: List<String>, color: Color): androidx.compose.ui.text.AnnotatedString =
+    androidx.compose.ui.text.buildAnnotatedString {
+        append(text)
+        for (t in tokens) {
+            var i = text.indexOf(t, 0, ignoreCase = true)
+            while (i >= 0) {
+                addStyle(androidx.compose.ui.text.SpanStyle(color = color, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, background = color.copy(alpha = 0.16f)), i, i + t.length)
+                i = text.indexOf(t, i + t.length, ignoreCase = true)
+            }
+        }
+    }
+
+/** "3 Dec" for a date this year, "3 Dec 2025" for an older one. Blank when not known. */
+private fun shortDate(ms: Long): String {
+    if (ms <= 0) return ""
+    val then = java.util.Calendar.getInstance().apply { timeInMillis = ms }
+    val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+    val f = if (then.get(java.util.Calendar.YEAR) == year) "d MMM" else "d MMM yyyy"
+    return java.text.SimpleDateFormat(f, java.util.Locale.getDefault()).format(java.util.Date(ms))
 }
 
 /** The text view lays its words out a frame or two after it gets them. Before that it has no line positions. */

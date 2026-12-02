@@ -1,5 +1,7 @@
 package app.obsiread.ui
 
+import app.obsi.core.ui.Report
+import app.obsi.core.ui.Reports
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -360,57 +362,66 @@ private fun EmptyBooks(st: BooksState) {
 }
 
 /** What a Readest import did, in one or two short sentences. */
-private fun readestMessage(r: app.obsiread.ObsiReadApp.ReadestResult): String {
-    fun books(n: Int) = "$n book${if (n == 1) "" else "s"}"
-    val parts = buildList {
-        if (r.added > 0) add("Added ${books(r.added)}.")
-        add(if (r.placed > 0) "Moved to your Readest page in ${books(r.placed)}." else "No new pages to move to.")
-        if (r.finished > 0) add("Marked ${books(r.finished)} as done.")
+internal fun readestReport(r: app.obsiread.ObsiReadApp.ReadestResult): Report {
+    fun books(n: Int) = Report.count(n, "book")
+    fun hl(n: Int) = Report.count(n, "highlight")
+    return Report.build("Readest import") {
+        summary = "${books(r.total)} in the backup."
+        line(r.added, Report.Kind.Done) { "Added ${books(it)}." }
+        line(r.placed, Report.Kind.Done) { "Moved to your Readest page in ${books(it)}." }
+        line(r.finished, Report.Kind.Done) { "Marked ${books(it)} as done." }
         val other = r.skipped.values.sum()
-        if (other > 0) add("Skipped ${books(other)} (${r.skipped.keys.joinToString(", ") { it.uppercase() }}).")
-        if (r.missing > 0) add("${books(r.missing)} had no file in the backup.")
-    }
-    fun hl(n: Int) = "$n highlight${if (n == 1) "" else "s"}"
-    // The highlights get their own lines, so you can see where each one went.
-    val marks = buildList {
-        if (r.found == 0) add("The backup has no highlights for these books.")
+        line(other, Report.Kind.Same) { "Skipped ${books(it)} (${r.skipped.keys.joinToString(", ") { k -> k.uppercase() }})." }
+        line(r.missing, Report.Kind.Warn) { "${books(it)} had no file in the backup." }
+        if (r.found == 0) same("The backup has no highlights for these books.")
         else {
-            add("Found ${hl(r.found)} in the backup.")
-            add("Added ${hl(r.highlights)}.")
-            if (r.already > 0) add("${hl(r.already)} were already here.")
-            if (r.lost > 0) add("${hl(r.lost)} not found in the book's text.")
-            if (r.failed > 0) add("${books(r.failed)} could not be read, so their highlights did not come in.")
+            line(r.highlights, Report.Kind.Done) { "Added ${hl(it)} of ${r.found}." }
+            line(r.already, Report.Kind.Same) { "${hl(it)} were already here." }
+            line(r.lost, Report.Kind.Warn) { "${hl(it)} not found in the book's text." }
+            line(r.failed, Report.Kind.Failed) { "${books(it)} could not be read, so their highlights did not come in." }
         }
-        if (r.notes > 0) add("Added Readest notes to ${hl(r.notes)}.")
-        if (r.bookmarks > 0) add("Added ${r.bookmarks} bookmark${if (r.bookmarks == 1) "" else "s"}.")
+        line(r.notes, Report.Kind.Done) { "Added Readest notes to ${hl(it)}." }
+        line(r.bookmarks, Report.Kind.Done) { "Added ${it} bookmark${if (it == 1) "" else "s"}." }
     }
-    return parts.joinToString(" ") + "\n\n" + marks.joinToString("\n")
 }
 
 /** Add books: pick EPUB files, or a whole folder (its folders become folders here, and new books in it come in later). */
 @Composable
-fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit, onReport: (String) -> Unit = onMessage) {
+fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
     val app = LocalApp.current
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         onDismiss()
         app.appScope.launch {
             var ok = 0
+            val bad = ArrayList<String>()
             uris.forEachIndexed { i, u ->
                 app.bookWork.value = "Adding ${i + 1} of ${uris.size} books…"
                 val name = runCatching { androidx.documentfile.provider.DocumentFile.fromSingleUri(app, u)?.name }.getOrNull()
-                if (runCatching { app.addDocFromUri(u, name) }.isSuccess) ok++
+                if (runCatching { app.addDocFromUri(u, name) }.isSuccess) ok++ else bad += (name ?: "A file")
             }
             app.bookWork.value = null
-            onMessage(if (ok == uris.size) "Added $ok book${if (ok == 1) "" else "s"}." else "Added $ok of ${uris.size}. The rest could not be read.")
+            Reports.show(Report.build(if (ok > 0) "Books added" else "No books added") {
+                line(ok, Report.Kind.Done) { "Added ${Report.count(it, "book")}." }
+                bad.take(8).forEach { failed("$it could not be read.") }
+                if (bad.size > 8) failed("${bad.size - 8} more could not be read.")
+            })
         }
     }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree: Uri? ->
         tree ?: return@rememberLauncherForActivityResult
         onDismiss()
         app.appScope.launch {
-            val n = runCatching { app.addBookFolder(tree) }.getOrDefault(0)
-            onMessage(if (n == 0) "No new EPUB books in that folder." else "Added $n book${if (n == 1) "" else "s"}.")
+            val r = runCatching { app.addBookFolder(tree) }
+            val n = r.getOrDefault(0)
+            Reports.show(Report.build("Book folder") {
+                when {
+                    r.isFailure -> failed("Could not read that folder.")
+                    n == 0 -> same("No new books in that folder.")
+                    else -> done("Added ${Report.count(n, "book")}.")
+                }
+                done("New books put in this folder come in by themselves.")
+            })
         }
     }
     // Asked before the file is picked: keep Readest's groups as folders here, or not.
@@ -422,7 +433,9 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit, onReport: 
         val keep = keepFolders
         app.appScope.launch {
             val r = runCatching { app.importReadest(uri, keep) }
-            r.fold({ onReport(readestMessage(it)) }, { onMessage(it.message ?: "That backup could not be read.") })
+            Reports.show(r.fold({ readestReport(it) }, {
+                Report.build("Readest import") { failed(it.message ?: "That backup could not be read.") }
+            }))
         }
     }
     val folders = remember { app.bookFolders() }

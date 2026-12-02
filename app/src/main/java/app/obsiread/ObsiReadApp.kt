@@ -91,6 +91,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
         app.obsi.core.Brand.init(app.obsi.core.ObsiApp.Read)
         app.obsi.core.ObsiStart.onCreate(this)
+        // Notes list the words saved from each article, under its highlights.
+        app.obsiread.obsidian.NoteBuilder.vocab = { app.obsi.core.data.Vocabulary.get(this).everything() }
         app.obsi.core.share.SharedHighlights.source = ::sharedHighlights
         app.obsi.core.share.SharedSetup.source = { app.obsi.core.share.SharedSetup.of(settings.value) }
         app.obsi.core.share.SharedStyle.source = { app.obsi.core.share.ObsiStyle.of(settings.value) }
@@ -645,15 +647,15 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         val books = all.filter { it.meta.isBook }
         val feeds = this.feeds.state.value.feeds
         return buildList {
-            add(app.obsi.core.ui.ExportChoice("hl", "Highlights", "ObsiRead highlights", count = marked.sumOf { it.highlights.size }) { f -> ex.highlights(marked.map(::exportSource), f, "Highlights") })
-            add(app.obsi.core.ui.ExportChoice("articles", "Articles", "ObsiRead articles", count = articles.size) { f -> ex.table(articles.map(::exportRow), f, "Articles") })
-            if (books.isNotEmpty()) add(app.obsi.core.ui.ExportChoice("books", "Books", "ObsiRead books", count = books.size) { f -> ex.table(books.map(::exportRow), f, "Books") })
+            add(app.obsi.core.ui.ExportChoice("hl", "Highlights", "ObsiRead highlights", count = marked.sumOf { it.highlights.size }, title = "Highlights", highlights = { marked.map(::exportSource) }))
+            add(app.obsi.core.ui.ExportChoice("articles", "Articles", "ObsiRead articles", count = articles.size, title = "Articles", rows = { articles.map(::exportRow) }))
+            if (books.isNotEmpty()) add(app.obsi.core.ui.ExportChoice("books", "Books", "ObsiRead books", count = books.size, title = "Books", rows = { books.map(::exportRow) }))
             if (feeds.isNotEmpty()) add(app.obsi.core.ui.ExportChoice(
-                "feeds", "Feeds", "ObsiRead feeds", formats = listOf(app.obsi.core.data.Export.Format.Opml) + ex.Formats, count = feeds.size,
-            ) { f ->
-                if (f == app.obsi.core.data.Export.Format.Opml) ex.opml(feeds.map { it.title.ifBlank { it.url } to it.url }, "ObsiRead feeds")
-                else ex.table(feeds.map { app.obsi.core.data.Export.Row(title = it.title.ifBlank { it.url }, url = it.url, site = it.site, added = it.addedAt) }, f, "Feeds")
-            })
+                "feeds", "Feeds", "ObsiRead feeds", formats = listOf(app.obsi.core.data.Export.Format.Opml) + ex.Formats, count = feeds.size, title = "Feeds",
+                rows = { feeds.map { app.obsi.core.data.Export.Row(title = it.title.ifBlank { it.url }, url = it.url, site = it.site, added = it.addedAt) } },
+                // OPML is made here; the other formats come from the rows.
+                build = { ex.opml(feeds.map { it.title.ifBlank { it.url } to it.url }, "ObsiRead feeds") },
+            ))
         }
     }
 
