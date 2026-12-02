@@ -68,6 +68,56 @@ object ReadestImport {
         return Place(loc, pages, o.long("updatedAt"))
     }
 
+    /**
+     * A highlight, note or bookmark from a book's config.json. [cfi] is where it starts. [color] is an index
+     * into this app's colours, and [style] is 0 fill, 1 underline, 2 wavy underline, like [app.obsi.core.data.Highlight].
+     */
+    data class Note(
+        val id: String,
+        val bookmark: Boolean,
+        val cfi: String,
+        val text: String,
+        val note: String,
+        val color: Int,
+        val style: Int,
+        val createdAt: Long,
+    )
+
+    /** The highlights, notes and bookmarks in a book's config.json. Ones you removed in Readest are left out. */
+    fun notes(text: String): List<Note> {
+        val o = runCatching { json.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: return emptyList()
+        val arr = o["booknotes"] as? JsonArray ?: return emptyList()
+        return arr.mapNotNull { e ->
+            val n = e as? JsonObject ?: return@mapNotNull null
+            if ((n["deletedAt"] as? JsonPrimitive)?.doubleOrNull?.let { it > 0 } == true) return@mapNotNull null
+            val type = n.str("type")
+            val bookmark = type == "bookmark"
+            val words = n.str("text").trim()
+            val note = n.str("note").trim()
+            if (!bookmark && words.isEmpty() && note.isEmpty()) return@mapNotNull null
+            Note(
+                id = n.str("id"),
+                bookmark = bookmark,
+                cfi = n.str("cfi"),
+                text = words,
+                note = note,
+                color = color(n.str("color")),
+                style = when (n.str("style")) { "underline" -> 1; "squiggly" -> 2; else -> 0 },
+                createdAt = n.long("createdAt").takeIf { it > 0 } ?: n.long("updatedAt"),
+            )
+        }
+    }
+
+    /** Readest's colour name as this app's colour. A colour this app does not have becomes yellow. */
+    fun color(name: String): Int = when (name.lowercase()) {
+        "red" -> 1
+        "green" -> 2
+        "blue" -> 3
+        "violet", "purple" -> 4
+        "orange" -> 5
+        else -> 0
+    }
+
     /** How far into a book a page is, from 0 to 1. Pages count from 1, so page 1 is the start. */
     fun fraction(pages: Pair<Int, Int>?): Double? {
         val (at, of) = pages ?: return null

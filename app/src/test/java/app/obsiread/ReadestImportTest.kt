@@ -68,4 +68,27 @@ class ReadestImportTest {
     @Test fun nameKey() {
         assertEquals(ReadestImport.key("Dune: Messiah", "Frank Herbert"), ReadestImport.key("dune messiah", "FRANK  HERBERT"))
     }
+
+    @Test fun notes() {
+        val n = ReadestImport.notes(
+            """{"booknotes":[
+              {"id":"a1","type":"annotation","cfi":"epubcfi(/6/8!/4/2,/1:0,/1:9)","text":"Fear is the mind-killer","style":"highlight","color":"green","note":"","createdAt":10,"updatedAt":11},
+              {"id":"a2","type":"annotation","cfi":"epubcfi(/6/8!/4/4)","text":"spice","style":"squiggly","color":"violet","note":"why?","createdAt":20,"updatedAt":21},
+              {"id":"b1","type":"bookmark","cfi":"epubcfi(/6/10!/4/2/1:0)","text":"","note":"","createdAt":30,"updatedAt":31},
+              {"id":"gone","type":"annotation","cfi":"x","text":"old","note":"","createdAt":1,"updatedAt":2,"deletedAt":5},
+              {"id":"blank","type":"annotation","cfi":"x","text":"","note":"","createdAt":1,"updatedAt":2}
+            ]}"""
+        )
+        assertEquals(listOf("a1", "a2", "b1"), n.map { it.id })
+        assertEquals(2, n[0].color)
+        assertEquals(0, n[0].style)
+        assertEquals("Fear is the mind-killer", n[0].text)
+        assertEquals(4, n[1].color)
+        assertEquals(2, n[1].style)
+        assertEquals("why?", n[1].note)
+        assertTrue(n[2].bookmark)
+        assertEquals(30, n[2].createdAt)
+        assertTrue(ReadestImport.notes("""{"updatedAt":1}""").isEmpty())
+        assertEquals(0, ReadestImport.color("#ff00aa"))
+    }
 }

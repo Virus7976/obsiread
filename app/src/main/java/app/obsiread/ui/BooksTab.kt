@@ -363,6 +363,9 @@ private fun readestMessage(r: app.obsiread.ObsiReadApp.ReadestResult): String {
         if (r.added > 0) add("Added ${books(r.added)}.")
         add(if (r.placed > 0) "Moved to your Readest page in ${books(r.placed)}." else "No new pages to move to.")
         if (r.finished > 0) add("Marked ${books(r.finished)} as done.")
+        if (r.highlights > 0) add("Added ${r.highlights} highlight${if (r.highlights == 1) "" else "s"}.")
+        if (r.bookmarks > 0) add("Added ${r.bookmarks} bookmark${if (r.bookmarks == 1) "" else "s"}.")
+        if (r.lost > 0) add("${r.lost} highlight${if (r.lost == 1) "" else "s"} not found in the text.")
         val other = r.skipped.values.sum()
         if (other > 0) add("Skipped ${books(other)} (${r.skipped.keys.joinToString(", ") { it.uppercase() }}).")
         if (r.missing > 0) add("${books(r.missing)} had no file in the backup.")
@@ -412,7 +415,7 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
                 files.launch(arrayOf("application/epub+zip", "application/octet-stream"))
             }
             GroupRow(Icons.Rounded.CreateNewFolder, "Add a folder", "Every EPUB in it, in its own folders. New ones come in by themselves.") { folder.launch(null) }
-            GroupRow(Icons.Rounded.Restore, "Import from Readest", "Pick a Readest backup. Your books come in, open at your page.") {
+            GroupRow(Icons.Rounded.Restore, "Import from Readest", "Pick a Readest backup. Your books come in with your page and highlights.") {
                 readest.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
             }
             if (folders.isNotEmpty()) {

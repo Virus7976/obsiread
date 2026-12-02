@@ -326,7 +326,10 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     fun setShelf(id: String, shelf: String) = library.edit(id) { it.copy(meta = it.meta.copy(shelf = shelf.trim('/').trim())) }
 
     /** What an import from Readest did. [skipped] counts books by a type this app cannot read, like "mobi". */
-    data class ReadestResult(val added: Int, val placed: Int, val finished: Int, val skipped: Map<String, Int>, val missing: Int, val total: Int)
+    data class ReadestResult(
+        val added: Int, val placed: Int, val finished: Int, val skipped: Map<String, Int>, val missing: Int, val total: Int,
+        val highlights: Int = 0, val bookmarks: Int = 0, val lost: Int = 0,
+    )
 
     /**
      * Takes in a Readest backup zip: books that are not here yet are added (in their Readest group as
@@ -355,6 +358,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                 }
                 val entries = zip.entries().asSequence().map { it.name }.toList()
                 var added = 0; var placed = 0; var finished = 0; var missing = 0
+                var marks = 0; var bookmarks = 0; var lost = 0
                 val skipped = sortedMapOf<String, Int>()
                 books.forEachIndexed { n, b ->
                     bookWork.value = "Importing ${n + 1} of ${books.size} books…"
@@ -381,7 +385,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                     }
                     val a = library.get(id) ?: return@forEachIndexed
                     val file = app.obsiread.data.DocStore.file(this@ObsiReadApp, id)
-                    val place = text("${b.hash}/config.json")?.let { rd.place(it) }
+                    val config = text("${b.hash}/config.json")
+                    val place = config?.let { rd.place(it) }
                     val at = place?.updatedAt?.takeIf { it > 0 } ?: b.updatedAt
                     val word = file?.let { f -> wordForReadest(a, f, place, b.progress) }
                     // Readest's place wins unless you read on here after it.
@@ -389,17 +394,95 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                         library.edit(id) { it.copy(positionSec = word.toDouble(), playedAt = maxOf(it.playedAt, at), startedAt = if (it.startedAt > 0) it.startedAt else at) }
                         placed++
                     }
+                    val notes = config?.let { rd.notes(it) }.orEmpty()
+                    if (notes.isNotEmpty() && file != null) {
+                        val (h, bm, miss) = readestMarks(id, file, notes, b.progress)
+                        marks += h; bookmarks += bm; lost += miss
+                    }
                     if (b.finished && !a.done) {
                         library.edit(id) { it.copy(doneAt = if (b.finishedAt > 0) b.finishedAt else System.currentTimeMillis()) }
                         finished++
                     }
                 }
-                ReadestResult(added, placed, finished, skipped, missing, books.size)
+                ReadestResult(added, placed, finished, skipped, missing, books.size, marks, bookmarks, lost)
             }
         } finally {
             zipFile.delete()
             bookWork.value = null
         }
+    }
+
+    /**
+     * Puts a book's Readest highlights, notes and bookmarks on its words here. A highlight is found by its own
+     * text, at the copy nearest to its Readest place. One brought in before is not added again.
+     * Gives the number of highlights and bookmarks added, and the number of highlights whose text was not found.
+     */
+    private fun readestMarks(
+        id: String, file: java.io.File, notes: List<app.obsiread.data.ReadestImport.Note>, libraryPages: Pair<Int, Int>?,
+    ): Triple<Int, Int, Int> {
+        val a = library.get(id) ?: return Triple(0, 0, 0)
+        val body = library.loadBody(id) ?: return Triple(0, 0, 0)
+        val doc = ArticleDoc.cached(id, body, a.meta.title, app.obsiread.ui.bylineOf(a.meta), a.meta.image).doc
+        val total = doc.words.size
+        if (total == 0) return Triple(0, 0, 0)
+        val finder = app.obsi.core.data.Highlights.Finder(doc.words.indices.map { doc.plainText(it, it) })
+        val chapters by lazy { readestChapters(a, file) }
+        fun near(cfi: String): Int? = readestWord(a, file, cfi, chapters, libraryPages, total)
+        val have = a.highlights.map { it.id }.toHashSet() + a.bookmarks.map { it.id }
+        val ranges = a.highlights.filter { it.w0 >= 0 }.map { it.w0..it.w1 }.toHashSet()
+        val newMarks = ArrayList<app.obsi.core.data.Highlight>()
+        val newBookmarks = ArrayList<app.obsi.core.data.Bookmark>()
+        var lost = 0
+        for (n in notes) {
+            val key = "readest-" + n.id.ifBlank { n.cfi.hashCode().toString() }
+            if (key in have) continue
+            if (n.bookmark) {
+                val w = near(n.cfi) ?: continue
+                val words = doc.plainText(w, (w + 12).coerceAtMost(total - 1)).trim().split(' ').take(9).joinToString(" ")
+                newBookmarks += app.obsi.core.data.Bookmark(id = key, word = w, label = "“$words…”", createdAt = n.createdAt.takeIf { it > 0 } ?: System.currentTimeMillis())
+                continue
+            }
+            val r = n.text.takeIf { it.isNotBlank() }?.let { finder.find(it, near(n.cfi) ?: 0) }
+            if (r == null) { lost++; continue }
+            if (r in ranges) continue
+            ranges += r
+            newMarks += app.obsi.core.data.Highlight(
+                id = key, startSec = r.first.toDouble(), endSec = (r.last + 1).toDouble(), text = doc.plainText(r.first, r.last),
+                note = n.note, color = n.color, w0 = r.first, w1 = r.last, style = n.style,
+                createdAt = n.createdAt.takeIf { it > 0 } ?: System.currentTimeMillis(),
+            )
+        }
+        if (newMarks.isNotEmpty() || newBookmarks.isNotEmpty()) {
+            library.edit(id) { v ->
+                v.copy(
+                    highlights = (v.highlights + newMarks).sortedWith(compareBy({ it.startSec }, { -it.endSec })),
+                    bookmarks = (v.bookmarks + newBookmarks).sortedBy { it.word },
+                )
+            }
+        }
+        return Triple(newMarks.size, newBookmarks.size, lost)
+    }
+
+    /** Each chapter of an EPUB, by its reading-order place, with its number of words. Null for a PDF. */
+    private fun readestChapters(a: Article, file: java.io.File): List<Pair<Int, Int>>? {
+        if (a.meta.docExt != "epub") return null
+        val book = app.obsi.core.data.Epub.read(file, app.obsiread.data.DocStore.pictureDir(this, a.meta.id)) ?: return null
+        return book.chapters.map { it.spine to app.obsiread.data.Markdown.from(it.html).split(Regex("\\s+")).count { w -> w.isNotBlank() } }
+    }
+
+    /** The word, out of [total], that a Readest CFI falls on. For a PDF the CFI's page is used. */
+    private fun readestWord(a: Article, file: java.io.File, cfi: String, chapters: List<Pair<Int, Int>>?, libraryPages: Pair<Int, Int>?, total: Int): Int? {
+        if (cfi.isBlank()) return null
+        if (chapters != null) {
+            val p = app.obsi.core.data.Epub.cfiPlace(file, cfi) ?: return null
+            val sum = chapters.sumOf { it.second }
+            if (sum <= 0) return null
+            return (app.obsiread.data.ReadestImport.word(chapters, p.first, p.second).toLong() * total / sum).toInt().coerceIn(0, total - 1)
+        }
+        // A PDF: the step before "!" is the page.
+        val step = Regex("^(?:epubcfi\\()?/6/(\\d+)").find(cfi.trim())?.groupValues?.get(1)?.toIntOrNull() ?: return null
+        val pages = libraryPages?.second?.takeIf { it > 0 } ?: return null
+        return ((step / 2 - 1).toDouble() / pages * total).toInt().coerceIn(0, total - 1)
     }
 
     /** The word in this app's text that a Readest place falls on, or null when it cannot be worked out. */
