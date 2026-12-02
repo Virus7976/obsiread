@@ -39,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DriveFileMove
 import app.obsi.core.data.WATCH_LATER
 import app.obsiread.data.ArticleMeta
 import androidx.compose.material.icons.rounded.WatchLater
@@ -126,7 +127,14 @@ data class LibraryFilter(val category: String? = null, val tag: String? = null) 
  * [pending] is a video that is not in the library yet, for example one from the feed. The sheet can
  * show it and act on it. It joins the library only when you choose something that needs it.
  */
-fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: ArticleMeta? = null, onDismiss: () -> Unit) {
+fun VideoActionsSheet(
+    videoId: String,
+    inPlaylist: Boolean = false,
+    pending: ArticleMeta? = null,
+    /** Opens the item to read. When set, the sheet shows a Read button under its header. */
+    onOpen: ((String) -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
     val app = LocalApp.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val videos by app.library.articles.collectAsState()
@@ -144,6 +152,8 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Art
     var renaming by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
     var newPlaylist by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf(false) }
+    val book = v.meta.isBook
 
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
@@ -151,8 +161,26 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Art
             Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // header: what this video is
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // header: what this is. A book shows its cover and how far you are.
+            if (book) Row {
+                BookCover(v, Modifier.width(92.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)))
+                Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                    Text(v.meta.title, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    if (v.meta.author.isNotBlank()) Text(v.meta.author, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                    if (v.meta.series.isNotBlank()) Text(v.meta.series + if (v.meta.seriesIndex > 0) " #" + v.meta.seriesIndex.toString().removeSuffix(".0") else "",
+                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    val p = v.bookProgress()
+                    Text(
+                        listOfNotNull(
+                            if (v.done) "Done" else if (p > 0.005f) "${(p * 100).toInt()}% read" else "Not started",
+                            if (v.readMs > 60_000) readTimeLabel(v.readMs) + " spent" else null,
+                            "${minutesLabel((v.meta.words + 229) / 230)} to read",
+                        ).joinToString("\n"),
+                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                    )
+                }
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
                 ArticleThumb(
                     v.meta, null, contentScale = ContentScale.Crop,
                     modifier = Modifier.width(104.dp).aspectRatio(16 / 9f).clip(RoundedCornerShape(16.dp)),
@@ -162,10 +190,18 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Art
                     Text(v.meta.author, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            if (onOpen != null && inLib) androidx.compose.material3.FilledTonalButton(onClick = { onDismiss(); onOpen(videoId) }, modifier = Modifier.fillMaxWidth()) {
+                val p = if (book) v.bookProgress() else 0f
+                Text(if (p > 0.005f && !v.done) "Go on reading" else "Read")
+            }
 
-            // quick actions
+            // quick actions. A book gets book things: done, its folder, its highlights.
             val inQueue = videoId in queue
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (book && inLib) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionTile(Icons.Rounded.CheckCircle, if (v.done) "Done" else "Mark done", v.done, Modifier.weight(1f)) { app.setDone(videoId, !v.done) }
+                ActionTile(Icons.Rounded.DriveFileMove, v.meta.shelf.substringAfterLast('/').ifBlank { "Folder" }, v.meta.shelf.isNotBlank(), Modifier.weight(1f)) { moving = true }
+                if (v.highlights.isNotEmpty()) ActionTile(Icons.Rounded.IosShare, "Export", false, Modifier.weight(1f)) { exporting = true }
+            } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionTile(Icons.Rounded.PlayArrow, "Play next", false, Modifier.weight(1f)) { act { app.queue.playNext(videoId); onDismiss() } }
                 ActionTile(Icons.Rounded.QueueMusic, if (inQueue) "In queue" else "Queue", inQueue, Modifier.weight(1f)) {
                     act { if (inQueue) app.queue.remove(videoId) else app.queue.add(videoId) }
@@ -206,21 +242,22 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Art
 
             val nav = LocalNav.current
             GroupCard {
-                ListRow(Icons.Rounded.CheckCircle, if (v.done) "Mark as not done" else "Mark as done", if (v.done) scheme.primary else scheme.onSurface) {
+                var any = !book
+                if (!book) ListRow(Icons.Rounded.CheckCircle, if (v.done) "Mark as not done" else "Mark as done", if (v.done) scheme.primary else scheme.onSurface) {
                     act { app.setDone(videoId, !v.done); onDismiss() }
                 }
                 // A row you can only fail with is not offered. It shows up once there is a note to open.
                 if (videoNote(app, v) != null) {
-                    RowDivider()
+                    if (any) RowDivider(); any = true
                     ListRow(Icons.Rounded.Description, "Open note") { if (openVideoNote(ctx, app, v)) onDismiss() }
                 }
                 // A saved page or file can come back with a name that makes no sense. This fixes it.
                 if (inLib) {
-                    RowDivider()
+                    if (any) RowDivider(); any = true
                     ListRow(Icons.Rounded.Edit, "Change the name") { renaming = true }
                 }
-                if (inLib && v.highlights.isNotEmpty()) {
-                    RowDivider()
+                if (inLib && !book && v.highlights.isNotEmpty()) {
+                    if (any) RowDivider(); any = true
                     ListRow(Icons.Rounded.IosShare, "Export highlights") { exporting = true }
                 }
                 // Audio to listen with no internet. Only for a voice that needs the internet.
@@ -233,7 +270,7 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Art
                 // Some audio is there but how much is not known yet: count it, so the row can say saved or finish.
                 androidx.compose.runtime.LaunchedEffect(saved) { if (saved && keeps[videoId] == null) app.listenDoc(videoId)?.let { listen.refreshKeep(it) } }
                 if (inLib && listen.keepVoice("en-US")?.online == true) {
-                    RowDivider()
+                    if (any) RowDivider(); any = true
                     when {
                         k?.running == true -> ListRow(Icons.Rounded.Download, "Stop saving audio (${k.done} of ${k.total})") { listen.stopKeep(videoId) }
                         saved && k?.complete == true -> ListRow(Icons.Rounded.DownloadDone, "Delete saved audio") { listen.removeKept(videoId) }
@@ -242,10 +279,13 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Art
                         }
                     }
                 }
-                RowDivider()
-                ListRow(Icons.Rounded.OpenInNew, "Open the web page") {
-                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(v.meta.url))) }
-                    onDismiss()
+                // A book is a file on this phone: it has no web page to open.
+                if (!book && v.meta.url.startsWith("http")) {
+                    if (any) RowDivider(); any = true
+                    ListRow(Icons.Rounded.OpenInNew, "Open the web page") {
+                        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(v.meta.url))) }
+                        onDismiss()
+                    }
                 }
             }
 
@@ -304,7 +344,7 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Art
                     ListRow(Icons.Rounded.Add, "Move to library") { app.library.edit(videoId) { it.copy(playlistId = "") }; onDismiss() }
                 }
                 RowDivider()
-                ListRow(Icons.Rounded.Delete, "Remove from ObsiRead", scheme.error) { confirmRemove = true }
+                ListRow(Icons.Rounded.Delete, if (book) "Remove the book" else "Remove from ObsiRead", scheme.error) { confirmRemove = true }
             }
         }
     }
@@ -329,7 +369,26 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Art
         onSave = { name -> app.library.edit(videoId) { it.copy(meta = it.meta.copy(title = name)) }; renaming = false },
     )
 
-    if (confirmRemove) RemoveVideoDialog(onKeep = { confirmRemove = false }, onRemove = { confirmRemove = false; app.removeVideo(videoId); onDismiss() })
+    if (moving) {
+        val shelves = videos.filter { it.meta.isBook }.map { it.meta.shelf }.filter { it.isNotBlank() }
+            .flatMap { s -> s.split('/').runningReduce { a, c -> "$a/$c" } }.distinct().sorted()
+        QuickPick(
+            title = "Move to a folder",
+            items = listOf(PickItem("", "No folder", "The top of Books")) + shelves.map { PickItem(it, it.substringAfterLast('/'), it.substringBeforeLast('/', "")) },
+            selected = v.meta.shelf,
+            onPick = { app.setShelf(videoId, it.id); moving = false },
+            onDismiss = { moving = false },
+            placeholder = "Type a folder, like Fantasy/Tolkien",
+            allowTyped = true,
+        )
+    }
+    if (confirmRemove && book) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirmRemove = false },
+        title = { Text("Remove this book?") },
+        text = { Text("The book, its highlights and its notes leave this phone. Notes already in Obsidian stay.") },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmRemove = false; onDismiss(); app.removeVideo(videoId) }) { Text("Remove") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmRemove = false }) { Text("Keep it") } },
+    ) else if (confirmRemove) RemoveVideoDialog(onKeep = { confirmRemove = false }, onRemove = { confirmRemove = false; app.removeVideo(videoId); onDismiss() })
 }
 
 /** A page or a file can arrive with a name that means nothing. This lets the reader fix it. */

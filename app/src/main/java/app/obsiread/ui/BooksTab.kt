@@ -478,65 +478,8 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
     }
 }
 
-/** One book's details and what you can do with it. */
+/** One book's details and what you can do with it: the same sheet as every other item, with the book's cover. */
 @Composable
-fun BookSheet(id: String, onOpen: (String) -> Unit, onMore: (String) -> Unit, onDismiss: () -> Unit) {
-    val app = LocalApp.current
-    val all by app.library.articles.collectAsState()
-    val b = all.firstOrNull { it.meta.id == id }
-    if (b == null) { onDismiss(); return }
-    var moving by remember { mutableStateOf(false) }
-    var removing by remember { mutableStateOf(false) }
-    val scheme = MaterialTheme.colorScheme
-    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
-            Row {
-                BookCover(b, Modifier.width(92.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)))
-                Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                    Text(b.meta.title, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    if (b.meta.author.isNotBlank()) Text(b.meta.author, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                    if (b.meta.series.isNotBlank()) Text(b.meta.series + if (b.meta.seriesIndex > 0) " #" + b.meta.seriesIndex.toString().removeSuffix(".0") else "",
-                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                    Spacer(Modifier.height(8.dp))
-                    val p = b.bookProgress()
-                    Text(
-                        listOfNotNull(
-                            if (b.done) "Done" else if (p > 0.005f) "${(p * 100).toInt()}% read" else "Not started",
-                            if (b.readMs > 60_000) readTimeLabel(b.readMs) + " spent" else null,
-                            "${minutesLabel((b.meta.words + 229) / 230)} to read",
-                        ).joinToString("\n"),
-                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-                    )
-                    if (b.meta.shelf.isNotBlank()) Text("In " + b.meta.shelf, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            FilledTonalButton(onClick = { onDismiss(); onOpen(id) }, modifier = Modifier.fillMaxWidth()) { Text(if (b.bookProgress() > 0.005f && !b.done) "Go on reading" else "Read") }
-            Spacer(Modifier.height(6.dp))
-            GroupRow(Icons.Rounded.CheckCircle, if (b.done) "Mark as not done" else "Mark as done", if (b.done) "It goes back to Reading or To read." else "It moves to Done.") { app.setDone(id, !b.done) }
-            GroupRow(Icons.Rounded.DriveFileMove, "Move to a folder", b.meta.shelf.ifBlank { "Not in a folder" }) { moving = true }
-            GroupRow(Icons.Rounded.MoreHoriz, "Lists, tags and more", "The same as for an article") { onDismiss(); onMore(id) }
-            GroupRow(Icons.Rounded.Delete, "Remove the book", "Its highlights go with it") { removing = true }
-        }
-    }
-    if (moving) {
-        val shelves = all.filter { it.meta.isBook }.map { it.meta.shelf }.filter { it.isNotBlank() }
-            .flatMap { s -> s.split('/').runningReduce { a, c -> "$a/$c" } }.distinct().sorted()
-        QuickPick(
-            title = "Move to a folder",
-            items = listOf(PickItem("", "No folder", "The top of Books")) + shelves.map { PickItem(it, it.substringAfterLast('/'), it.substringBeforeLast('/', "")) },
-            selected = b.meta.shelf,
-            onPick = { app.setShelf(id, it.id); moving = false },
-            onDismiss = { moving = false },
-            placeholder = "Type a folder, like Fantasy/Tolkien",
-            allowTyped = true,
-        )
-    }
-    if (removing) AlertDialog(
-        onDismissRequest = { removing = false },
-        title = { Text("Remove this book?") },
-        text = { Text("The book, its highlights and its notes leave this phone. Notes already in Obsidian stay.") },
-        confirmButton = { TextButton(onClick = { removing = false; onDismiss(); app.removeVideo(id) }) { Text("Remove") } },
-        dismissButton = { TextButton(onClick = { removing = false }) { Text("Keep it") } },
-    )
+fun BookSheet(id: String, onOpen: (String) -> Unit, onDismiss: () -> Unit) {
+    VideoActionsSheet(id, onOpen = onOpen, onDismiss = onDismiss)
 }

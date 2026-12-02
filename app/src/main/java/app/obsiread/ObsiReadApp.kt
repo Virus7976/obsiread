@@ -623,10 +623,33 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     override fun IconPicker() = app.obsiread.ui.AppIconPicker()
 
     /** One article or book and its highlights, for an export. */
-    fun exportSource(a: Article) = app.obsi.core.data.Export.Source(
-        a.meta.title, a.meta.author, a.meta.url, a.highlights,
-        place = { h -> app.obsiread.data.Place.label(h.startSec, a.meta.words) },
-    )
+    fun exportSource(a: Article): app.obsi.core.data.Export.Source {
+        val pages by lazy { pdfPageWords(a) }
+        return app.obsi.core.data.Export.Source(
+            a.meta.title, a.meta.author, a.meta.url, a.highlights,
+            place = { h -> app.obsiread.data.Place.label(h.startSec, a.meta.words) },
+            page = { h -> app.obsiread.data.Place.page(h.startSec, a.meta.words, pages) },
+        )
+    }
+
+    /** The page [h] is on in [a]: the PDF's own page, or a printed-size page for other books. */
+    fun pageOf(a: Article, h: app.obsi.core.data.Highlight): Int? = app.obsiread.data.Place.page(h.startSec, a.meta.words, pdfPageWords(a))
+
+    private val pageWordsCache = java.util.concurrent.ConcurrentHashMap<String, List<Int>>()
+
+    /** The words on each page of a PDF, so an export can say which page a highlight is on. Null for other files. */
+    private fun pdfPageWords(a: Article): List<Int>? {
+        if (a.meta.docExt != "pdf") return null
+        pageWordsCache[a.meta.id]?.let { return it.ifEmpty { null } }
+        val file = app.obsiread.data.DocStore.file(this, a.meta.id) ?: return null
+        val pdf = app.obsiread.pdf.PdfText
+        val words = pdf.lines(file)?.map { p -> p.sumOf { l -> l.split(Regex("\\s+")).count { it.isNotBlank() } } }
+            // An older phone cannot read the text: share the words out over the pages evenly.
+            ?: pdf.pageCount(file).takeIf { it > 0 }?.let { n -> List(n) { 1 } }
+            ?: emptyList()
+        pageWordsCache[a.meta.id] = words
+        return words.ifEmpty { null }
+    }
 
     /** One article or book as a row of a list export. */
     fun exportRow(a: Article) = app.obsi.core.data.Export.Row(

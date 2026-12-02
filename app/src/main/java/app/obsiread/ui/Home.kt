@@ -465,7 +465,7 @@ fun HomeScreen(
             onDismiss = { books.addOpen.value = false },
             onMessage = { m -> scope.launch { snackbar.showSnackbar(m) } },
         )
-        books.bookFor.value?.let { id -> BookSheet(id, onOpen = onOpen, onMore = { actionsInPlaylist = false; actionsFor = it }, onDismiss = { books.bookFor.value = null }) }
+        books.bookFor.value?.let { id -> BookSheet(id, onOpen = onOpen, onDismiss = { books.bookFor.value = null }) }
 
         actionsFor?.let { id -> VideoActionsSheet(id, inPlaylist = actionsInPlaylist, pending = actionsMeta, onDismiss = { actionsFor = null }) }
 

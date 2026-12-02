@@ -353,10 +353,29 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         delay(700)
         app.library.edit(videoId) { it.copy(positionSec = atWord.toDouble(), playedAt = System.currentTimeMillis()) }
     }
+    // The auto bookmark. Reading on moves it along, once you stay a few seconds. A big jump leaves it
+    // behind, so a chip can take you back. Staying a while at the new place makes that the reading spot.
+    var readSpot by remember(videoId) { mutableIntStateOf(video.readingSpot.takeIf { it >= 0 } ?: video.positionSec.toInt()) }
+    LaunchedEffect(atWord, settings.autoBookmark) {
+        if (atWord < 0 || !settings.autoBookmark) return@LaunchedEffect
+        delay(if (kotlin.math.abs(atWord - readSpot) <= NEAR_WORDS) 4_000 else 20_000)
+        if (readSpot != atWord) {
+            readSpot = atWord
+            app.library.edit(videoId) { it.copy(readingSpot = atWord) }
+        }
+    }
     // The headings, each with the first word under it, for the side panel.
     val heads = remember(built) { headingsOf(built) }
     val hereHead = heads.indexOfLast { it.word <= lookWord }
     // A bookmark remembers the first word on the screen, with its chapter and first words as its name.
+    fun placeName(w: Int): String {
+        val d = doc ?: return ""
+        val chapter = heads.lastOrNull { it.word <= w }?.text
+        val words = d.plainText(w, (w + 12).coerceAtMost(d.words.lastIndex)).trim()
+            .let { t -> if (chapter != null && t.startsWith(chapter)) t.removePrefix(chapter).trim() else t }
+            .split(' ').take(9).joinToString(" ")
+        return listOfNotNull(chapter, "\u201C$words\u2026\u201D").joinToString(" \u00B7 ")
+    }
     fun addBookmark() {
         val d = doc ?: return
         val w = atWord.coerceAtLeast(0)
@@ -785,6 +804,22 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                     style = MaterialTheme.typography.labelMedium, color = scheme.onSurface.copy(alpha = 0.45f))
             }
         }
+        // You moved far from where you were reading: a chip slides down from the top to take you back.
+        val lost = settings.autoBookmark && backTo == null && !showJump && atWord >= 0 && kotlin.math.abs(atWord - readSpot) > NEAR_WORDS
+        androidx.compose.animation.AnimatedVisibility(
+            visible = lost,
+            enter = androidx.compose.animation.slideInVertically { -it } + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.slideOutVertically { -it } + androidx.compose.animation.fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = statusTop + 64.dp),
+        ) {
+            val page = tview?.let { tv -> tv.pageAt(tv.fractionOfWord(readSpot).coerceAtLeast(0f)) }
+            BackToChip(
+                "Back to where you were reading" + (page?.let { " \u00B7 page $it" } ?: ""),
+                onBack = { tview?.jumpToWord(readSpot) },
+                // Close: you mean to read here now.
+                onClose = { readSpot = atWord; app.library.edit(videoId) { it.copy(readingSpot = atWord) } },
+            )
+        }
         // "Back to 34%" after a jump, until you read on from the new place.
         val back = backTo
         if (back != null && kotlin.math.abs(back - progress) > 0.01f && !showJump) {
@@ -799,6 +834,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
             onRemoveBookmark = { b -> app.library.edit(videoId) { v -> v.copy(bookmarks = v.bookmarks.filterNot { it.id == b.id }) } },
             onDismiss = { showMarks = false }, startOnNotes = marksOnNotes,
             place = { h -> Place.label(h.startSec, video.meta.words) },
+            autoMark = if (settings.autoBookmark && readSpot > 0) Bookmark(word = readSpot, label = placeName(readSpot)) else null,
         )
         if (showJump) {
             val tv = tview
@@ -1280,3 +1316,6 @@ internal fun chapterLeft(heads: List<Heading>, here: Int, word: Int, total: Int)
     val left = ((end - word).coerceAtLeast(0) + 229) / 230
     return if (left <= 0) null else "$left min left in chapter"
 }
+
+/** About two screens of words. A move this short is reading on; a longer one is a jump away. */
+private const val NEAR_WORDS = 400

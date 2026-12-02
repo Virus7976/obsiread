@@ -81,6 +81,11 @@ data class Article(
     val bookmarks: List<app.obsi.core.data.Bookmark> = emptyList(),
     /** Time spent reading it, in milliseconds. */
     val readMs: Long = 0L,
+    /**
+     * The auto bookmark: the word where you were really reading. A big jump away leaves it behind, so the
+     * reader can take you back. -1 means not known yet; the saved place is used then.
+     */
+    val readingSpot: Int = -1,
     /** When you first opened it. */
     val startedAt: Long = 0L,
 ) {
