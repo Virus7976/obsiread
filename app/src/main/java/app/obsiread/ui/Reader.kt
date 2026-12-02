@@ -467,6 +467,9 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             }
                             tv.onReady = { ready -> measuring = !ready; if (ready) tv.post { tv.onMoved() } }
                             tv.tapEdges = settings.tapToTurn
+                            tv.paged = settings.pagedReading
+                            // A page turn hides the bars, so the whole page shows.
+                            tv.onPageTurn = { headerHidden = true }
                             tv.onMoved = {
                                 lastMove = System.currentTimeMillis()
                                 progress = tv.progress()
@@ -688,7 +691,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                                     onClick = { menu = false; paraFrom = tview?.paraAtTop() ?: 0 },
                                 )
                                 MenuItem(
-                                    text = { Text("Brightness") },
+                                    text = { Text("Brightness and volume") },
                                     leadingIcon = { Icon(Icons.Rounded.LightMode, null) },
                                     onClick = { menu = false; showBright = true },
                                 )
