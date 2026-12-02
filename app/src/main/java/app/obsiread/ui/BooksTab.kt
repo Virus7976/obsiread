@@ -95,6 +95,8 @@ class BooksState(
     val status: MutableState<String>,
     val addOpen: MutableState<Boolean>,
     val bookFor: MutableState<String?>,
+    /** What the last Readest import did, shown until you close it. */
+    val report: MutableState<String?>,
 ) {
     /** True when something is opened inside the tab, so Back closes it first. */
     val deep: Boolean get() = folder.value.isNotEmpty() || author.value != null || series.value != null
@@ -118,6 +120,7 @@ fun rememberBooksState() = BooksState(
     rememberSaveable { mutableStateOf(true) },
     rememberSaveable { mutableStateOf("all") },
     remember { mutableStateOf(false) },
+    remember { mutableStateOf<String?>(null) },
     remember { mutableStateOf<String?>(null) },
 )
 
@@ -363,20 +366,30 @@ private fun readestMessage(r: app.obsiread.ObsiReadApp.ReadestResult): String {
         if (r.added > 0) add("Added ${books(r.added)}.")
         add(if (r.placed > 0) "Moved to your Readest page in ${books(r.placed)}." else "No new pages to move to.")
         if (r.finished > 0) add("Marked ${books(r.finished)} as done.")
-        if (r.highlights > 0) add("Added ${r.highlights} highlight${if (r.highlights == 1) "" else "s"}.")
-        if (r.notes > 0) add("Added Readest notes to ${r.notes} highlight${if (r.notes == 1) "" else "s"}.")
-        if (r.bookmarks > 0) add("Added ${r.bookmarks} bookmark${if (r.bookmarks == 1) "" else "s"}.")
-        if (r.lost > 0) add("${r.lost} highlight${if (r.lost == 1) "" else "s"} not found in the text.")
         val other = r.skipped.values.sum()
         if (other > 0) add("Skipped ${books(other)} (${r.skipped.keys.joinToString(", ") { it.uppercase() }}).")
         if (r.missing > 0) add("${books(r.missing)} had no file in the backup.")
     }
-    return parts.joinToString(" ")
+    fun hl(n: Int) = "$n highlight${if (n == 1) "" else "s"}"
+    // The highlights get their own lines, so you can see where each one went.
+    val marks = buildList {
+        if (r.found == 0) add("The backup has no highlights for these books.")
+        else {
+            add("Found ${hl(r.found)} in the backup.")
+            add("Added ${hl(r.highlights)}.")
+            if (r.already > 0) add("${hl(r.already)} were already here.")
+            if (r.lost > 0) add("${hl(r.lost)} not found in the book's text.")
+            if (r.failed > 0) add("${books(r.failed)} could not be read, so their highlights did not come in.")
+        }
+        if (r.notes > 0) add("Added Readest notes to ${hl(r.notes)}.")
+        if (r.bookmarks > 0) add("Added ${r.bookmarks} bookmark${if (r.bookmarks == 1) "" else "s"}.")
+    }
+    return parts.joinToString(" ") + "\n\n" + marks.joinToString("\n")
 }
 
 /** Add books: pick EPUB files, or a whole folder (its folders become folders here, and new books in it come in later). */
 @Composable
-fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
+fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit, onReport: (String) -> Unit = onMessage) {
     val app = LocalApp.current
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
@@ -409,7 +422,7 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
         val keep = keepFolders
         app.appScope.launch {
             val r = runCatching { app.importReadest(uri, keep) }
-            onMessage(r.fold({ readestMessage(it) }, { it.message ?: "That backup could not be read." }))
+            r.fold({ onReport(readestMessage(it)) }, { onMessage(it.message ?: "That backup could not be read.") })
         }
     }
     val folders = remember { app.bookFolders() }

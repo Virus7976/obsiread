@@ -1,5 +1,8 @@
 package app.obsiread.ui
 
+import app.obsi.core.data.Export
+import app.obsi.core.ui.ExportChoice
+import app.obsi.core.ui.ExportSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -367,6 +371,7 @@ fun ListOptionsSheet(path: String, st: LibraryState, onDismiss: () -> Unit) {
     var renaming by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var exporting by remember { mutableStateOf(false) }
     SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 20.dp)) {
             Text(ListTree.leaf(path), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -382,8 +387,25 @@ fun ListOptionsSheet(path: String, st: LibraryState, onDismiss: () -> Unit) {
             GroupRow(Icons.Rounded.CreateNewFolder, "New list inside", "It goes in ${ListTree.leaf(path)}") { st.newListIn.value = path; onDismiss() }
             GroupRow(Icons.Rounded.Edit, "Rename", "Lists inside it keep their place") { renaming = true }
             GroupRow(Icons.Rounded.DriveFileMove, "Move into a list", ListTree.parent(path).ifEmpty { "Now at the top" }) { moving = true }
+            if (all.isNotEmpty()) GroupRow(Icons.Rounded.IosShare, "Export this list", "As a file: its articles, or their highlights") { exporting = true }
             if (list != null) GroupRow(Icons.Rounded.Delete, "Delete this list", if (below.size > 1) "The lists inside it stay" else "Articles with highlights stay") { deleting = true }
         }
+    }
+    if (exporting) {
+        val items = below.flatMap { it.videoIds }.distinct().mapNotNull { id -> videos.firstOrNull { it.meta.id == id } }
+        val name = ListTree.leaf(path)
+        val ex = Export
+        ExportSheet(
+            "Export $name",
+            buildList {
+                add(ExportChoice("items", "Articles", name, count = items.size) { f -> ex.table(items.map(app::exportRow), f, name) })
+                val marked = items.filter { it.highlights.isNotEmpty() }
+                if (marked.isNotEmpty()) add(ExportChoice("hl", "Highlights", "$name highlights", count = marked.sumOf { it.highlights.size }) { f ->
+                    ex.highlights(marked.map(app::exportSource), f, "$name highlights")
+                })
+            },
+            onDismiss = { exporting = false; onDismiss() },
+        )
     }
     if (renaming) RenameDialog(ListTree.leaf(path), onDismiss = { renaming = false }) { name ->
         val to = ListTree.clean(ListTree.parent(path).let { if (it.isEmpty()) name.replace('/', ' ') else "$it/${name.replace('/', ' ')}" })

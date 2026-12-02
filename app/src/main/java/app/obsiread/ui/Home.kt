@@ -461,7 +461,19 @@ fun HomeScreen(
             onPlaylist = { openList(it) },
         )
 
-        if (books.addOpen.value) AddBooksSheet(onDismiss = { books.addOpen.value = false }, onMessage = { m -> scope.launch { snackbar.showSnackbar(m) } })
+        if (books.addOpen.value) AddBooksSheet(
+            onDismiss = { books.addOpen.value = false },
+            onMessage = { m -> scope.launch { snackbar.showSnackbar(m) } },
+            onReport = { books.report.value = it },
+        )
+        books.report.value?.let { text ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { books.report.value = null },
+                title = { Text("Readest import") },
+                text = { Text(text) },
+                confirmButton = { TextButton(onClick = { books.report.value = null }) { Text("OK") } },
+            )
+        }
         books.bookFor.value?.let { id -> BookSheet(id, onOpen = onOpen, onMore = { actionsInPlaylist = false; actionsFor = it }, onDismiss = { books.bookFor.value = null }) }
 
         actionsFor?.let { id -> VideoActionsSheet(id, inPlaylist = actionsInPlaylist, pending = actionsMeta, onDismiss = { actionsFor = null }) }

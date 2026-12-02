@@ -1,5 +1,8 @@
 package app.obsiread.ui
 
+import app.obsi.core.data.Export
+import app.obsi.core.ui.ExportChoice
+import app.obsi.core.ui.ExportSheet
 import app.obsi.core.ui.TagIdeasRow
 import app.obsi.core.*
 import app.obsi.core.data.*
@@ -50,6 +53,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.IosShare
 import app.obsi.core.speech.ReadAloud
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInNew
@@ -138,6 +142,7 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Art
     fun act(block: () -> Unit) { if (inLib) block() }
     var confirmRemove by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    var exporting by remember { mutableStateOf(false) }
     var newPlaylist by remember { mutableStateOf(false) }
 
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
@@ -213,6 +218,10 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Art
                 if (inLib) {
                     RowDivider()
                     ListRow(Icons.Rounded.Edit, "Change the name") { renaming = true }
+                }
+                if (inLib && v.highlights.isNotEmpty()) {
+                    RowDivider()
+                    ListRow(Icons.Rounded.IosShare, "Export highlights") { exporting = true }
                 }
                 // Audio to listen with no internet. Only for a voice that needs the internet.
                 val listen = remember { ReadAloud.get(ctx) }
@@ -309,6 +318,13 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Art
         },
     )
 
+    if (exporting) ExportSheet(
+        "Export highlights",
+        listOf(ExportChoice("one", v.meta.title, v.meta.title, count = v.highlights.size) { f ->
+            Export.highlights(listOf(app.exportSource(v)), f, v.meta.title)
+        }),
+        onDismiss = { exporting = false },
+    )
     if (renaming) RenameDialog(
         title = v.meta.title,
         onDismiss = { renaming = false },

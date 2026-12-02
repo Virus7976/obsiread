@@ -329,6 +329,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     data class ReadestResult(
         val added: Int, val placed: Int, val finished: Int, val skipped: Map<String, Int>, val missing: Int, val total: Int,
         val highlights: Int = 0, val bookmarks: Int = 0, val lost: Int = 0, val notes: Int = 0,
+        /** Highlights in the backup for the books here, those already here, and books whose highlights could not be read. */
+        val found: Int = 0, val already: Int = 0, val failed: Int = 0,
     )
 
     /**
@@ -358,7 +360,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                 }
                 val entries = zip.entries().asSequence().map { it.name }.toList()
                 var added = 0; var placed = 0; var finished = 0; var missing = 0
-                var marks = 0; var bookmarks = 0; var lost = 0; var notesAdded = 0
+                var marks = 0; var bookmarks = 0; var lost = 0; var notesAdded = 0; var found = 0; var already = 0; var failed = 0
                 val skipped = sortedMapOf<String, Int>()
                 books.forEachIndexed { n, b ->
                     bookWork.value = "Importing ${n + 1} of ${books.size} books…"
@@ -397,16 +399,18 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                         placed++
                     }
                     val notes = config?.let { rd.notes(it) }.orEmpty()
+                    if (notes.isNotEmpty() && file == null) { failed++; found += notes.count { !it.bookmark } }
                     if (notes.isNotEmpty() && file != null) {
-                        val m = readestMarks(id, file, notes, b.progress)
-                        marks += m.highlights; bookmarks += m.bookmarks; lost += m.lost; notesAdded += m.notes
+                        // One book that cannot be read does not stop the others.
+                        val m = runCatching { readestMarks(id, file, notes, b.progress) }.getOrElse { failed++; ReadestMarks(found = notes.count { !it.bookmark }) }
+                        marks += m.highlights; bookmarks += m.bookmarks; lost += m.lost; notesAdded += m.notes; found += m.found; already += m.already
                     }
                     if (b.finished && !a.done) {
                         library.edit(id) { it.copy(doneAt = if (b.finishedAt > 0) b.finishedAt else System.currentTimeMillis()) }
                         finished++
                     }
                 }
-                ReadestResult(added, placed, finished, skipped, missing, books.size, marks, bookmarks, lost, notesAdded)
+                ReadestResult(added, placed, finished, skipped, missing, books.size, marks, bookmarks, lost, notesAdded, found, already, failed)
             }
         } finally {
             zipFile.delete()
@@ -419,16 +423,16 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
      * text, at the copy nearest to its Readest place. One brought in before is not added again.
      * Gives the number of highlights and bookmarks added, and the number of highlights whose text was not found.
      */
-    data class ReadestMarks(val highlights: Int = 0, val bookmarks: Int = 0, val lost: Int = 0, val notes: Int = 0)
+    data class ReadestMarks(val highlights: Int = 0, val bookmarks: Int = 0, val lost: Int = 0, val notes: Int = 0, val found: Int = 0, val already: Int = 0)
 
     private fun readestMarks(
         id: String, file: java.io.File, notes: List<app.obsiread.data.ReadestImport.Note>, libraryPages: Pair<Int, Int>?,
     ): ReadestMarks {
-        val a = library.get(id) ?: return ReadestMarks()
-        val body = library.loadBody(id) ?: return ReadestMarks()
+        val a = library.get(id) ?: error("The book is gone.")
+        val body = library.loadBody(id) ?: error("The book has no text.")
         val doc = ArticleDoc.cached(id, body, a.meta.title, app.obsiread.ui.bylineOf(a.meta), a.meta.image).doc
         val total = doc.words.size
-        if (total == 0) return ReadestMarks()
+        if (total == 0) error("The book has no words.")
         val finder = app.obsi.core.data.Highlights.Finder(doc.words.indices.map { doc.plainText(it, it) })
         val chapters by lazy { readestChapters(a, file) }
         fun near(cfi: String): Int? = readestWord(a, file, cfi, chapters, libraryPages, total)
@@ -446,9 +450,14 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         val newMarks = ArrayList<app.obsi.core.data.Highlight>()
         val newBookmarks = ArrayList<app.obsi.core.data.Bookmark>()
         var lost = 0
+        var found = 0
+        var already = 0
+        // A Readest note saved apart from its highlight (older Readest) finds it by its place.
+        val byCfi = HashMap<String, app.obsi.core.data.Highlight>()
         for (n in notes) {
+            if (!n.bookmark) found++
             val key = "readest-" + n.id.ifBlank { n.cfi.hashCode().toString() }
-            byKey[key]?.let { addNote(it, n.note); continue }
+            byKey[key]?.let { already++; byCfi[n.cfi] = it; addNote(it, n.note); continue }
             if (n.bookmark) {
                 if (key in have) continue
                 val w = near(n.cfi) ?: continue
@@ -456,15 +465,22 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                 newBookmarks += app.obsi.core.data.Bookmark(id = key, word = w, label = "“$words…”", createdAt = n.createdAt.takeIf { it > 0 } ?: System.currentTimeMillis())
                 continue
             }
+            if (n.text.isBlank()) {
+                byCfi[n.cfi]?.let { addNote(it, n.note); already++; continue }
+            }
             val r = n.text.takeIf { it.isNotBlank() }?.let { finder.find(it, near(n.cfi) ?: 0) }
             if (r == null) { lost++; continue }
-            if (r in ranges) { (byRange[r] ?: newMarks.firstOrNull { it.w0 == r.first && it.w1 == r.last })?.let { addNote(it, n.note) }; continue }
+            if (r in ranges) {
+                already++
+                (byRange[r] ?: newMarks.firstOrNull { it.w0 == r.first && it.w1 == r.last })?.let { byCfi[n.cfi] = it; addNote(it, n.note) }
+                continue
+            }
             ranges += r
             newMarks += app.obsi.core.data.Highlight(
                 id = key, startSec = r.first.toDouble(), endSec = (r.last + 1).toDouble(), text = doc.plainText(r.first, r.last),
                 note = n.note, color = n.color, w0 = r.first, w1 = r.last, style = n.style,
                 createdAt = n.createdAt.takeIf { it > 0 } ?: System.currentTimeMillis(),
-            )
+            ).also { byCfi[n.cfi] = it }
         }
         if (newMarks.isNotEmpty() || newBookmarks.isNotEmpty() || notes2.isNotEmpty()) {
             library.edit(id) { v ->
@@ -474,7 +490,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                 )
             }
         }
-        return ReadestMarks(newMarks.size, newBookmarks.size, lost, notes2.keys.count { k -> newMarks.none { it.id == k } })
+        return ReadestMarks(newMarks.size, newBookmarks.size, lost, notes2.keys.count { k -> newMarks.none { it.id == k } }, found, already)
     }
 
     /** Each chapter of an EPUB, by its reading-order place, with its number of words. Null for a PDF. */
@@ -603,6 +619,43 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
 
     @androidx.compose.runtime.Composable
     override fun IconPicker() = app.obsiread.ui.AppIconPicker()
+
+    /** One article or book and its highlights, for an export. */
+    fun exportSource(a: Article) = app.obsi.core.data.Export.Source(
+        a.meta.title, a.meta.author, a.meta.url, a.highlights,
+        place = { h -> app.obsiread.data.Place.label(h.startSec, a.meta.words) },
+    )
+
+    /** One article or book as a row of a list export. */
+    fun exportRow(a: Article) = app.obsi.core.data.Export.Row(
+        title = a.meta.title, author = a.meta.author, url = a.meta.url, site = a.meta.siteName,
+        kind = if (a.meta.isBook) "Book" else if (a.meta.doc) a.meta.docExt.uppercase() else "Article",
+        added = a.addedAt, done = a.done,
+        progress = if (a.meta.words > 0) (a.positionSec * 100 / a.meta.words).toInt().coerceIn(0, 100) else 0,
+        tags = a.tags, lists = playlists.all.value.filter { a.meta.id in it.videoIds }.map { it.title },
+        highlights = a.highlights.size,
+    )
+
+    /** Settings › Export: highlights, articles, books and feeds. */
+    override fun exportChoices(): List<app.obsi.core.ui.ExportChoice> {
+        val ex = app.obsi.core.data.Export
+        val all = library.articles.value
+        val marked = all.filter { it.highlights.isNotEmpty() }
+        val articles = all.filter { !it.meta.isBook }
+        val books = all.filter { it.meta.isBook }
+        val feeds = this.feeds.state.value.feeds
+        return buildList {
+            add(app.obsi.core.ui.ExportChoice("hl", "Highlights", "ObsiRead highlights", count = marked.sumOf { it.highlights.size }) { f -> ex.highlights(marked.map(::exportSource), f, "Highlights") })
+            add(app.obsi.core.ui.ExportChoice("articles", "Articles", "ObsiRead articles", count = articles.size) { f -> ex.table(articles.map(::exportRow), f, "Articles") })
+            if (books.isNotEmpty()) add(app.obsi.core.ui.ExportChoice("books", "Books", "ObsiRead books", count = books.size) { f -> ex.table(books.map(::exportRow), f, "Books") })
+            if (feeds.isNotEmpty()) add(app.obsi.core.ui.ExportChoice(
+                "feeds", "Feeds", "ObsiRead feeds", formats = listOf(app.obsi.core.data.Export.Format.Opml) + ex.Formats, count = feeds.size,
+            ) { f ->
+                if (f == app.obsi.core.data.Export.Format.Opml) ex.opml(feeds.map { it.title.ifBlank { it.url } to it.url }, "ObsiRead feeds")
+                else ex.table(feeds.map { app.obsi.core.data.Export.Row(title = it.title.ifBlank { it.url }, url = it.url, site = it.site, added = it.addedAt) }, f, "Feeds")
+            })
+        }
+    }
 
     /** Every highlight, for the other Obsi apps to show. */
 

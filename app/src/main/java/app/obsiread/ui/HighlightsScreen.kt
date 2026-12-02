@@ -27,5 +27,6 @@ fun HighlightsScreen(onBack: () -> Unit) {
         onRemove = { id, h -> app.library.edit(id) { v -> v.copy(highlights = v.highlights.filterNot { it.id == h.id }) } },
         onRestore = { id, h -> app.library.edit(id) { v -> v.copy(highlights = v.highlights + h) } },
         emptyHint = "Hold a word in an article to highlight it. Everything you highlight or note shows up here.",
+        canExport = true,
     )
 }
