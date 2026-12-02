@@ -91,4 +91,11 @@ class ReadestImportTest {
         assertTrue(ReadestImport.notes("""{"updatedAt":1}""").isEmpty())
         assertEquals(0, ReadestImport.color("#ff00aa"))
     }
+
+    @Test fun mergeNote() {
+        assertEquals("from readest", ReadestImport.mergeNote("", " from readest "))
+        assertEquals("mine", ReadestImport.mergeNote("mine", ""))
+        assertEquals("mine and from readest", ReadestImport.mergeNote("mine and from readest", "from readest"))
+        assertEquals("mine\n\nfrom readest", ReadestImport.mergeNote("mine", "from readest"))
+    }
 }

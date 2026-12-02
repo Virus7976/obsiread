@@ -252,10 +252,10 @@ private fun LazyListScope.grid(list: List<Article>, tag: String, open: (String) 
 }
 
 @Composable
-private fun Hint(text: String) = Text(text, Modifier.padding(horizontal = 24.dp, vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun Hint(text: String) = Text(text, Modifier.padding(horizontal = 24.dp, vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-private fun GroupRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+internal fun GroupRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -364,6 +364,7 @@ private fun readestMessage(r: app.obsiread.ObsiReadApp.ReadestResult): String {
         add(if (r.placed > 0) "Moved to your Readest page in ${books(r.placed)}." else "No new pages to move to.")
         if (r.finished > 0) add("Marked ${books(r.finished)} as done.")
         if (r.highlights > 0) add("Added ${r.highlights} highlight${if (r.highlights == 1) "" else "s"}.")
+        if (r.notes > 0) add("Added Readest notes to ${r.notes} highlight${if (r.notes == 1) "" else "s"}.")
         if (r.bookmarks > 0) add("Added ${r.bookmarks} bookmark${if (r.bookmarks == 1) "" else "s"}.")
         if (r.lost > 0) add("${r.lost} highlight${if (r.lost == 1) "" else "s"} not found in the text.")
         val other = r.skipped.values.sum()
@@ -399,15 +400,33 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
             onMessage(if (n == 0) "No new EPUB books in that folder." else "Added $n book${if (n == 1) "" else "s"}.")
         }
     }
+    // Asked before the file is picked: keep Readest's groups as folders here, or not.
+    var keepFolders by remember { mutableStateOf(true) }
+    var askFolders by remember { mutableStateOf(false) }
     val readest = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
         onDismiss()
+        val keep = keepFolders
         app.appScope.launch {
-            val r = runCatching { app.importReadest(uri) }
+            val r = runCatching { app.importReadest(uri, keep) }
             onMessage(r.fold({ readestMessage(it) }, { it.message ?: "That backup could not be read." }))
         }
     }
     val folders = remember { app.bookFolders() }
+    if (askFolders) {
+        fun pick(keep: Boolean) {
+            keepFolders = keep
+            askFolders = false
+            readest.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { askFolders = false },
+            title = { Text("Keep your Readest folders?") },
+            text = { Text("Books in a Readest group go into a folder with the same name.") },
+            confirmButton = { TextButton(onClick = { pick(true) }) { Text("Keep folders") } },
+            dismissButton = { TextButton(onClick = { pick(false) }) { Text("No folders") } },
+        )
+    }
     SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 20.dp)) {
             Text("Add books", Modifier.padding(start = 12.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
@@ -416,7 +435,7 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
             }
             GroupRow(Icons.Rounded.CreateNewFolder, "Add a folder", "Every EPUB in it, in its own folders. New ones come in by themselves.") { folder.launch(null) }
             GroupRow(Icons.Rounded.Restore, "Import from Readest", "Pick a Readest backup. Your books come in with your page and highlights.") {
-                readest.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                askFolders = true
             }
             if (folders.isNotEmpty()) {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))

@@ -108,6 +108,19 @@ object ReadestImport {
         }
     }
 
+    /**
+     * A highlight's note here with a Readest note added. A note already in it is not added again; a different
+     * one goes on a new line after it, so nothing you wrote here is lost.
+     */
+    fun mergeNote(here: String, readest: String): String {
+        val r = readest.trim()
+        if (r.isEmpty()) return here
+        val h = here.trim()
+        if (h.isEmpty()) return r
+        if (r in h) return here
+        return h + "\n\n" + r
+    }
+
     /** Readest's colour name as this app's colour. A colour this app does not have becomes yellow. */
     fun color(name: String): Int = when (name.lowercase()) {
         "red" -> 1

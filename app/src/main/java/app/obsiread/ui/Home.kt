@@ -1,5 +1,6 @@
 package app.obsiread.ui
 
+import app.obsi.core.data.ListTree
 import app.obsiread.web.WebReader
 import app.obsi.core.ui.rememberOtherHits
 import app.obsi.core.ui.rememberOthersDue
@@ -151,7 +152,6 @@ fun HomeScreen(
     var searchOpen by remember { mutableStateOf(false) }
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var actionsMeta by remember { mutableStateOf<ArticleMeta?>(null) }
-    var newPlaylistOpen by remember { mutableStateOf(false) }
     var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var addInitial by remember { mutableStateOf<String?>(null) }
     val nav = LocalNav.current
@@ -159,8 +159,7 @@ fun HomeScreen(
     var tabRequest by remember { mutableStateOf<String?>(null) }
     var actionsFor by remember { mutableStateOf<String?>(null) }
     var actionsInPlaylist by remember { mutableStateOf(false) }
-    var openPlaylist by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    var filter by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = LibraryFilterSaver) { mutableStateOf(LibraryFilter()) }
+    val lib = rememberLibraryState(settings.hideDone)
     val playlists by app.playlists.all.collectAsState()
     val queue by app.queue.ids.collectAsState()
     val reviewCards by app.reviews.cards.collectAsState()
@@ -185,17 +184,24 @@ fun HomeScreen(
     val showQueue = tab == "queue"
     val showBooks = tab == "books"
     val books = rememberBooksState()
+    // A list opens inside the Library tab, like a folder.
+    fun openList(id: String) {
+        val p = app.playlists.get(id) ?: return
+        page = null
+        tabRequest = "library"
+        lib.openList(p.title)
+    }
     val bookWork by app.bookWork.collectAsState()
     // New books in the folders you added come in once each time the app opens the tab.
     var booksChecked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(showBooks) { if (showBooks && !booksChecked) { booksChecked = true; app.rescanBookFolders() } }
     OnChanged(tab) { query = ""; page = null }
-    androidx.activity.compose.BackHandler(enabled = query.isNotEmpty() || page != null || openPlaylist != null || (showBooks && books.deep)) {
+    androidx.activity.compose.BackHandler(enabled = query.isNotEmpty() || page != null || (showLibrary && lib.deep) || (showBooks && books.deep)) {
         when {
             query.isNotEmpty() -> query = ""
             showBooks && books.deep -> books.back()
-            openPlaylist != null -> openPlaylist = null
-            else -> page = null
+            page != null -> page = null
+            else -> lib.back()
         }
     }
     // A new search starts at the top, where the search box is, not wherever the list was scrolled to.
@@ -280,20 +286,21 @@ fun HomeScreen(
             // Books live in their own tab.
             val libraryVideos = videos.filter { it.playlistId.isEmpty() && !it.meta.isBook }
             val bookList = videos.filter { it.meta.isBook }
-            val inPlaylist = showLibrary && openPlaylist != null && playlists.any { it.id == openPlaylist }
             val searching = query.isNotBlank()
-            val browsing = showLibrary && !inPlaylist && !searching && page == null
+            val browsing = showLibrary && !lib.deep && !searching && page == null
             // What is playing now is in the bar at the bottom already.
             val resumeAll = libraryVideos.filter { !it.done && it.positionSec > 5 && it.resumeSec > 0.0 && it.meta.id != nowId }.sortedByDescending { maxOf(it.playedAt, it.updatedAt) }
             val pinned = libraryVideos.filter { it.pinned }
             val onMoreVideo: (String) -> Unit = { actionsInPlaylist = false; actionsFor = it }
             val rowPad = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)
 
-            // First the thing you most likely came back for. One list, one shape: three rows you can scan, and the rest behind See all.
+            // First the thing you most likely came back for, like the Books tab: what you are reading, one thumb away.
             if (browsing && resumeAll.isNotEmpty()) {
-                item("resume-label") { SectionHeader("Pick up where you left off", resumeAll.size, limit = 3) { page = "resume" } }
-                items(resumeAll.take(3), key = { "r" + it.meta.id }) { v ->
-                    androidx.compose.foundation.layout.Box(Modifier.animateItem()) { ContinueRow(v, onMoreVideo, ::toggleDone) { onOpen(v.meta.id) } }
+                item("resume-label") { SectionLabel("Reading now", trailing = "${resumeAll.size}") }
+                item("resume-row") {
+                    LazyRow(contentPadding = rowPad, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(resumeAll.take(12), key = { "r" + it.meta.id }) { v -> VideoCard(v, onMoreVideo, showProgress = true) { onOpen(v.meta.id) } }
+                    }
                 }
             }
 
@@ -327,9 +334,6 @@ fun HomeScreen(
             val listSize = when {
                 showQueue -> queue.size
                 showBooks -> bookList.size
-                inPlaylist -> playlists.firstOrNull { it.id == openPlaylist }?.videoIds?.size ?: 0
-                page == "playlists" -> playlists.size
-                page == "resume" -> resumeAll.size
                 page == "pinned" -> pinned.size
                 else -> 0
             }
@@ -339,7 +343,6 @@ fun HomeScreen(
                     when {
                         showQueue -> "Search the queue"
                         showBooks -> "Search your books"
-                        openPlaylist != null -> "Search this list"
                         else -> "Search this list"
                     },
                 )
@@ -355,11 +358,6 @@ fun HomeScreen(
 
             if (showBooks) booksTab(bookList, books, bookWork, query, onOpen)
 
-            if (inPlaylist) playlistsTab(
-                playlists = playlists, videos = if (query.isBlank()) videos else videos.filter { it.matchesQuery(query) }, openId = openPlaylist,
-                onOpenPlaylist = { openPlaylist = it }, onOpenVideo = onOpen,
-                onMore = { actionsInPlaylist = true; actionsFor = it },
-            )
             // The card above already shows this video, so it is not repeated here.
             val pinnedRow = pinned.filter { it.meta.id != resumeAll.firstOrNull()?.meta?.id }
             if (browsing && pinnedRow.isNotEmpty()) {
@@ -378,17 +376,9 @@ fun HomeScreen(
                     FeedRow(f, { openFeedItem(f.item.link) }, { app.feeds.hide(f.item.link) })
                 }
             }
-            if (browsing && playlists.isNotEmpty()) {
-                item("pl-label") { SectionHeader("Lists", playlists.size, always = true) { page = "playlists" } }
-                item("pl-row") {
-                    LazyRow(contentPadding = rowPad, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(playlists.take(12), key = { "pc" + it.id }) { p -> PlaylistCard(p, videos) { openPlaylist = p.id } }
-                    }
-                }
-            }
-            if (showLibrary && !inPlaylist && page != null) {
-                val pageTitle = when (page) { "playlists" -> "Lists"; "resume" -> "Pick up where you left off"; "feeds" -> "Feeds"; else -> "Pinned" }
-                val pageCount = when (page) { "playlists" -> playlists.size; "resume" -> resumeAll.size; "feeds" -> fresh.size; else -> pinned.size }
+            if (showLibrary && page != null) {
+                val pageTitle = when (page) { "feeds" -> "Feeds"; else -> "Pinned" }
+                val pageCount = when (page) { "feeds" -> fresh.size; else -> pinned.size }
                 item("page-head") { BackRow(pageTitle, { page = null }, "$pageCount") }
                 if (page == "feeds") {
                     item("feeds-hint") {
@@ -398,25 +388,12 @@ fun HomeScreen(
                     items(feedState.feeds, key = { "fl" + it.url }) { f -> FollowedRow(f) { app.feeds.unfollow(f.url) } }
                     if (fresh.isNotEmpty()) item("feeds-new") { SectionHeader("New posts", fresh.size, limit = Int.MAX_VALUE) {} }
                     items(fresh, key = { "fp" + it.item.link }) { f -> FeedRow(f, { openFeedItem(f.item.link) }, { app.feeds.hide(f.item.link) }) }
-                } else if (page == "playlists") {
-                    item("pl-new") {
-                        TextButton(onClick = { newPlaylistOpen = true }, modifier = Modifier.padding(horizontal = 10.dp)) {
-                            Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("New list")
-                        }
-                    }
-                    playlistsTab(
-                        playlists = playlists.filter { matchesQuery(query, it.title) }, videos = videos, openId = null,
-                        onOpenPlaylist = { openPlaylist = it }, onOpenVideo = onOpen, onMore = { actionsInPlaylist = true; actionsFor = it },
-                    )
                 } else {
-                    val list = (if (page == "pinned") pinned else resumeAll).filter { it.matchesQuery(query) }
+                    val list = pinned.filter { it.matchesQuery(query) }
                     if (list.isEmpty()) item("page-none") {
                         val why = when {
                             query.isNotBlank() -> "Nothing here matches."
-                            page == "pinned" -> "Nothing is pinned. Press and hold an item, then tap Pin to the top."
-                            else -> "Nothing to pick up. Items you started show here."
+                            else -> "Nothing is pinned. Press and hold an item, then tap Pin to the top."
                         }
                         Text(why, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -424,9 +401,9 @@ fun HomeScreen(
                 }
             }
 
-            if (showLibrary && !inPlaylist && page == null) {
-                item("lib-label") {
-                    SectionLabel("Articles", trailing = if (libraryVideos.isEmpty()) null else "${libraryVideos.size} article${if (libraryVideos.size == 1) "" else "s"}")
+            if (showLibrary && page == null) {
+                if (!lib.deep && libraryVideos.isNotEmpty()) item("lib-label") {
+                    SectionLabel("Articles", trailing = "${libraryVideos.size} article${if (libraryVideos.size == 1) "" else "s"}")
                 }
                 // Pages still being read show as quiet rows, so a share from the browser is seen at once.
                 items(clipping.keys.toList(), key = { "clip$it" }) { url ->
@@ -439,47 +416,49 @@ fun HomeScreen(
                         }
                     }
                 }
-                if (libraryVideos.isNotEmpty()) item("lib-controls") {
-                    LibraryControls(
-                        libraryVideos, settings.librarySort, settings.librarySortReversed,
-                        // The sort that is on reverses. A new one starts the normal way round.
-                        onSort = { s -> app.settings.update { it.copy(librarySort = s, librarySortReversed = s == it.librarySort && !it.librarySortReversed) } },
-                        filter = filter, onFilter = { filter = it },
-                        hideDone = settings.hideDone, onHideDone = { on -> app.settings.update { it.copy(hideDone = on) } },
-                    )
-                }
-                val everything = searching || filter.category != null || filter.tag != null
-                val shown = libraryVideos.filter { (everything || !it.pinned) && (!settings.hideDone || !it.done) && filter.matches(it) && it.matchesQuery(query) }.sortedBy(settings.librarySort, settings.librarySortReversed)
-                val more: (String) -> Unit = { actionsInPlaylist = false; actionsFor = it }
-                if (libraryVideos.isEmpty()) {
-                    item("empty") { EmptyShelf() }
-                } else if (shown.isEmpty() && !searching && libraryVideos.all { it.pinned } && filter.category == null && filter.tag == null) {
-                    item("all-pinned") { Text("Everything here is pinned. Tap See all above.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                } else if (shown.isEmpty()) {
-                    item("none") { Text(if (searching) "Nothing matches \"$query\"." else "Nothing matches this filter.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                } else when (settings.libraryLayout) {
-                    "grid" -> items(shown.chunked(2), key = { "g" + it.first().meta.id }) { pair -> VideoGridRow(pair, onOpen, more) }
-                    "compact" -> items(shown, key = { "c" + it.meta.id }) { v -> VideoCompactRow(v, onOpen, more) }
-                    else -> items(shown, key = { "v" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box(Modifier.animateItem()) { SwipeDone(v.done, { toggleDone(v.meta.id) }) { VideoRow(v, more) { onOpen(v.meta.id) } } } }
-                }
+                val sortChoice = LibrarySortChoices.firstOrNull { it.id == settings.librarySort } ?: LibrarySortChoices.first()
+                libraryTab(
+                    lib,
+                    LibraryInput(
+                        articles = libraryVideos, everything = videos, playlists = playlists, query = query, layout = settings.libraryLayout,
+                        sort = sortChoice.id, down = sortChoice.firstDown != settings.librarySortReversed, pinnedAbove = pinnedRow.isNotEmpty(),
+                    ),
+                    onLayout = { l -> app.settings.update { it.copy(libraryLayout = l) } },
+                    onSort = { id, down ->
+                        val c = LibrarySortChoices.first { it.id == id }
+                        app.settings.update { it.copy(librarySort = id, librarySortReversed = down != c.firstDown) }
+                    },
+                    onStatus = { st -> app.settings.update { it.copy(hideDone = st == "notdone") } },
+                    onOpen = onOpen,
+                    onMore = onMoreVideo,
+                    onMoreInList = { actionsInPlaylist = true; actionsFor = it },
+                    onToggleDone = ::toggleDone,
+                )
             }
         }
         }
 
-        if (newPlaylistOpen) NewPlaylistDialog(
-            onDismiss = { newPlaylistOpen = false },
-            onCreate = { name -> app.playlists.create(name); newPlaylistOpen = false },
-        )
+        lib.newListIn.value?.let { inside ->
+            NewPlaylistDialog(
+                onDismiss = { lib.newListIn.value = null },
+                onCreate = { name ->
+                    val title = ListTree.clean(if (inside.isEmpty()) name.replace('/', ' ') else "$inside/${name.replace('/', ' ')}")
+                    app.playlists.create(title)
+                    lib.newListIn.value = null
+                },
+            )
+        }
+        lib.listFor.value?.let { path -> ListOptionsSheet(path, lib, onDismiss = { lib.listFor.value = null }) }
 
         if (searchOpen) LibrarySearchSheet(
             onDismiss = { searchOpen = false },
-            onOpenPlaylist = { id -> query = ""; page = null; tab = "library"; openPlaylist = id },
+            onOpenPlaylist = { id -> query = ""; openList(id) },
         )
 
         if (addOpen) AddSheet(
             initial = addInitial,
             onDismiss = { addOpen = false; addInitial = null },
-            onPlaylist = { openPlaylist = it; tabRequest = "library" },
+            onPlaylist = { openList(it) },
         )
 
         if (books.addOpen.value) AddBooksSheet(onDismiss = { books.addOpen.value = false }, onMessage = { m -> scope.launch { snackbar.showSnackbar(m) } })
@@ -499,7 +478,7 @@ fun HomeScreen(
                 Box(Modifier.weight(1f)) {
                     BottomTabs(visibleTabs, tab.takeIf { it in visibleTabs } ?: visibleTabs.first(), queue.count { it != nowId }) { id ->
                         if (tab != id) tab = id
-                        else if (openPlaylist != null || page != null) { openPlaylist = null; page = null }
+                        else if (page != null || (id == "library" && lib.deep)) { page = null; lib.group.value = null; lib.path.value = "" }
                         else scope.launch { listState.animateScrollToItem(0) }
                     }
                 }
@@ -598,7 +577,7 @@ private fun PreviewCard(
 private val Color_scrim = androidx.compose.ui.graphics.Color(0xB3000000)
 
 @Composable
-private fun VideoRow(v: Article, onMore: (String) -> Unit, onClick: () -> Unit) {
+internal fun VideoRow(v: Article, onMore: (String) -> Unit, onClick: () -> Unit) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
     val radius = pressedRadius(source, 22.dp, 8.dp)
@@ -641,7 +620,7 @@ private fun VideoRow(v: Article, onMore: (String) -> Unit, onClick: () -> Unit) 
 }
 
 @Composable
-private fun EmptyShelf() {
+internal fun EmptyShelf() {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -655,19 +634,9 @@ private fun EmptyShelf() {
     }
 }
 
-@Composable
-private fun PlaylistCard(p: Playlist, videos: List<Article>, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    Column(Modifier.width(168.dp).springPress(source).clickable(source, null, onClick = onClick)) {
-        PlaylistThumb(p, videos, Modifier.fillMaxWidth())
-        Text(p.title, Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-        Text(if (p.videoIds.isEmpty()) "Empty" else videoCount(p.videoIds.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 /** One video as a card. Every sideways row uses it, so everything is one size. */
 @Composable
-private fun VideoCard(v: Article, onMore: (String) -> Unit, pinned: Boolean = false, showProgress: Boolean = false, onClick: () -> Unit) {
+internal fun VideoCard(v: Article, onMore: (String) -> Unit, pinned: Boolean = false, showProgress: Boolean = false, onClick: () -> Unit) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
     Column(
@@ -684,8 +653,10 @@ private fun VideoCard(v: Article, onMore: (String) -> Unit, pinned: Boolean = fa
                 Icons.Rounded.PushPin, null, Modifier.align(Alignment.TopStart).padding(8.dp).size(16.dp),
                 tint = androidx.compose.ui.graphics.Color.White,
             )
-            if (showProgress && v.meta.durationSec > 0) {
-                val frac = (v.positionSec / v.meta.durationSec).toFloat().coerceIn(0f, 1f)
+            // An article's place is a word, so how far is that word out of all of them.
+            val of = if (v.meta.words > 0) v.meta.words.toDouble() else v.meta.durationSec.toDouble()
+            if (showProgress && of > 0) {
+                val frac = (v.positionSec / of).toFloat().coerceIn(0f, 1f)
                 Box(
                     Modifier.align(Alignment.BottomStart).padding(10.dp).fillMaxWidth().height(4.dp)
                         .clip(CircleShape).background(androidx.compose.ui.graphics.Color(0x66000000)),
@@ -761,48 +732,9 @@ private fun tabIcon(id: String) = when (id) {
     else -> Icons.Rounded.AutoStories
 }
 
-/** A video you started: how far along it is, how much is left, and a button to call it finished. */
-@Composable
-private fun ContinueRow(v: Article, onMore: (String) -> Unit, onDone: (String) -> Unit, onClick: () -> Unit) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val source = remember { MutableInteractionSource() }
-    val scheme = MaterialTheme.colorScheme
-    // The place is a word number. About 230 words a minute.
-    val total = v.meta.words.toDouble()
-    val frac = if (total > 0) (v.positionSec / total).toFloat().coerceIn(0f, 1f) else 0f
-    val minutes = kotlin.math.ceil((total - v.positionSec).coerceAtLeast(0.0) / 230).toInt()
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).springPress(source, 0.98f)
-            .clip(RoundedCornerShape(20.dp))
-            .combinedClickable(source, null, onLongClick = {
-                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onMore(v.meta.id)
-            }, onClick = onClick)
-            .padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.width(116.dp).aspectRatio(16 / 9f).clip(RoundedCornerShape(16.dp))) {
-            ArticleThumb(model = v.meta, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            // The line sits on the picture, like YouTube, so the row stays one clean shape.
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(androidx.compose.ui.graphics.Color(0x66FFFFFF))) {
-                Box(Modifier.fillMaxWidth(frac).height(3.dp).background(scheme.primary))
-            }
-        }
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            Text(
-                listOf(if (total <= 0) "Started" else "${minutes.coerceAtLeast(1)} min left", v.meta.author).filter { it.isNotBlank() }.joinToString("  ·  "),
-                Modifier.padding(top = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-            )
-        }
-        // A tick in a circle, the same as a to-do list. Tapping the row plays.
-        IconButton(onClick = { onDone(v.meta.id) }) { Icon(Icons.Outlined.CheckCircle, "Mark as done", tint = scheme.onSurfaceVariant) }
-    }
-}
-
 /** Swipe a row to the right to mark it done, or not done. The row comes back to its place. */
 @Composable
-private fun SwipeDone(done: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
+internal fun SwipeDone(done: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
     val state = androidx.compose.material3.rememberSwipeToDismissBoxState()
     val scope = rememberCoroutineScope()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current

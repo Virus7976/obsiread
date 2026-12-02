@@ -109,75 +109,10 @@ fun List<Article>.sortedBy(sort: String, reversed: Boolean = false): List<Articl
     else -> this
 }.let { if (reversed) it.reversed() else it }
 
-val LibraryFilterSaver = androidx.compose.runtime.saveable.listSaver<LibraryFilter, String?>(
-    { listOf(it.category, it.tag) }, { LibraryFilter(it[0], it[1]) },
-)
-
 /** A filter picked in the library: a category or a tag. */
 data class LibraryFilter(val category: String? = null, val tag: String? = null) {
     fun matches(v: Article) = (category == null || v.category.equals(category, true)) && (tag == null || v.tags.any { it.equals(tag, true) })
     val active get() = category != null || tag != null
-}
-
-/** Sort button and the category and tag chips above the library. */
-@Composable
-fun LibraryControls(
-    videos: List<Article>,
-    sort: String,
-    reversed: Boolean,
-    onSort: (String) -> Unit,
-    filter: LibraryFilter,
-    onFilter: (LibraryFilter) -> Unit,
-    hideDone: Boolean,
-    onHideDone: (Boolean) -> Unit,
-) {
-    val categories = videos.map { it.category }.filter { it.isNotBlank() }.groupingBy { it.lowercase() }.eachCount()
-    val names = videos.map { it.category }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.sortedByDescending { categories[it.lowercase()] ?: 0 }
-    val tags = videos.flatMap { it.tags }.groupingBy { it.lowercase() }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
-    var menu by remember { mutableStateOf(false) }
-    LazyRow(
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item("sort") {
-            androidx.compose.foundation.layout.Box {
-                FilterChip(
-                    selected = false, onClick = { menu = true },
-                    label = { Text("Sort: " + (LibrarySorts.firstOrNull { it.first == sort }?.second ?: "Recent") + if (reversed) ", reversed" else "") },
-                )
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    LibrarySorts.forEach { (id, label) ->
-                        DropdownMenuItem(
-                            text = { Text(label) }, onClick = { onSort(id); menu = false },
-                            trailingIcon = { if (id == sort) Icon(if (reversed) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward, "Tap to reverse", Modifier.size(18.dp)) },
-                        )
-                    }
-                }
-            }
-        }
-        // Only worth a chip once something is done.
-        if (videos.any { it.done }) item("done") {
-            FilterChip(selected = hideDone, onClick = { onHideDone(!hideDone) }, label = { Text("Hide done") })
-        }
-        if (filter.active) item("clear") {
-            FilterChip(selected = true, onClick = { onFilter(LibraryFilter()) }, label = { Text("Clear filter") },
-                trailingIcon = { Icon(Icons.Rounded.Close, null, Modifier.size(16.dp)) })
-        }
-        items(names, key = { "cat" + it.lowercase() }) { c ->
-            FilterChip(
-                selected = filter.category.equals(c, true),
-                onClick = { onFilter(filter.copy(category = if (filter.category.equals(c, true)) null else c)) },
-                label = { Text(c) },
-            )
-        }
-        items(tags, key = { "tag$it" }) { t ->
-            FilterChip(
-                selected = filter.tag.equals(t, true),
-                onClick = { onFilter(filter.copy(tag = if (filter.tag.equals(t, true)) null else t)) },
-                label = { Text("#$t") },
-            )
-        }
-    }
 }
 
 /** Everything you can do to one video, in one sheet. */
@@ -539,46 +474,6 @@ fun MoreButton(onClick: () -> Unit) {
 
 // ---------- playlists tab ----------
 
-fun LazyListScope.playlistsTab(
-    playlists: List<Playlist>,
-    videos: List<Article>,
-    openId: String?,
-    onOpenPlaylist: (String?) -> Unit,
-    onOpenVideo: (String) -> Unit,
-    onMore: (String) -> Unit,
-) {
-    val open = playlists.firstOrNull { it.id == openId }
-    if (open == null) {
-        if (playlists.isEmpty()) {
-            item("pl-empty") {
-                Text(
-                    "No lists yet. Tap New list to make one.",
-                    Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        items(playlists, key = { "pl" + it.id }) { p -> PlaylistRow(p, videos) { onOpenPlaylist(p.id) } }
-        return
-    }
-    item("pl-head") { PlaylistHeader(open, onBack = { onOpenPlaylist(null) }) }
-    val inList = open.videoIds.mapNotNull { id -> videos.firstOrNull { it.meta.id == id } }
-    items(inList, key = { "plv" + it.meta.id }) { v -> QueueRow(v, onClick = { onOpenVideo(v.meta.id) }, onLongClick = { onMore(v.meta.id) }, trailing = { MoreButton { onMore(v.meta.id) } }) }
-}
-
-@Composable
-private fun PlaylistRow(p: Playlist, videos: List<Article>, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PlaylistThumb(p, videos, Modifier.width(116.dp))
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(p.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            Text(videoCount(p.videoIds.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
 /** The first video's picture, even when that video is not in the library. An empty playlist gets a plain tile. */
 @Composable
 fun PlaylistThumb(p: Playlist, videos: List<Article>, modifier: Modifier = Modifier) {
@@ -597,55 +492,6 @@ fun PlaylistThumb(p: Playlist, videos: List<Article>, modifier: Modifier = Modif
 }
 
 internal fun Modifier.androidxAspect(): Modifier = this.aspectRatio(16 / 9f)
-
-@Composable
-private fun PlaylistHeader(p: Playlist, onBack: () -> Unit) {
-    val app = LocalApp.current
-    val scope = rememberCoroutineScope()
-    val videos by app.library.articles.collectAsState()
-    var confirm by remember { mutableStateOf(false) }
-    BackRow(p.title, onBack, videoCount(p.videoIds.size))
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { app.playlists.setRemoveWhenWatched(p.id, !p.removeWhenWatched) }.padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text("Remove articles as I finish them", style = MaterialTheme.typography.bodyLarge)
-                Text("When you finish one, it leaves this list.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            androidx.compose.material3.Switch(checked = p.removeWhenWatched, onCheckedChange = { app.playlists.setRemoveWhenWatched(p.id, it) })
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = { app.queue.add(*p.videoIds.toTypedArray()) }, shapes = ButtonDefaults.shapes()) {
-                Icon(Icons.Rounded.QueueMusic, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Add to Up next")
-            }
-            TextButton(onClick = { confirm = true }) { Text("Delete list") }
-        }
-    }
-    if (confirm) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text("Delete this list?") },
-            text = { Text("Articles with highlights stay in your library. The others are removed.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirm = false
-                    p.videoIds.forEach { id ->
-                        val v = videos.firstOrNull { it.meta.id == id } ?: return@forEach
-                        if (v.playlistId == p.id) {
-                            if (v.highlights.isNotEmpty() || v.clippedAt > 0) app.library.edit(id) { it.copy(playlistId = "") }
-                            else app.removeVideo(id)
-                        }
-                    }
-                    app.playlists.remove(p.id)
-                    onBack()
-                }) { Text("Delete") }
-            },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep") } },
-        )
-    }
-}
 
 // ---------- queue tab ----------
 
