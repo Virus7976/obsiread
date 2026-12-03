@@ -354,25 +354,23 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         app.library.edit(videoId) { it.copy(positionSec = atWord.toDouble(), playedAt = System.currentTimeMillis()) }
     }
     // The auto bookmark: where you were really reading. It is shown in Bookmarks.
-    // Reading on near it moves it along. A jump leaves it behind. A new place becomes the spot only
-    // after you read on from there, page by page, for a while. Looking around never moves it.
-    var readSpot by remember(videoId) { mutableIntStateOf(video.readingSpot.takeIf { it >= 0 } ?: video.positionSec.toInt()) }
-    var trial by remember(videoId) { mutableStateOf(ReadTrial()) }
+    // ReadingPlace judges each screen by how long you stayed on it, so looking around never moves it.
+    var place by remember(videoId) { mutableStateOf(ReadingPlace(spot = video.readingSpot.takeIf { it >= 0 } ?: video.positionSec.toInt())) }
+    val readSpot = place.spot
+    fun keepPlace(next: ReadingPlace) {
+        val moved = next.spot != place.spot
+        place = next
+        if (moved && settings.autoBookmark) app.library.edit(videoId) { it.copy(readingSpot = next.spot) }
+    }
     LaunchedEffect(atWord, settings.autoBookmark) {
         if (atWord < 0 || !settings.autoBookmark) return@LaunchedEffect
-        val now = System.currentTimeMillis()
-        val ahead = atWord - readSpot
-        if (ahead in 0..NEAR_WORDS) {
-            trial = ReadTrial()
-            delay(4_000)
-            if (readSpot != atWord) { readSpot = atWord; app.library.edit(videoId) { it.copy(readingSpot = atWord) } }
-            return@LaunchedEffect
-        }
-        trial = trial.step(atWord, now)
-        if (trial.isReading(now)) {
-            readSpot = atWord; trial = ReadTrial()
-            app.library.edit(videoId) { it.copy(readingSpot = atWord) }
-        }
+        val at = System.currentTimeMillis()
+        delay(1_500) // still scrolling: wait until the page comes to rest
+        keepPlace(place.settle(atWord, at))
+    }
+    // The voice reading aloud moves it too (the app saves that, even with the screen off).
+    LaunchedEffect(video.readingSpot) {
+        if (video.readingSpot >= 0 && video.readingSpot != place.spot) place = place.mark(video.readingSpot)
     }
     // The headings, each with the first word under it, for the side panel.
     val heads = remember(built) { headingsOf(built) }
@@ -523,6 +521,8 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             tv.onPaint = { a, bb, color ->
                                 val next = Highlights.apply(video.highlights, d.words, d::plainText, a, bb, color, settings.highlightStyle)
                                 app.library.edit(videoId) { it.copy(highlights = next) }
+                                // You highlight what you are reading.
+                                keepPlace(place.mark(minOf(a, bb)))
                                 app.settings.update { s -> s.copy(highlightColor = color) }
                                 // Open the note bar on the highlight that was just made, with handles on it.
                                 val made = next.firstOrNull { it.w0 == minOf(a, bb) && it.w1 == maxOf(a, bb) }
@@ -1321,29 +1321,4 @@ internal fun chapterLeft(heads: List<Heading>, here: Int, word: Int, total: Int)
 }
 
 /** About two screens of words. A move this short is reading on; a longer one is a jump away. */
-private const val NEAR_WORDS = 400
 
-/**
- * A place you landed on, away from your reading spot. It becomes the new spot only when you
- * read on from it: forward a bit at a time, at least [MIN_WORDS] words, over at least [MIN_MS],
- * and no faster than a person reads. A jump anywhere else starts again.
- */
-internal data class ReadTrial(val start: Int = -1, val last: Int = -1, val since: Long = 0L) {
-    fun step(word: Int, now: Long): ReadTrial =
-        if (start >= 0 && word - last in -BACK_SLACK..NEAR_WORDS) copy(last = maxOf(last, word))
-        else ReadTrial(word, word, now)
-
-    fun isReading(now: Long): Boolean {
-        if (start < 0) return false
-        val words = last - start
-        val ms = now - since
-        return words >= MIN_WORDS && ms >= MIN_MS && words * 60_000L / ms <= MAX_WPM
-    }
-
-    companion object {
-        const val MIN_WORDS = 500
-        const val MIN_MS = 90_000L
-        const val MAX_WPM = 900
-        const val BACK_SLACK = 80
-    }
-}
