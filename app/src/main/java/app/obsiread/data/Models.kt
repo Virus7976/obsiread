@@ -44,7 +44,21 @@ data class ArticleMeta(
     val source: String = "",
     /** Which version of the book reader made this text. A book made by an older one is read again. */
     val bookVer: Int = 0,
+    /** You changed the book's details by hand. Reading the file again keeps your changes. */
+    val edited: Boolean = false,
+    /** A book's details, as on Edit the book. Blank when not known. */
+    val subtitle: String = "",
+    val seriesTotal: Int = 0,
+    val isbn: String = "",
+    val publisher: String = "",
+    val subjects: List<String> = emptyList(),
+    /** The book's own id, often a "urn:uuid:" one. */
+    val identifier: String = "",
 ) {
+    /** This new reading of the file, with the details you set by hand kept. Only what comes from the text is new. */
+    fun keepEdits(old: ArticleMeta): ArticleMeta = if (!old.edited) this
+        else old.copy(words = words, site = site, doc = doc, docExt = docExt, docPath = docPath, bookVer = bookVer)
+
     /** True for an EPUB book: it lives in the Books tab. */
     val isBook: Boolean get() = doc && docExt == "epub"
     val thumb: String get() = image

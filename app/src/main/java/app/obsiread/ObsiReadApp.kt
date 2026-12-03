@@ -546,7 +546,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                 val (meta, html) = entry
                 library.saveBody(a.meta.id, html)
                 // A book read again starts where it was by the share of the way through, not by an old word number.
-                library.edit(a.meta.id) { it.copy(meta = meta.copy(id = a.meta.id, shelf = a.meta.shelf, source = a.meta.source), positionSec = 0.0) }
+                library.edit(a.meta.id) { it.copy(meta = meta.copy(id = a.meta.id, shelf = a.meta.shelf, source = a.meta.source).keepEdits(a.meta), positionSec = 0.0) }
             }
         }
     }
@@ -558,7 +558,55 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         } ?: return
         val (meta, html) = entry
         library.saveBody(a.meta.id, html)
-        library.edit(a.meta.id) { it.copy(meta = meta.copy(id = a.meta.id)) }
+        library.edit(a.meta.id) { it.copy(meta = meta.copy(id = a.meta.id).keepEdits(a.meta)) }
+    }
+
+    /** Saves the details you set for a book, and its tags. Covers you picked and no longer use are deleted. */
+    fun editBook(id: String, meta: app.obsiread.data.ArticleMeta, tags: List<String>) {
+        library.edit(id) { it.copy(meta = meta.copy(id = id, edited = true), tags = tags) }
+        val dir = app.obsiread.data.DocStore.pictureDir(this, id)
+        dir.listFiles()?.filter { it.name.startsWith(OWN_COVER) && android.net.Uri.fromFile(it).toString() != meta.image }?.forEach { it.delete() }
+    }
+
+    /** What the book file says about itself, or null when it cannot be read. */
+    suspend fun bookDetails(id: String): app.obsi.core.data.Epub.Details? = withContext(Dispatchers.IO) {
+        app.obsiread.data.DocStore.file(this@ObsiReadApp, id)?.let { app.obsi.core.data.Epub.details(it) }
+    }
+
+    /** Books online that match, for Auto on Edit the book. */
+    suspend fun lookUpBook(title: String, author: String, isbn: String, language: String) = app.obsi.core.data.BookLookup.search(client, title, author, isbn, language)
+
+    /** Saves a cover from the internet next to the book. Returns its address, or null. */
+    suspend fun takeCoverFrom(id: String, url: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = app.obsiread.data.DocStore.pictureDir(this@ObsiReadApp, id).apply { mkdirs() }
+            val f = java.io.File(dir, OWN_COVER + System.currentTimeMillis() + ".img")
+            client.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", "ObsiRead (Android)").build()).execute().use { r ->
+                if (!r.isSuccessful) return@runCatching null
+                r.body!!.byteStream().use { i -> f.outputStream().use { i.copyTo(it) } }
+            }
+            // Open Library sends a 1-pixel picture when it has no cover.
+            if (f.length() < 1_000L) { f.delete(); null } else android.net.Uri.fromFile(f).toString()
+        }.getOrNull()
+    }
+
+    /** Copies a picture you picked on the phone next to the book, as its cover. Returns its address, or null. */
+    suspend fun takeCover(id: String, picked: android.net.Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = app.obsiread.data.DocStore.pictureDir(this@ObsiReadApp, id).apply { mkdirs() }
+            val f = java.io.File(dir, OWN_COVER + System.currentTimeMillis() + ".img")
+            contentResolver.openInputStream(picked)!!.use { i -> f.outputStream().use { i.copyTo(it) } }
+            if (f.length() == 0L) { f.delete(); null } else android.net.Uri.fromFile(f).toString()
+        }.getOrNull()
+    }
+
+    /** The cover inside the book file, or blank when it has none. */
+    suspend fun bookOwnCover(id: String): String = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = app.obsiread.data.DocStore.file(this@ObsiReadApp, id) ?: return@runCatching ""
+            app.obsi.core.data.Epub.read(file, app.obsiread.data.DocStore.pictureDir(this@ObsiReadApp, id))?.cover
+                ?.let { android.net.Uri.fromFile(it).toString() }.orEmpty()
+        }.getOrDefault("")
     }
 
 
@@ -709,3 +757,6 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         }
     }
 }
+
+/** The start of the file name of a cover you picked yourself. */
+private const val OWN_COVER = "own-cover-"

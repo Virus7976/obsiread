@@ -150,7 +150,11 @@ object DocStore {
             series = b.series,
             seriesIndex = b.seriesIndex,
             bookVer = BOOK_VER,
-        )
+        ).let { m ->
+            // The rest of what the book says about itself, for Edit the book.
+            val d = app.obsi.core.data.Epub.details(file) ?: return@let m
+            m.copy(publisher = d.publisher, published = d.published, description = d.description, subjects = d.subjects, isbn = d.isbn, identifier = d.identifier)
+        }
         return meta to html
     }
 

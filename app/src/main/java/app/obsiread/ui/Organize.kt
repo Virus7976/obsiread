@@ -97,6 +97,9 @@ import app.obsiread.data.Article
 import app.obsi.core.obsidian.Sender
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.rounded.Search
 
 val LibrarySorts = listOf(
     "recent" to "Recent",
@@ -253,7 +256,8 @@ fun VideoActionsSheet(
                 // A saved page or file can come back with a name that makes no sense. This fixes it.
                 if (inLib) {
                     if (any) RowDivider(); any = true
-                    ListRow(Icons.Rounded.Edit, "Change the name") { step = "rename" }
+                    if (book) ListRow(Icons.Rounded.Edit, "Edit the book", subtitle = "Name, author, series and cover") { step = "edit" }
+                    else ListRow(Icons.Rounded.Edit, "Change the name") { step = "rename" }
                 }
                 if (inLib && !book && v.highlights.isNotEmpty()) {
                     if (any) RowDivider(); any = true
@@ -367,6 +371,7 @@ fun VideoActionsSheet(
         "rename" -> TextStep("Change the name", v.meta.title, "A name you will know", onBack = { step = null }) { name ->
             app.library.edit(videoId) { it.copy(meta = it.meta.copy(title = name)) }; step = null
         }
+        "edit" -> BookEditStep(v, onBack = { step = null })
         "move" -> {
             val shelves = videos.filter { it.meta.isBook }.map { it.meta.shelf }.filter { it.isNotBlank() }
                 .flatMap { s -> s.split('/').runningReduce { a, c -> "$a/$c" } }.distinct().sorted()
@@ -384,6 +389,217 @@ fun VideoActionsSheet(
       } }
     }
 
+}
+
+/** A book's details on Edit the book, as text you can change. Nothing is saved until you tap Save. */
+private class BookForm(m: ArticleMeta, tags: List<String>) {
+    var title by mutableStateOf(m.title)
+    var subtitle by mutableStateOf(m.subtitle)
+    var author by mutableStateOf(m.author)
+    var series by mutableStateOf(m.series)
+    var number by mutableStateOf(if (m.seriesIndex > 0) m.seriesIndex.toString().removeSuffix(".0") else "")
+    var total by mutableStateOf(if (m.seriesTotal > 0) m.seriesTotal.toString() else "")
+    var isbn by mutableStateOf(m.isbn)
+    var publisher by mutableStateOf(m.publisher)
+    var published by mutableStateOf(m.published)
+    var language by mutableStateOf(m.lang)
+    var identifier by mutableStateOf(m.identifier)
+    var subjects by mutableStateOf(m.subjects.joinToString(", "))
+    var tags by mutableStateOf(tags.joinToString(", "))
+    var description by mutableStateOf(m.description)
+    var image by mutableStateOf(m.image)
+
+    /** Fills from the book file. [all] false fills only what is still blank. */
+    fun fill(d: app.obsi.core.data.Epub.Details, all: Boolean) {
+        fun pick(now: String, from: String) = if (all || now.isBlank()) from else now
+        title = pick(title, d.title); author = pick(author, d.author); series = pick(series, d.series)
+        if (all || number.isBlank()) number = if (d.seriesIndex > 0) d.seriesIndex.toString().removeSuffix(".0") else ""
+        if (all) { subtitle = ""; total = "" }
+        isbn = pick(isbn, d.isbn); publisher = pick(publisher, d.publisher); published = pick(published, d.published)
+        language = pick(language, d.language.take(2).lowercase()); identifier = pick(identifier, d.identifier)
+        subjects = pick(subjects, d.subjects.joinToString(", ")); description = pick(description, d.description)
+    }
+
+    /** Fills from a book found online. What it does not know stays as it is. */
+    fun fill(f: app.obsi.core.data.BookLookup.Match) {
+        fun pick(now: String, from: String) = from.ifBlank { now }
+        title = pick(title, f.title); subtitle = pick(subtitle, f.subtitle); author = pick(author, f.author)
+        isbn = pick(isbn, f.isbn); publisher = pick(publisher, f.publisher); published = pick(published, f.published)
+        language = pick(language, f.language); description = pick(description, f.description)
+        subjects = pick(subjects, f.subjects.joinToString(", "))
+    }
+
+    fun toMeta(m: ArticleMeta): ArticleMeta = m.copy(
+        title = title.trim(), subtitle = subtitle.trim(), author = author.trim(), series = series.trim(),
+        seriesIndex = number.toDoubleOrNull()?.takeIf { series.isNotBlank() } ?: 0.0,
+        seriesTotal = total.toIntOrNull()?.takeIf { series.isNotBlank() } ?: 0,
+        isbn = isbn.trim(), publisher = publisher.trim(), published = published.trim(), lang = language.trim(),
+        identifier = identifier.trim(), subjects = commaList(subjects), description = description.trim(), image = image,
+    )
+
+    fun tagList(): List<String> = commaList(tags).map { it.removePrefix("#").replace(' ', '-') }.distinctBy { it.lowercase() }
+
+    private fun commaList(s: String) = s.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+}
+
+/** Every detail of a book, like Readest: name, author, series, ISBN, publisher and more, and its cover. Auto finds them online. */
+@Composable
+private fun BookEditStep(v: Article, onBack: () -> Unit) {
+    val app = LocalApp.current
+    val scope = rememberCoroutineScope()
+    val m = v.meta
+    val form = remember(m.id) { BookForm(m, v.tags) }
+    var own by remember { mutableStateOf<String?>(null) }
+    var details by remember { mutableStateOf<app.obsi.core.data.Epub.Details?>(null) }
+    androidx.compose.runtime.LaunchedEffect(m.id) {
+        details = app.bookDetails(m.id)
+        // A book added before this page shows what its file says, where nothing was set by hand.
+        if (!m.edited) details?.let { form.fill(it, all = false) }
+        own = app.bookOwnCover(m.id)
+    }
+    var page by remember { mutableStateOf<String?>(null) }
+    var found by remember { mutableStateOf<List<app.obsi.core.data.BookLookup.Match>?>(null) }
+    var searching by remember { mutableStateOf(false) }
+    var gettingCover by remember { mutableStateOf(false) }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch { app.takeCover(m.id, uri)?.let { form.image = it } }
+    }
+    fun save() { if (form.title.isNotBlank()) { app.editBook(m.id, form.toMeta(m), form.tagList()); onBack() } }
+    fun auto() {
+        page = "auto"; found = null; searching = true
+        scope.launch {
+            found = runCatching { app.lookUpBook(form.title.substringBefore('(').trim(), form.author.split(',').first().trim(), form.isbn.filter { it.isDigit() || it == 'X' }, form.language.trim()) }.getOrDefault(emptyList())
+            searching = false
+        }
+    }
+
+    SheetPages(page, onBack = { page = null }) { p ->
+        if (p == "auto") Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 8.dp, end = 20.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SheetHeader("Pick the book", subtitle = "Tap one to fill in its details and cover.", onBack = { page = null })
+            val list = found
+            when {
+                searching || list == null -> Row(Modifier.padding(start = 12.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text("Looking on Open Library and Google Books", Modifier.padding(start = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                list.isEmpty() -> Text("Nothing found. Check the name and the author, or the internet, then try again.",
+                    Modifier.padding(start = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> list.forEach { f ->
+                    MatchCard(f, Modifier.padding(start = 12.dp)) {
+                        form.fill(f)
+                        page = null
+                        if (f.cover.isNotBlank()) {
+                            gettingCover = true
+                            scope.launch { app.takeCoverFrom(m.id, f.cover)?.let { form.image = it }; gettingCover = false }
+                        }
+                    }
+                }
+            }
+        } else Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(start = 8.dp, end = 20.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SheetHeader("Edit the book", onBack = onBack, trailing = {
+                TextButton(onClick = { save() }, enabled = form.title.isNotBlank()) { Text("Save") }
+            })
+            Row(Modifier.padding(start = 12.dp)) {
+                Box(Modifier.width(104.dp)) {
+                    BookCover(v.copy(meta = m.copy(title = form.title, author = form.author, image = form.image)),
+                        Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)))
+                    if (gettingCover) androidx.compose.material3.CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), strokeWidth = 2.dp)
+                }
+                Column(Modifier.weight(1f).padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilledTonalButton(onClick = { auto() }, Modifier.fillMaxWidth()) {
+                        Icon(Icons.Rounded.Search, null, Modifier.size(18.dp)); Text("Auto", Modifier.padding(start = 6.dp))
+                    }
+                    androidx.compose.material3.OutlinedButton(onClick = {
+                        pick.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }, Modifier.fillMaxWidth()) { Text("Pick a picture") }
+                    if (form.image.isNotBlank()) androidx.compose.material3.OutlinedButton(onClick = { form.image = "" }, Modifier.fillMaxWidth()) { Text("Remove the cover") }
+                    else if (!own.isNullOrBlank()) androidx.compose.material3.OutlinedButton(onClick = { form.image = own!! }, Modifier.fillMaxWidth()) { Text("Use the book's cover") }
+                }
+            }
+            Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                EditField("Name", form.title, { form.title = it }, "The book's name")
+                EditField("Subtitle", form.subtitle, { form.subtitle = it }, "None")
+                EditField("Author", form.author, { form.author = it }, "Who wrote it")
+                SectionTitle("Series")
+                PillField(form.series, { form.series = it }, "Not in a series")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { PillField(form.number, { s -> form.number = s.filter { it.isDigit() || it == '.' }.take(5) }, "Book number") }
+                    Text("of", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Box(Modifier.weight(1f)) { PillField(form.total, { s -> form.total = s.filter { it.isDigit() }.take(4) }, "Books in it") }
+                }
+                EditField("ISBN", form.isbn, { form.isbn = it }, "Like 9780123456789")
+                EditField("Publisher", form.publisher, { form.publisher = it }, "Who published it")
+                EditField("Published", form.published, { form.published = it }, "Like 1949-06-08")
+                EditField("Language", form.language, { form.language = it }, "Like en")
+                EditField("Identifier", form.identifier, { form.identifier = it }, "The book's own id")
+                EditField("Subjects", form.subjects, { form.subjects = it }, "Like Fiction, Classics")
+                EditField("Tags", form.tags, { form.tags = it }, "Like Favourites, To read")
+                SectionTitle("Description")
+                LongField(form.description, { form.description = it }, "What the book is about")
+            }
+            Row(Modifier.padding(start = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                androidx.compose.material3.OutlinedButton(onClick = {
+                    details?.let { form.fill(it, all = true) }
+                    form.image = own.orEmpty()
+                }, enabled = details != null, modifier = Modifier.weight(1f)) { Text("Reset") }
+                FilledTonalButton(enabled = form.title.isNotBlank(), onClick = { save() }, modifier = Modifier.weight(1f)) { Text("Save") }
+            }
+            Text("Reset puts back what the book file says.", Modifier.padding(start = 12.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun EditField(label: String, value: String, onChange: (String) -> Unit, placeholder: String) {
+    SectionTitle(label)
+    PillField(value, onChange, placeholder)
+}
+
+/** A text box for a few lines, like a description. It grows up to about eight lines. */
+@Composable
+private fun LongField(value: String, onChange: (String) -> Unit, placeholder: String) {
+    val scheme = MaterialTheme.colorScheme
+    androidx.compose.foundation.text.BasicTextField(
+        value = value, onValueChange = onChange,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(scheme.primary),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp, max = 200.dp),
+        decorationBox = { inner ->
+            Box(Modifier.fillMaxWidth().background(scheme.surfaceContainerHighest, RoundedCornerShape(14.dp)).padding(14.dp)) {
+                if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = scheme.outline)
+                inner()
+            }
+        },
+    )
+}
+
+/** One book found online: its cover, where it came from, and what it says. */
+@Composable
+private fun MatchCard(f: app.obsi.core.data.BookLookup.Match, modifier: Modifier, onPick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(scheme.surfaceContainerHigh).clickable(onClick = onPick).padding(12.dp),
+    ) {
+        Box(Modifier.width(72.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(scheme.surfaceContainerHighest)) {
+            if (f.cover.isNotBlank()) coil3.compose.AsyncImage(model = f.cover, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f))
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(f.source, style = MaterialTheme.typography.labelSmall, color = scheme.primary)
+            Text(f.title + if (f.subtitle.isNotBlank()) ": " + f.subtitle else "", style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (f.author.isNotBlank()) Text(f.author, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val line = listOf(f.language, f.publisher, f.published).filter { it.isNotBlank() }.joinToString(" · ")
+            if (line.isNotBlank()) Text(line, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (f.isbn.isNotBlank()) Text("ISBN " + f.isbn, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            if (f.description.isNotBlank()) Text(f.description, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 /** A page or a file can arrive with a name that means nothing. This lets the reader fix it. */
