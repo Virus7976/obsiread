@@ -353,14 +353,24 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         delay(700)
         app.library.edit(videoId) { it.copy(positionSec = atWord.toDouble(), playedAt = System.currentTimeMillis()) }
     }
-    // The auto bookmark. Reading on moves it along, once you stay a few seconds. A big jump leaves it
-    // behind, so a chip can take you back. Staying a while at the new place makes that the reading spot.
+    // The auto bookmark: where you were really reading. It is shown in Bookmarks.
+    // Reading on near it moves it along. A jump leaves it behind. A new place becomes the spot only
+    // after you read on from there, page by page, for a while. Looking around never moves it.
     var readSpot by remember(videoId) { mutableIntStateOf(video.readingSpot.takeIf { it >= 0 } ?: video.positionSec.toInt()) }
+    var trial by remember(videoId) { mutableStateOf(ReadTrial()) }
     LaunchedEffect(atWord, settings.autoBookmark) {
         if (atWord < 0 || !settings.autoBookmark) return@LaunchedEffect
-        delay(if (kotlin.math.abs(atWord - readSpot) <= NEAR_WORDS) 4_000 else 20_000)
-        if (readSpot != atWord) {
-            readSpot = atWord
+        val now = System.currentTimeMillis()
+        val ahead = atWord - readSpot
+        if (ahead in 0..NEAR_WORDS) {
+            trial = ReadTrial()
+            delay(4_000)
+            if (readSpot != atWord) { readSpot = atWord; app.library.edit(videoId) { it.copy(readingSpot = atWord) } }
+            return@LaunchedEffect
+        }
+        trial = trial.step(atWord, now)
+        if (trial.isReading(now)) {
+            readSpot = atWord; trial = ReadTrial()
             app.library.edit(videoId) { it.copy(readingSpot = atWord) }
         }
     }
@@ -812,22 +822,6 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 Text(h.text, Modifier.align(Alignment.TopStart).padding(top = statusTop + 14.dp, start = 22.dp, end = 22.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelMedium, color = scheme.onSurface.copy(alpha = 0.45f))
             }
-        }
-        // You moved far from where you were reading: a chip slides down from the top to take you back.
-        val lost = settings.autoBookmark && backTo == null && !showJump && atWord >= 0 && kotlin.math.abs(atWord - readSpot) > NEAR_WORDS
-        androidx.compose.animation.AnimatedVisibility(
-            visible = lost,
-            enter = androidx.compose.animation.slideInVertically { -it } + androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.slideOutVertically { -it } + androidx.compose.animation.fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = statusTop + 64.dp),
-        ) {
-            val page = tview?.let { tv -> tv.pageAt(tv.fractionOfWord(readSpot).coerceAtLeast(0f)) }
-            BackToChip(
-                "Back to where you were reading" + (page?.let { " \u00B7 page $it" } ?: ""),
-                onBack = { tview?.jumpToWord(readSpot) },
-                // Close: you mean to read here now.
-                onClose = { readSpot = atWord; app.library.edit(videoId) { it.copy(readingSpot = atWord) } },
-            )
         }
         // "Back to 34%" after a jump, until you read on from the new place.
         val back = backTo
@@ -1328,3 +1322,28 @@ internal fun chapterLeft(heads: List<Heading>, here: Int, word: Int, total: Int)
 
 /** About two screens of words. A move this short is reading on; a longer one is a jump away. */
 private const val NEAR_WORDS = 400
+
+/**
+ * A place you landed on, away from your reading spot. It becomes the new spot only when you
+ * read on from it: forward a bit at a time, at least [MIN_WORDS] words, over at least [MIN_MS],
+ * and no faster than a person reads. A jump anywhere else starts again.
+ */
+internal data class ReadTrial(val start: Int = -1, val last: Int = -1, val since: Long = 0L) {
+    fun step(word: Int, now: Long): ReadTrial =
+        if (start >= 0 && word - last in -BACK_SLACK..NEAR_WORDS) copy(last = maxOf(last, word))
+        else ReadTrial(word, word, now)
+
+    fun isReading(now: Long): Boolean {
+        if (start < 0) return false
+        val words = last - start
+        val ms = now - since
+        return words >= MIN_WORDS && ms >= MIN_MS && words * 60_000L / ms <= MAX_WPM
+    }
+
+    companion object {
+        const val MIN_WORDS = 500
+        const val MIN_MS = 90_000L
+        const val MAX_WPM = 900
+        const val BACK_SLACK = 80
+    }
+}
