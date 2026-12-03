@@ -456,7 +456,13 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 if (d != null && b != null && settled && pics != null) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
-                        factory = { c -> TranscriptView(c).also { tview = it } },
+                        factory = { c ->
+                            TranscriptView(c).also {
+                                tview = it
+                                // Opens at your place. The start of the book never shows first.
+                                if (app.pendingSeek.value?.first != videoId) video.positionSec.toInt().takeIf { p -> p > 0 }?.let { p -> it.openAt = p }
+                            }
+                        },
                         update = { tv ->
                             tv.onSeek = { }
                             pageListen.attach(tv, d)
