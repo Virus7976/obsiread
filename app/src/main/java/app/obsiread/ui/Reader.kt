@@ -653,9 +653,24 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         PageListenPlayer(pageListen, Modifier.align(Alignment.BottomCenter).padding(bottom = listenLift), showBar = editingId == null)
 
         // The headings in the phone's own pull-up sheet. The one you are in is marked, and a tap jumps there.
-        if (showContents) ContentsSheet(heads, hereHead, onDismiss = { showContents = false }) { h ->
-            showContents = false
-            tview?.scrollToWord(h.word)
+        if (showContents) {
+            val spot = video.placeWord
+            val placeHead = if (spot > 0) heads.indexOfLast { it.word <= spot } else -1
+            val perHead = remember(heads, video.highlights) {
+                heads.mapIndexed { i, h ->
+                    val end = heads.getOrNull(i + 1)?.word ?: Int.MAX_VALUE
+                    video.highlights.count { it.w0 >= h.word && it.w0 < end }
+                }
+            }
+            ContentsSheet(
+                heads, hereHead, onDismiss = { showContents = false },
+                place = placeHead, summary = contentsSummary(spot, video.meta.words, video.highlights.size, video.bookmarks.size),
+                highlights = perHead,
+                onGoPlace = if (spot > 0 && placeHead != hereHead) ({ showContents = false; goWord(spot) }) else null,
+            ) { h ->
+                showContents = false
+                tview?.scrollToWord(h.word)
+            }
         }
 
 
@@ -847,6 +862,14 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
             onDismiss = { showMarks = false }, startOnNotes = marksOnNotes,
             place = { h -> Place.label(h.startSec, video.meta.words) },
             autoMark = if (settings.autoBookmark && readSpot > 0) Bookmark(word = readSpot, label = placeName(readSpot)) else null,
+            earlier = video.earlierPlaces.filter { kotlin.math.abs(it.word - readSpot) > 50 }.map { it.copy(label = placeName(it.word)) },
+            onUseEarlier = { e ->
+                showMarks = false
+                goWord(e.word)
+                place = place.mark(e.word)
+                app.library.edit(videoId) { it.copy(readingSpot = e.word, positionSec = e.word.toDouble()) }
+                scope.launch { snackbar.showSnackbar("Reading place set") }
+            },
         )
         if (showJump) {
             val tv = tview
@@ -1331,3 +1354,16 @@ internal fun chapterLeft(heads: List<Heading>, here: Int, word: Int, total: Int)
 
 /** About two screens of words. A move this short is reading on; a longer one is a jump away. */
 
+/** One line for the top of Contents: how far you are, the time left, and what you marked. */
+internal fun contentsSummary(spot: Int, words: Int, highlights: Int, bookmarks: Int): String {
+    val parts = ArrayList<String>()
+    if (words > 0) {
+        val at = spot.coerceIn(0, words)
+        parts += "${at * 100 / words}% read"
+        val min = (words - at + 229) / 230
+        if (min > 0) parts += if (min >= 60) "${min / 60} h ${min % 60} min left" else "$min min left"
+    }
+    if (highlights > 0) parts += if (highlights == 1) "1 highlight" else "$highlights highlights"
+    if (bookmarks > 0) parts += if (bookmarks == 1) "1 bookmark" else "$bookmarks bookmarks"
+    return parts.joinToString(" · ")
+}

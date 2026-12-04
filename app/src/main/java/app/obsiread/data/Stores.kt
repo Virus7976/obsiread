@@ -35,21 +35,24 @@ class Library(private val context: Context) :
 
     /** Puts in the whole list at once (another device's changes). */
     fun replaceAll(list: List<Article>) {
-        _state.value = list
-        persist(list)
+        val mine = _state.value.associateBy { it.meta.id }
+        val merged = list.map { theirs -> mine[theirs.meta.id]?.let { PlaceGuard.merge(it, theirs) } ?: theirs }
+        _state.value = merged
+        persist(merged)
     }
 
     fun upsert(video: Article) {
         _state.update { list ->
             val without = list.filterNot { it.meta.id == video.meta.id }
-            listOf(video.copy(updatedAt = System.currentTimeMillis())) + without
+            val old = list.firstOrNull { it.meta.id == video.meta.id }
+            listOf(PlaceGuard.keep(old, video).copy(updatedAt = System.currentTimeMillis())) + without
         }
         persist(_state.value)
     }
 
     /** Change one video in place without moving it to the top. */
     fun edit(id: String, block: (Article) -> Article) {
-        _state.update { list -> list.map { if (it.meta.id == id) block(it) else it } }
+        _state.update { list -> list.map { if (it.meta.id == id) PlaceGuard.keep(it, block(it)) else it } }
         persist(_state.value)
     }
 

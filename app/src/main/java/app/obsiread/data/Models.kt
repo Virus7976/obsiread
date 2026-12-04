@@ -102,7 +102,12 @@ data class Article(
     val readingSpot: Int = -1,
     /** When you first opened it. */
     val startedAt: Long = 0L,
+    /** Your reading place before each big move, newest first, so a wrong move can be undone. */
+    val earlierPlaces: List<app.obsi.core.data.Bookmark> = emptyList(),
 ) {
+    /** Your reading place as a word number: the auto bookmark, else where the page opens. */
+    val placeWord: Int get() = if (readingSpot >= 0) readingSpot else positionSec.toInt()
+
     val done: Boolean get() = doneAt > 0
 
     /** Where to start. A video you finished starts over, so it does not end again in a few seconds. */

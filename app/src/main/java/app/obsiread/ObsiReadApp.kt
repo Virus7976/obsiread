@@ -555,8 +555,11 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                 } ?: return@runCatching
                 val (meta, html) = entry
                 library.saveBody(a.meta.id, html)
-                // A book read again starts where it was by the share of the way through, not by an old word number.
-                library.edit(a.meta.id) { it.copy(meta = meta.copy(id = a.meta.id, shelf = a.meta.shelf, source = a.meta.source).keepEdits(a.meta), positionSec = 0.0) }
+                // A book read again keeps its place: every place moves by its share of the way through.
+                library.edit(a.meta.id) {
+                    val fresh = meta.copy(id = a.meta.id, shelf = a.meta.shelf, source = a.meta.source).keepEdits(a.meta)
+                    app.obsiread.data.PlaceGuard.rescale(it, it.meta.words, fresh.words).copy(meta = fresh)
+                }
             }
         }
     }
