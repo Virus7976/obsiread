@@ -52,6 +52,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -164,7 +165,8 @@ fun HomeScreen(
     val queue by app.queue.ids.collectAsState()
     val reviewCards by app.reviews.cards.collectAsState()
     val othersDue = rememberOthersDue()
-    val dueCount = remember(videos, reviewCards) { app.reviews.due(videos).size } + othersDue
+    val vocabWords by remember { Vocabulary.get(app) }.words.collectAsState()
+    val dueCount = remember(videos, reviewCards, vocabWords, settings.reviewNewPerDay, settings.reviewMaxPerDay) { app.reviews.todayCount(videos, vocabWords, settings.reviewNewPerDay, settings.reviewMaxPerDay) } + othersDue
 
     // A playlist link that came from the YouTube app opens the Add pop-up with it filled in.
     LaunchedEffect(incoming) {
@@ -175,9 +177,9 @@ fun HomeScreen(
         }
     }
 
-    val visibleTabs = settings.homeTabs.filter { it in HomeTabs.keys }.ifEmpty { listOf("library") }
+    val visibleTabs = visibleHomeTabs(settings)
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(visibleTabs.first()) }
-    if (tab !in visibleTabs) tab = visibleTabs.first()
+    if (tab !in visibleTabs || tab == "review") tab = visibleTabs.first { it != "review" }
     tabRequest?.let { if (it in visibleTabs) tab = it; tabRequest = null }
     val showLibrary = tab == "library" || visibleTabs.size == 1
     val showFeed = false
@@ -479,8 +481,9 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f)) {
-                    BottomTabs(visibleTabs, tab.takeIf { it in visibleTabs } ?: visibleTabs.first(), queue.count { it != nowId }) { id ->
-                        if (tab != id) tab = id
+                    BottomTabs(visibleTabs, tab.takeIf { it in visibleTabs } ?: visibleTabs.first(), queue.count { it != nowId }, dueCount) { id ->
+                        if (id == "review") nav.openReview()
+                        else if (tab != id) tab = id
                         else if (page != null || (id == "library" && lib.deep)) { page = null; lib.group.value = null; lib.path.value = "" }
                         else scope.launch { listState.animateScrollToItem(0) }
                     }
@@ -678,7 +681,7 @@ internal fun VideoCard(v: Article, onMore: (String) -> Unit, pinned: Boolean = f
  * top of the page is left for the page's name.
  */
 @Composable
-private fun BottomTabs(ids: List<String>, selected: String, queueCount: Int, onSelect: (String) -> Unit) {
+private fun BottomTabs(ids: List<String>, selected: String, queueCount: Int, reviewCount: Int, onSelect: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val density = androidx.compose.ui.platform.LocalDensity.current
     val bounds = remember(ids) { androidx.compose.runtime.mutableStateListOf(*Array(ids.size) { 0f to 0f }) }
@@ -713,8 +716,9 @@ private fun BottomTabs(ids: List<String>, selected: String, queueCount: Int, onS
                     ) {
                         Box {
                             Icon(tabIcon(id), null, Modifier.size(24.dp), tint = tone)
-                            if (id == "queue" && queueCount > 0) Text(
-                                queueCount.toString(),
+                            val badge = if (id == "queue") queueCount else if (id == "review") reviewCount else 0
+                            if (badge > 0) Text(
+                                if (badge > 99) "99+" else badge.toString(),
                                 Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-4).dp)
                                     .clip(androidx.compose.foundation.shape.CircleShape).background(scheme.primary)
                                     .padding(horizontal = 5.dp),
@@ -730,6 +734,7 @@ private fun BottomTabs(ids: List<String>, selected: String, queueCount: Int, onS
 }
 
 private fun tabIcon(id: String) = when (id) {
+    "review" -> Icons.Rounded.Style
     "queue" -> Icons.AutoMirrored.Rounded.PlaylistPlay
     "books" -> Icons.AutoMirrored.Rounded.MenuBook
     else -> Icons.Rounded.AutoStories
