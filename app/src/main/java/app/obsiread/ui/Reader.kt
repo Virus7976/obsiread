@@ -349,7 +349,8 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     var atWord by remember(videoId) { mutableIntStateOf(-1) }
     var lookWord by remember(videoId) { mutableIntStateOf(-1) }
     LaunchedEffect(atWord) {
-        if (atWord < 0) return@LaunchedEffect
+        // While a big book is laid out, the screen says it is at the top. That is never saved.
+        if (atWord < 0 || measuring) return@LaunchedEffect
         delay(700)
         app.library.edit(videoId) { it.copy(positionSec = atWord.toDouble(), playedAt = System.currentTimeMillis()) }
     }
@@ -363,7 +364,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         if (moved && settings.autoBookmark) app.library.edit(videoId) { it.copy(readingSpot = next.spot) }
     }
     LaunchedEffect(atWord, settings.autoBookmark) {
-        if (atWord < 0 || !settings.autoBookmark) return@LaunchedEffect
+        if (atWord < 0 || measuring || !settings.autoBookmark) return@LaunchedEffect
         val at = System.currentTimeMillis()
         delay(1_500) // still scrolling: wait until the page comes to rest
         keepPlace(place.settle(atWord, at))
@@ -474,6 +475,14 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                         update = { tv ->
                             tv.onSeek = { }
                             pageListen.attach(tv, d)
+                            // Listen starts at your reading place while the page is still laid out.
+                            pageListen.placeWord = { place.spot.takeIf { it > 0 } ?: video.positionSec.toInt() }
+                            // Hold a word, then Set reading place.
+                            tv.onSetPlace = { w ->
+                                place = place.mark(w)
+                                app.library.edit(videoId) { it.copy(readingSpot = w, positionSec = w.toDouble()) }
+                                scope.launch { snackbar.showSnackbar("Reading place set") }
+                            }
                             tv.onUserScroll = { dy, atTop ->
                                 if (atTop) headerHidden = false
                                 // Only a tap brings the bars back. Scrolling up never pops them in under your finger.

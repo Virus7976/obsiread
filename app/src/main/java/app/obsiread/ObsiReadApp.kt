@@ -144,11 +144,19 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         // Listening saves your place like reading does, so the article and the queue start there next time.
         // What the voice reads is what you are reading, so it is also "Where you were reading".
         var lastPlace = 0L
+        val run = app.obsiread.data.ListenRun()
         listen.onPlace = { id, word ->
             val now = System.currentTimeMillis()
+            run.heard(id, now)
             if (now - lastPlace > 10_000) {
                 lastPlace = now
-                appScope.launch { library.edit(id) { it.copy(positionSec = word.toDouble(), readingSpot = word, playedAt = now) } }
+                appScope.launch {
+                    library.edit(id) {
+                        // Listening never moves your place far back, unless you really listen there for a while.
+                        if (!run.mayMove(it.readingSpot.takeIf { s -> s >= 0 } ?: it.positionSec.toInt(), word, now)) it
+                        else it.copy(positionSec = word.toDouble(), readingSpot = word, playedAt = now)
+                    }
+                }
             }
         }
         // Books read by an older book reader are read again, for chapters, pictures and covers.
