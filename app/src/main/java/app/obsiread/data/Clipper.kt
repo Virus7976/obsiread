@@ -81,7 +81,7 @@ object Clipper {
             ?: throw IOException("The page could not be read.")
         if (!f.ok) throw IOException("The page could not be read. " + f.error)
         val url = f.url.ifBlank { asked }
-        val body = clean(Jsoup.parseBodyFragment(f.content, url).body(), url)
+        val body = clean(Jsoup.parseBodyFragment(f.content, url).body(), url, f.author)
         val text = body.text()
         if (text.length < 80) throw IOException("No article was found on this page.")
         val title = f.title.trim().ifBlank { runCatching { URI(url).host.orEmpty() }.getOrDefault(url) }
@@ -132,18 +132,32 @@ object Clipper {
      * level per reply. That reads as a wall of quote bars. Each comment becomes one flat <comment> block
      * instead, with its reply depth, a short line for who wrote it and when, and its text.
      */
-    private fun flattenComments(body: Element) {
+    internal fun flattenComments(body: Element, postAuthor: String = "") {
+        val op = postAuthor.trim().removePrefix("u/").lowercase()
+        fun hueOf(name: String) = Math.floorMod(name.hashCode(), 8).toString()
         for (box in body.select("div.comments")) {
             val flat = ArrayList<Element>()
+            // Who wrote the comment open at each depth, to name the one a reply answers.
+            val open = ArrayList<String>()
+            var prevDepth = -1
             for (c in box.select("div.comment")) {
-                val depth = c.parents().takeWhile { it !== box }.count { it.tagName() == "blockquote" } - 1
+                val depth = (c.parents().takeWhile { it !== box }.count { it.tagName() == "blockquote" } - 1).coerceAtLeast(0)
                 val meta = c.selectFirst(".comment-metadata")
-                val author = meta?.selectFirst(".comment-author")?.text()?.trim().orEmpty()
+                val author = meta?.selectFirst(".comment-author")?.text()?.trim().orEmpty().ifBlank { "Someone" }
                 val date = (meta?.selectFirst(".comment-link") ?: meta?.selectFirst(".comment-date"))?.text()?.trim().orEmpty()
-                val points = meta?.selectFirst(".comment-points")?.text()?.trim().orEmpty()
-                val el = Element("comment").attr("depth", depth.coerceAtLeast(0).toString()).attr("hue", (Math.floorMod(author.hashCode(), 8)).toString())
+                val points = meta?.selectFirst(".comment-points")?.text()?.trim().orEmpty().replace(Regex("^1 points$"), "1 point")
+                val parent = if (depth > 0) open.getOrNull(depth - 1) else null
+                // The parent is right above: the indent says it. Further up, its name is shown.
+                val far = parent != null && prevDepth != depth - 1
+                while (open.size > depth) open.removeAt(open.size - 1)
+                open.add(author)
+                prevDepth = depth
+                val el = Element("comment").attr("depth", depth.toString()).attr("hue", hueOf(author))
+                if (far) el.attr("phue", hueOf(parent!!))
                 el.appendElement("cmeta").apply {
-                    appendElement("b").text(author.ifBlank { "Someone" })
+                    appendElement("b").text(author)
+                    if (op.isNotEmpty() && author.removePrefix("u/").lowercase() == op) appendText(" (post author)")
+                    if (far) { appendText("  replying to "); appendElement("b").text(parent!!) }
                     val rest = listOf(date, points).filter { it.isNotBlank() }.joinToString("  ·  ")
                     if (rest.isNotBlank()) appendText("  ·  $rest")
                 }
@@ -163,12 +177,12 @@ object Clipper {
      * Keeps only plain article markup. Every link and picture gets its full address, and lazy
      * pictures get their real source.
      */
-    private fun clean(root: Element, url: String): Element {
+    private fun clean(root: Element, url: String, postAuthor: String = ""): Element {
         val doc = Document.createShell(url)
         val body = doc.body()
         body.appendChild(root.clone())
         body.select("script, style, noscript, iframe, form, button, input, svg, nav, aside, footer, header").remove()
-        flattenComments(body)
+        flattenComments(body, postAuthor)
         for (img in body.select("img")) {
             val src = listOf("data-src", "data-original", "data-lazy-src", "src").firstNotNullOfOrNull { a ->
                 img.absUrl(a).takeIf { it.startsWith("http") }
