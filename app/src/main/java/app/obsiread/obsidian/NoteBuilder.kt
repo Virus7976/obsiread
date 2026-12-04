@@ -49,13 +49,41 @@ object NoteBuilder {
         val body = settings.highlightFormat
             .replace("{text}", styled(h, settings))
             .replace("{time}", Place.label(h.startSec, video.meta.words))
-            .replace("{link}", quoteLink(video.meta.url, h.text))
+            .replace("{link}", commentLink(video.meta.id, h.text) ?: quoteLink(video.meta.url, h.text))
         return (if (h.note.isBlank()) body else body + "\n\n" + h.note.trim()) + tagText(h)
     }
 
     /** The tags of one highlight as Obsidian tags, after a space. Empty when it has none. */
     private fun tagText(h: app.obsi.core.data.Highlight): String =
         if (h.tags.isEmpty()) "" else " " + h.tags.joinToString(" ") { "#" + it }
+
+    /** The saved page of an article, by id. The app sets it when it starts. */
+    @Volatile var bodyOf: (String) -> String? = { null }
+
+    /** For each saved page: the text of each comment and its own link. */
+    private val commentCache = java.util.concurrent.ConcurrentHashMap<String, List<Pair<String, String>>>()
+
+    /** The comments in a saved page, with their links. */
+    internal fun commentLinks(html: String): List<Pair<String, String>> =
+        org.jsoup.Jsoup.parse(html).select("comment[url]").map { c ->
+            squash(c.selectFirst("cbody")?.text().orEmpty()) to c.attr("url")
+        }.filter { it.first.isNotEmpty() }
+
+    private fun squash(s: String) = s.replace(Regex("\\s+"), " ").trim()
+
+    /**
+     * When a highlight is in a comment, the link to that comment. On Reddit it shows the comments
+     * it answers too, so the highlight is read in its place in the thread. Null when it is not in a comment.
+     */
+    fun commentLink(id: String, text: String, comments: List<Pair<String, String>>? = null): String? {
+        val list = comments ?: commentCache.getOrPut(id) { bodyOf(id)?.let { runCatching { commentLinks(it) }.getOrNull() }.orEmpty() }
+        if (list.isEmpty()) return null
+        val probe = squash(text).take(80)
+        if (probe.isEmpty()) return null
+        val url = list.firstOrNull { it.first.contains(probe) }?.second ?: return null
+        return if (Regex("(^|[./])reddit\\.com/", RegexOption.IGNORE_CASE).containsMatchIn(url) && !url.contains("context="))
+            url.substringBefore('#') + (if ('?' in url) "&" else "?") + "context=3" else url
+    }
 
     /** Every saved word, from every Obsi app. The app sets it when it starts. */
     @Volatile var vocab: () -> List<app.obsi.core.data.VocabWord> = { emptyList() }

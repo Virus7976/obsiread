@@ -13,7 +13,7 @@ import org.junit.Test
 /** A Reddit thread as Defuddle writes it: one blockquote level per reply (see buildCommentTree). */
 class ThreadTest {
     private fun c(author: String, text: String) =
-        """<div class="comment"><div class="comment-metadata"><span class="comment-author"><strong>$author</strong></span> · <span class="comment-date">2026-11-29</span> · <span class="comment-points">1 points</span></div><div class="comment-content"><p>$text</p></div></div>"""
+        """<div class="comment"><div class="comment-metadata"><span class="comment-author"><strong>$author</strong></span> · <a class="comment-link" href="https://www.reddit.com/r/books/comments/abc/comment/$author/">2026-11-29</a> · <span class="comment-points">1 points</span></div><div class="comment-content"><p>$text</p></div></div>"""
 
     private val html = "<p>" + "The post asks which novels will become classics. ".repeat(4) + "</p>" +
         """<hr><div class="reddit comments"><h2>Comments</h2>""" +
@@ -61,5 +61,26 @@ class ThreadTest {
         assertTrue(names.toString(), names.containsAll(listOf("ann", "bob", "cat", "poster", "dan")))
         assertEquals(2, names.count { it == "ann" }) // her own line, and "replying to ann"
         assertEquals(1, built.styles.count { it.kind == "threadtop" }) // above dan, not above the first
+    }
+
+    @Test fun aHighlightInACommentLinksToThatComment() {
+        val links = app.obsiread.obsidian.NoteBuilder.commentLinks(clipped.html)
+        assertEquals(5, links.size)
+        assertEquals(
+            "https://www.reddit.com/r/books/comments/abc/comment/cat/?context=3",
+            app.obsiread.obsidian.NoteBuilder.commentLink("t", "Reply to bob.", links),
+        )
+        // Not in a comment: no comment link, so the page link is used.
+        assertEquals(null, app.obsiread.obsidian.NoteBuilder.commentLink("t", "which novels will become classics", links))
+    }
+
+    @Test fun contextIsTheWordsAroundIt() {
+        val doc = ArticleDoc.build(clipped.html, clipped.meta.title, "", "").doc
+        val at = doc.text.indexOf("Reply to bob.")
+        val h = app.obsi.core.data.Highlight("h", 0.0, 0.0, "Reply to bob.")
+        val (before, after) = app.obsi.core.data.Highlights.around(doc, h)!!
+        assertTrue(before, before.contains("cat"))
+        assertTrue(after, after.contains("poster"))
+        assertTrue(at > 0)
     }
 }

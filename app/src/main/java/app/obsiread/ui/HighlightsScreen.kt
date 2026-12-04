@@ -5,6 +5,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import app.obsiread.data.Place
+import app.obsi.core.data.ArticleDoc
+import app.obsi.core.data.Highlights
+import app.obsi.core.data.TranscriptDoc
 import app.obsi.core.ui.HighlightSource
 import app.obsi.core.ui.HighlightsLibrary
 
@@ -29,5 +32,14 @@ fun HighlightsScreen(onBack: () -> Unit) {
         onRestore = { id, h -> app.library.edit(id) { v -> v.copy(highlights = v.highlights + h) } },
         emptyHint = "Hold a word in an article to highlight it. Everything you highlight or note shows up here.",
         canExport = true,
+        // The page laid out as the reader lays it out, so the highlight's words are found in it.
+        context = { src, h ->
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val a = items.firstOrNull { it.meta.id == src.id } ?: return@withContext null
+                val body = app.library.loadBody(src.id) ?: return@withContext null
+                val doc = ArticleDoc.cached(src.id, body, a.meta.title, bylineOf(a.meta), a.meta.image).doc
+                Highlights.around(doc, h)
+            }
+        },
     )
 }

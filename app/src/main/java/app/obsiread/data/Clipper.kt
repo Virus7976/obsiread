@@ -153,6 +153,8 @@ object Clipper {
                 open.add(author)
                 prevDepth = depth
                 val el = Element("comment").attr("depth", depth.toString()).attr("hue", hueOf(author))
+                // The comment's own page, so a highlight in it can link straight to it.
+                meta?.selectFirst("a.comment-link")?.absUrl("href")?.takeIf { it.startsWith("http") }?.let { el.attr("url", it) }
                 if (far) el.attr("phue", hueOf(parent!!))
                 el.appendElement("cmeta").apply {
                     appendElement("b").text(author)
