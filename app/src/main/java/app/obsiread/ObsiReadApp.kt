@@ -161,6 +161,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         }
         // Books read by an older book reader are read again, for chapters, pictures and covers.
         appScope.launch { kotlinx.coroutines.delay(8_000); upgradeBooks() }
+        keepNotesUpdated()
         // Audio that was still being saved when the app closed goes on saving.
         if (app.obsi.core.speech.ListenPrefs(this).queued().isNotEmpty()) {
             app.obsi.core.speech.ReadAloud.get(this).resumeKeeps { listenDoc(it) }
@@ -767,6 +768,34 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         runCatching {
             val text = assets.open("default_clipper_settings.json").bufferedReader().use { it.readText() }
             settings.update { ClipperImport.apply(text, it) }
+        }
+    }
+
+    /**
+     * Like Readest: a clipped book or article keeps its note up to date. A few seconds after its highlights or
+     * notes change, what the note does not have yet goes in. It only adds to the note it was clipped into.
+     */
+    private fun keepNotesUpdated() {
+        appScope.launch {
+            val seen = HashMap<String, Int>()
+            val waiting = HashMap<String, kotlinx.coroutines.Job>()
+            library.articles.collect { list ->
+                for (a in list) {
+                    if (a.clippedAt <= 0) continue
+                    val sig = a.highlights.map { listOf(it.id, it.text, it.note, it.tags.joinToString(",")) }.hashCode()
+                    val before = seen.put(a.meta.id, sig)
+                    // At start: only books with highlights made after the last save.
+                    val due = if (before == null) a.highlights.any { it.createdAt > a.clippedAt } else before != sig
+                    if (!due || !settings.value.keepNotesUpdated) continue
+                    val id = a.meta.id
+                    waiting[id]?.cancel()
+                    waiting[id] = appScope.launch {
+                        kotlinx.coroutines.delay(6_000)
+                        runCatching { app.obsiread.obsidian.AutoClip.run(this@ObsiReadApp, id, onlyExisting = true) }
+                            .onFailure { android.util.Log.w("ObsiRead", "note update failed", it) }
+                    }
+                }
+            }
         }
     }
 }
