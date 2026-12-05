@@ -52,7 +52,7 @@ object AutoClip {
         while (app.vaults.indexes.value[key] == null && waited < 40) { delay(500); waited++ }
         while (app.vaults.busy.value.containsKey(key) && waited < 60) { delay(500); waited++ }
         val index = app.vaults.indexes.value[key]
-        val existing = video.notePath.takeIf { it.isNotBlank() }?.let { p -> index?.notes?.firstOrNull { it.path == p } }
+        val existing = video.notePath.takeIf { it.isNotBlank() }?.let { p -> index?.noteAt(p) }
             ?: video.meta.url.takeIf { it.isNotBlank() }?.let { index?.noteForSource(it) }
         if (onlyExisting && existing == null) return@withContext null
         // Without the index there is no way to tell, and a copy is worse than a late save.

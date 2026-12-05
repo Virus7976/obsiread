@@ -779,22 +779,28 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         appScope.launch {
             val seen = HashMap<String, Int>()
             val waiting = HashMap<String, kotlinx.coroutines.Job>()
+            // Once: every clipped book checks its note, so highlights missed before this feature go in too.
+            val caughtUp = java.io.File(filesDir, "notes-caught-up-1")
+            var catchUp = !caughtUp.exists()
             library.articles.collect { list ->
+                var queued = 0
                 for (a in list) {
                     if (a.clippedAt <= 0) continue
                     val sig = a.highlights.map { listOf(it.id, it.text, it.note, it.tags.joinToString(",")) }.hashCode()
                     val before = seen.put(a.meta.id, sig)
-                    // At start: only books with highlights made after the last save.
-                    val due = if (before == null) a.highlights.any { it.createdAt > a.clippedAt } else before != sig
+                    // At start: only books with highlights made after the last save, or all of them the first time.
+                    val due = if (before == null) catchUp && a.highlights.isNotEmpty() || a.highlights.any { it.createdAt > a.clippedAt } else before != sig
                     if (!due || !settings.value.keepNotesUpdated) continue
                     val id = a.meta.id
+                    val wait = 6_000L + (if (before == null) 2_000L * queued++ else 0L)
                     waiting[id]?.cancel()
                     waiting[id] = appScope.launch {
-                        kotlinx.coroutines.delay(6_000)
+                        kotlinx.coroutines.delay(wait)
                         runCatching { app.obsiread.obsidian.AutoClip.run(this@ObsiReadApp, id, onlyExisting = true) }
                             .onFailure { android.util.Log.w("ObsiRead", "note update failed", it) }
                     }
                 }
+                if (catchUp && list.isNotEmpty()) { catchUp = false; runCatching { caughtUp.writeText("1") } }
             }
         }
     }
