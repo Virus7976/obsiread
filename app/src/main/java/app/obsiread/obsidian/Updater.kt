@@ -101,7 +101,21 @@ object Updater {
             }
         }
 
-        val bodyNorm = norm(body0)
+        // Quotes written before chapters were named get their chapter, only where the line is exactly as the app wrote it.
+        var named = 0
+        var bodyCh = body0
+        for (h in video.highlights) {
+            if (h.text.isBlank()) continue
+            val bare = h.copy(note = "", tags = emptyList())
+            val plain = NoteBuilder.highlightEntry(video, bare, settings, withChapter = false).lineSequence().first()
+            val with = NoteBuilder.highlightEntry(video, bare, settings).lineSequence().first()
+            if (plain == with) continue
+            val lines = bodyCh.split("\n")
+            if (lines.none { it == plain }) continue
+            bodyCh = lines.joinToString("\n") { if (it == plain) with else it }
+            named++
+        }
+        val bodyNorm = norm(bodyCh)
         val fresh = video.highlights.sortedBy { it.startSec }.mapNotNull { h ->
             val key = norm(h.text.ifBlank { h.note })
             when {
@@ -115,20 +129,20 @@ object Updater {
         }
 
         // New highlights go before the Vocabulary part, so they stay with the other highlights.
-        val vocabAt = VocabNote.headingAt(body0)
+        val vocabAt = VocabNote.headingAt(bodyCh)
         val withMarks = when {
-            fresh.isEmpty() -> body0
-            vocabAt < 0 -> body0.trimEnd() + "\n\n" + fresh.joinToString("\n\n") + "\n"
-            else -> body0.substring(0, vocabAt).trimEnd() + "\n\n" + fresh.joinToString("\n\n") + "\n\n" + body0.substring(vocabAt)
+            fresh.isEmpty() -> bodyCh
+            vocabAt < 0 -> bodyCh.trimEnd() + "\n\n" + fresh.joinToString("\n\n") + "\n"
+            else -> bodyCh.substring(0, vocabAt).trimEnd() + "\n\n" + fresh.joinToString("\n\n") + "\n\n" + bodyCh.substring(vocabAt)
         }
         // Words saved from this article that the note does not have yet.
         val (newBody, addedWords) = VocabNote.mergeInto(withMarks, NoteBuilder.vocabFor(video))
-        if (addedProps == 0 && fresh.isEmpty() && addedWords == 0) return Merged(existing, 0, 0)
+        if (addedProps == 0 && fresh.isEmpty() && addedWords == 0 && named == 0) return Merged(existing, 0, 0)
 
         val text = buildString {
             if (fm.isNotBlank()) append("---\n").append(fm.trimEnd('\n')).append("\n---\n\n")
             append(newBody)
         }
-        return Merged(text, fresh.size + addedWords, addedProps)
+        return Merged(text, fresh.size + addedWords + named, addedProps)
     }
 }

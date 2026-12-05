@@ -40,17 +40,34 @@ object NoteBuilder {
         return "==$emoji$text=="
     }
 
-    fun highlightEntry(video: Article, h: app.obsi.core.data.Highlight, settings: AppSettings): String {
+    fun highlightEntry(video: Article, h: app.obsi.core.data.Highlight, settings: AppSettings, withChapter: Boolean = true): String {
         // A note with no highlighted words, such as one written while a song plays.
         if (h.text.isBlank()) {
             val note = h.note.replace(Regex("\\s*\\n\\s*"), " ").trim()
             return "- " + (if (note.isEmpty()) "" else note) + tagText(h)
         }
-        val body = settings.highlightFormat
+        var body = settings.highlightFormat
             .replace("{text}", styled(h, settings))
             .replace("{time}", Place.label(h.startSec, video.meta.words))
             .replace("{link}", commentLink(video.meta.id, h.text) ?: quoteLink(video.meta.url, h.text))
+        // A book's quote names its chapter on the link, like Readest: [Chapter 7 ↗](...).
+        if (withChapter) chapterOf(video, h.startSec)?.let { c -> body = body.replaceFirst("[↗](", "[$c ↗](") }
         return (if (h.note.isBlank()) body else body + "\n\n" + h.note.trim()) + tagText(h)
+    }
+
+    /** The chapters of each book, by id and size, so a note with many quotes reads the book once. */
+    private val chapterCache = java.util.concurrent.ConcurrentHashMap<String, List<app.obsi.core.ui.Heading>>()
+
+    /** The heading of the part of a book that [word] is in, or null for a web article or a book with no headings. */
+    fun chapterOf(video: Article, word: Double): String? {
+        if (!video.meta.doc) return null
+        val heads = chapterCache.getOrPut("${video.meta.id}|${video.meta.words}") {
+            val html = bodyOf(video.meta.id) ?: return null
+            runCatching { app.obsi.core.ui.headingsOf(ArticleDoc.cached(video.meta.id, html)) }.getOrDefault(emptyList())
+        }
+        val h = heads.lastOrNull { it.word <= word.toInt() } ?: return null
+        // Only what a link label can hold: one line, no brackets.
+        return h.text.replace(Regex("\\s+"), " ").replace(Regex("[\\[\\]()]"), "").trim().take(60).ifBlank { null }
     }
 
     /** The tags of one highlight as Obsidian tags, after a space. Empty when it has none. */
