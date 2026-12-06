@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** The file a share or an open sent, when it is one: a PDF shared from another app. */
+    /** The file a share or an open sent, when it is one: a document shared or opened from another app. */
     private fun fileFrom(intent: Intent?): android.net.Uri? {
         intent ?: return null
         return when (intent.action) {
@@ -78,7 +78,8 @@ class MainActivity : ComponentActivity() {
                 @Suppress("DEPRECATION")
                 intent.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri
             }
-            Intent.ACTION_VIEW -> intent.data?.takeIf { intent.type == "application/pdf" || it.toString().endsWith(".pdf", true) }
+            // Any file opened with the app: a PDF, a Word file, an Obsidian note…
+            Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme == "content" || it.scheme == "file" }
             else -> null
         }
     }

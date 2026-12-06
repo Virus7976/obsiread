@@ -108,7 +108,13 @@ object DocStore {
         val file = file(context, id) ?: return null
         val dir = pictureDir(context, id)
         if (ext == "epub") return book(file, dir, id, title, url)
-        val html = Docs.build(file, ext, dir) ?: return null
+        val md = ext.lowercase() in setOf("md", "markdown")
+        // An Obsidian note shows the way Obsidian shows it, with its pictures from the vault.
+        val note = if (md) runCatching {
+            val settings = (context.applicationContext as? app.obsi.core.ObsiHost)?.settings?.value
+            app.obsi.core.obsidian.VaultFiles.noteHtml(context, settings, file.readText(), dir)
+        }.onFailure { android.util.Log.w("ObsiRead", "Note could not be shown as a note", it) }.getOrNull() else null
+        val html = note ?: Docs.build(file, ext, dir) ?: return null
         val words = Markdown.from(html).split(Regex("\\s+")).count { it.isNotBlank() }
         // The first picture of the file makes a cover for the library card.
         val cover = dir.walkTopDown().filter { it.isFile && it.length() > 0 && it.extension.lowercase() in setOf("jpg", "jpeg", "png", "webp") }.minByOrNull { it.name }
@@ -123,9 +129,13 @@ object DocStore {
             doc = true,
             docExt = ext,
             docPath = (file.parentFile?.name ?: "docs") + "/" + file.name,
+            bookVer = if (note != null) NOTE_VER else 0,
         )
         return meta to html
     }
+
+    /** The version of the note reader. Raise it when Obsidian notes are shown differently, so old ones are read again. */
+    const val NOTE_VER = 1
 
     /** The version of the book reader. Raise it when [book] makes different text, so old books are read again. */
     const val BOOK_VER = 1

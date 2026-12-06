@@ -549,7 +549,10 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
 
     /** Books made by an older book reader, and with no highlights yet, are read again from their file. */
     private suspend fun upgradeBooks() {
-        library.articles.value.filter { it.meta.isBook && it.meta.bookVer < app.obsiread.data.DocStore.BOOK_VER && it.highlights.isEmpty() }.forEach { a ->
+        library.articles.value.filter {
+            it.highlights.isEmpty() && (it.meta.isBook && it.meta.bookVer < app.obsiread.data.DocStore.BOOK_VER ||
+                it.meta.doc && it.meta.docExt.lowercase() in setOf("md", "markdown") && it.meta.bookVer < app.obsiread.data.DocStore.NOTE_VER)
+        }.forEach { a ->
             runCatching {
                 val entry = withContext(Dispatchers.Default) {
                     app.obsiread.data.DocStore.entry(this@ObsiReadApp, a.meta.id, a.meta.docExt, a.meta.title, a.meta.url)
