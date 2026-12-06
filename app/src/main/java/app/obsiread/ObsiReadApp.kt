@@ -120,6 +120,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("review", app.obsi.core.data.ReviewCard.serializer(), { it.id }, { reviews.cards.value.values.toList() }, { reviews.replaceAll(it) }, reviews.cards))
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("library", app.obsiread.data.Article.serializer(), { it.meta.id }, { library.articles.value }, { library.replaceAll(it) }, library.articles))
         app.obsi.core.share.DeviceSync.start(this)
+        // Picked highlights go to the vault for the Spaced Writing plugin.
+        app.obsi.core.share.ReviewShare.start(this, reviews)
         queue = PlayQueue(settings)
         appScope.launch {
             settings.state.map { it.reviewReminder to it.reviewHour }.distinctUntilChanged().collect { (on, hour) ->
