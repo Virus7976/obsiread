@@ -2,6 +2,9 @@ package app.obsiread.ui
 
 import app.obsi.core.data.Export
 import app.obsi.core.ui.ExportChoice
+import app.obsi.core.ui.FileExport
+import app.obsi.core.ui.FileExportPanel
+import app.obsiread.data.DocStore
 import app.obsi.core.ui.ExportSheet
 import app.obsi.core.ui.TagIdeasRow
 import app.obsi.core.*
@@ -202,7 +205,7 @@ fun VideoActionsSheet(
             if (book && inLib) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionTile(Icons.Rounded.CheckCircle, if (v.done) "Done" else "Mark done", v.done, Modifier.weight(1f)) { app.setDone(videoId, !v.done) }
                 ActionTile(Icons.Rounded.DriveFileMove, v.meta.shelf.substringAfterLast('/').ifBlank { "Folder" }, v.meta.shelf.isNotBlank(), Modifier.weight(1f)) { step = "move" }
-                if (v.highlights.isNotEmpty()) ActionTile(Icons.Rounded.IosShare, "Export", false, Modifier.weight(1f)) { step = "export" }
+                ActionTile(Icons.Rounded.IosShare, "Export", false, Modifier.weight(1f)) { step = "export" }
             } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionTile(Icons.Rounded.PlayArrow, "Play next", false, Modifier.weight(1f)) { act { app.queue.playNext(videoId); onDismiss() } }
                 ActionTile(Icons.Rounded.QueueMusic, if (inQueue) "In queue" else "Queue", inQueue, Modifier.weight(1f)) {
@@ -262,6 +265,11 @@ fun VideoActionsSheet(
                 if (inLib && !book && v.highlights.isNotEmpty()) {
                     if (any) RowDivider(); any = true
                     ListRow(Icons.Rounded.IosShare, "Export highlights") { step = "export" }
+                }
+                // A PDF or other file kept on this phone can go out as it came in.
+                if (inLib && !book && v.meta.doc) {
+                    if (any) RowDivider(); any = true
+                    ListRow(Icons.Rounded.IosShare, "Export the file", subtitle = "Save it or send it to another app") { step = "export-file" }
                 }
                 // Audio to listen with no internet. Only for a voice that needs the internet.
                 val listen = remember { ReadAloud.get(ctx) }
@@ -363,10 +371,30 @@ fun VideoActionsSheet(
             "Remove this article?", "Its highlights and saved audio are removed from this phone. Your Obsidian note stays.", "Remove", "Keep",
             onBack = { step = null },
         ) { app.removeVideo(videoId); onDismiss() }
-        "export" -> ExportPanel(
+        // A book: the book itself, and its highlights when it has some.
+        "export", "export-file" -> if (page == "export" && !book) ExportPanel(
             "Export highlights",
             listOf(ExportChoice("one", v.meta.title, v.meta.title, count = v.highlights.size, highlights = { listOf(app.exportSource(v)) })),
             onDone = { step = null }, onBack = { step = null },
+        ) else {
+            val file = remember(videoId) { DocStore.file(ctx, videoId) }
+            val ext = v.meta.docExt.ifBlank { file?.extension.orEmpty() }
+            FileExportPanel(
+                if (book) "Export the book" else "Export the file",
+                file, FileExport.name(v.meta.title, ext), FileExport.mime(ext),
+                onDone = { step = null }, onBack = { step = null },
+                label = if (book) "The book (${ext.uppercase()})" else "The file (${ext.uppercase()})",
+            ) {
+                if (book && v.highlights.isNotEmpty()) {
+                    Text("Highlights", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+                    GroupCard { ListRow(Icons.Rounded.IosShare, "Export highlights", subtitle = "${v.highlights.size} as Markdown, PDF and more") { step = "export-hl" } }
+                }
+            }
+        }
+        "export-hl" -> ExportPanel(
+            "Export highlights",
+            listOf(ExportChoice("one", v.meta.title, v.meta.title, count = v.highlights.size, highlights = { listOf(app.exportSource(v)) })),
+            onDone = { step = null }, onBack = { step = "export" },
         )
         "rename" -> TextStep("Change the name", v.meta.title, "A name you will know", onBack = { step = null }) { name ->
             app.library.edit(videoId) { it.copy(meta = it.meta.copy(title = name)) }; step = null
