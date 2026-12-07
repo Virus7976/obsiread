@@ -49,9 +49,24 @@ object Clipper {
         return bytes.take(8).joinToString("") { "%02x".format(it) }
     }
 
-    /** The first web address in shared text. A browser often shares "Title https://…". */
-    fun findUrl(text: String): String? =
-        Regex("https?://[^\\s<>\"']+").find(text)?.value?.trimEnd('.', ',', ')', ']', '>', '"', '\'')
+    /**
+     * The first web address in shared text. A browser often shares "Title https://…". A mark at the end that
+     * closes the sentence goes, but a bracket the address opened itself stays: "…/The_Fall_Guy_(2024_film)".
+     */
+    fun findUrl(text: String): String? {
+        var u = Regex("https?://[^\\s<>\"']+").find(text)?.value ?: return null
+        while (u.isNotEmpty()) {
+            val drop = when (u.last()) {
+                '.', ',', ';', ':', '!', '?', '>', '"', '\'' -> true
+                ')' -> u.count { it == ')' } > u.count { it == '(' }
+                ']' -> u.count { it == ']' } > u.count { it == '[' }
+                else -> false
+            }
+            if (!drop) break
+            u = u.dropLast(1)
+        }
+        return u
+    }
 
     @kotlinx.serialization.Serializable
     private class Found(

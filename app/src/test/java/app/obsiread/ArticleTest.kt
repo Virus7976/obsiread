@@ -71,6 +71,10 @@ class ArticleTest {
         assertEquals("https://example.com/a?id=7", Clipper.canonical("https://WWW.Example.com/a/?utm_source=x&id=7&fbclid=abc#part"))
         assertEquals(Clipper.idFor("http://example.com/a"), Clipper.idFor("https://www.example.com/a/"))
         assertEquals("https://example.com/x", Clipper.findUrl("Look at this: https://example.com/x."))
+        // A bracket that is part of the address stays; one that closes the sentence goes.
+        assertEquals("https://en.wikipedia.org/wiki/The_Fall_Guy_(2024_film)", Clipper.findUrl("https://en.wikipedia.org/wiki/The_Fall_Guy_(2024_film)"))
+        assertEquals("https://en.wikipedia.org/wiki/The_Fall_Guy_(2024_film)", Clipper.findUrl("(see https://en.wikipedia.org/wiki/The_Fall_Guy_(2024_film))."))
+        assertEquals("https://example.com/x", Clipper.findUrl("(see https://example.com/x)"))
     }
 
     @Test
