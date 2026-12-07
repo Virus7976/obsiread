@@ -100,13 +100,16 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
     val focus = remember { FocusRequester() }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     LaunchedEffect(Unit) { sheet.awaitOpen(); runCatching { focus.requestFocus() } }
+    // Read the text in while the sheet opens, so the first letters you type do not wait for it.
+    LaunchedEffect(Unit) { withContext(Dispatchers.Default) { val job = coroutineContext[kotlinx.coroutines.Job]; app.textIndex.warm(videos.map { TextIndex.Item(it.meta.id, true) }, alive = { job?.isActive != false }) } }
 
     val all by produceState(emptyList<Hit>(), query, videos, playlists) {
-        delay(30)
+        // Wait for a pause in typing, so each letter does not start its own search.
+        delay(200)
         value = withContext(Dispatchers.Default) {
             val titled = videos.associateBy { it.meta.id }
             // Inside the full text: the phrase as you typed it.
-            val inside = runCatching { app.textIndex.search(query, videos.map { TextIndex.Item(it.meta.id, true) }) }.getOrDefault(emptyList()).mapNotNull { f ->
+            val inside = runCatching { val job = coroutineContext[kotlinx.coroutines.Job]; app.textIndex.search(query, videos.map { TextIndex.Item(it.meta.id, true) }, alive = { job?.isActive != false }) }.getOrDefault(emptyList()).mapNotNull { f ->
                 val v = titled[f.id] ?: return@mapNotNull null
                 Hit(
                     HitKind.Text, v.meta.title, Place.label(f.at, v.meta.words), snippet = f.snippet,
