@@ -242,6 +242,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     var showVocab by remember { mutableStateOf(false) }
     var lookup by remember { mutableStateOf<Pair<String, String>?>(null) }
     var translate by remember { mutableStateOf<String?>(null) }
+    var coach by remember { mutableStateOf<Pair<CoachAsk, (Int, Int, Int) -> Unit>?>(null) }
     var speedFrom by remember { mutableStateOf<Int?>(null) }
     var paraFrom by remember { mutableStateOf<Int?>(null) }
     var autoOn by remember { mutableStateOf(false) }
@@ -506,6 +507,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             tv.onLookUp = { text, sentence -> lookup = text to sentence }
                             tv.onFindText = { q -> searching = true; query = q; matchCount = tv.search(q); matchAt = if (matchCount > 0) 0 else -1 }
                             tv.onTranslate = { text -> translate = text }
+                            tv.onCoach = { a, bb, text, around -> coach = CoachAsk(a, bb, text, around) to { f, l, c -> tv.onPaint(f, l, c) } }
                             tv.onScrollDelta = {
                                 lastMove = System.currentTimeMillis()
                                 pageNow = tv.pageNow(); pageCount = tv.pageCount()
@@ -907,6 +909,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 onOpenUrl = { url -> lookup = null; if (settings.linksInApp) peekUrl = url else openLink(url) }, onDismiss = { lookup = null })
         }
         translate?.let { t -> TranslateSheet(t, onOpenUrl = { url -> translate = null; openLink(url) }, onDismiss = { translate = null }) }
+        coach?.let { (c, paint) -> ColourCoachSheet(c, onPaint = paint, onDismiss = { coach = null }) }
 
         // The link card goes over everything, the top bar too.
         LinkPeek(peekUrl, style.copy(topPx = -1), imageWidth, onClose = { peekUrl = null })
