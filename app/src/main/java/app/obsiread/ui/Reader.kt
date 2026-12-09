@@ -335,6 +335,17 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     androidx.activity.compose.BackHandler(enabled = searching) { searching = false }
     androidx.activity.compose.BackHandler(enabled = editingId != null) { editingId = null }
     LaunchedEffect(editingId) { if (editingId == null) { noteFocused = false; tview?.stopResize() } }
+    // Read aloud waits while you type a note, then carries on, as in ObsiTube. Settings > Read aloud > While reading.
+    var pausedForNote by remember(videoId) { mutableStateOf(false) }
+    LaunchedEffect(noteFocused) {
+        if (noteFocused) {
+            if (settings.pauseWhileNoting && listen.ui.value.playing) { listen.pause(); pausedForNote = true }
+        } else if (pausedForNote) {
+            pausedForNote = false
+            if (!listen.ui.value.playing) listen.toggle()
+        }
+    }
+    DisposableEffect(Unit) { onDispose { if (pausedForNote && !listen.ui.value.playing) listen.toggle() } }
     // The note bar takes room from the text. Keep the marked words in view above it.
     LaunchedEffect(editingId) {
         val id = editingId ?: return@LaunchedEffect
