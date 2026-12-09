@@ -123,6 +123,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         app.obsi.core.share.DeviceSync.start(this)
         // Picked highlights go to the vault for the Spaced Writing plugin.
         app.obsi.core.share.ReviewShare.start(this, reviews)
+        // A note in the vault for each word saved here, like the Spaced Writing plugin makes. Settings > AI > Word notes.
+        app.obsi.core.ai.WordNotes.start(this)
         app.obsi.core.ui.Dictionary.start(this)
         queue = PlayQueue(settings)
         appScope.launch {
