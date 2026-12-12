@@ -809,7 +809,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                 var queued = 0
                 for (a in list) {
                     if (a.clippedAt <= 0) continue
-                    val sig = a.highlights.map { listOf(it.id, it.text, it.note, it.tags.joinToString(",")) }.hashCode()
+                    val sig = a.highlights.map { listOf(it.id, it.text, it.note, it.tags.joinToString(","), it.about) }.hashCode()
                     val before = seen.put(a.meta.id, sig)
                     // At start: only books with highlights made after the last save, or all of them the first time.
                     val due = if (before == null) catchUp && a.highlights.isNotEmpty() || a.highlights.any { it.createdAt > a.clippedAt } else before != sig

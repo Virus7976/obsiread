@@ -52,7 +52,7 @@ object NoteBuilder {
             .replace("{link}", commentLink(video.meta.id, h.text) ?: quoteLink(video.meta.url, h.text))
         // A book's quote names its chapter on the link, like Readest: [Chapter 7 ↗](...).
         if (withChapter) chapterOf(video, h.startSec)?.let { c -> body = body.replaceFirst("[↗](", "[$c ↗](") }
-        val ctx = app.obsi.core.ai.HighlightContext.markdown(h.about)
+        val ctx = app.obsi.core.ai.HighlightContext.markdown(h.about, settings.contextInNote)
         val withCtx = if (ctx.isEmpty()) body else body + "\n\n" + ctx
         return (if (h.note.isBlank()) withCtx else withCtx + "\n\n" + h.note.trim()) + tagText(h)
     }
