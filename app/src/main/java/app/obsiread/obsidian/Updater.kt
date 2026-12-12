@@ -115,6 +115,9 @@ object Updater {
             bodyCh = lines.joinToString("\n") { if (it == plain) with else it }
             named++
         }
+        // Context AI wrote after the quote was saved goes right under the quote.
+        val (withCtx, ctxAdded) = app.obsi.core.ai.HighlightContext.mergeInto(bodyCh, video.highlights.map { it.text to it.about })
+        bodyCh = withCtx
         val bodyNorm = norm(bodyCh)
         val fresh = video.highlights.sortedBy { it.startSec }.mapNotNull { h ->
             val key = norm(h.text.ifBlank { h.note })
@@ -137,12 +140,12 @@ object Updater {
         }
         // Words saved from this article that the note does not have yet.
         val (newBody, addedWords) = VocabNote.mergeInto(withMarks, NoteBuilder.vocabFor(video))
-        if (addedProps == 0 && fresh.isEmpty() && addedWords == 0 && named == 0) return Merged(existing, 0, 0)
+        if (addedProps == 0 && fresh.isEmpty() && addedWords == 0 && named == 0 && ctxAdded == 0) return Merged(existing, 0, 0)
 
         val text = buildString {
             if (fm.isNotBlank()) append("---\n").append(fm.trimEnd('\n')).append("\n---\n\n")
             append(newBody)
         }
-        return Merged(text, fresh.size + addedWords + named, addedProps)
+        return Merged(text, fresh.size + addedWords + named + ctxAdded, addedProps)
     }
 }

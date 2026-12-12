@@ -125,6 +125,20 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         app.obsi.core.share.ReviewShare.start(this, reviews)
         // A note in the vault for each word saved here, like the Spaced Writing plugin makes. Settings > AI > Word notes.
         app.obsi.core.ai.WordNotes.start(this)
+        // Context under each new highlight, written once by AI. Settings > AI > Highlight context.
+        app.obsi.core.ai.HighlightContext.host = object : app.obsi.core.ai.HighlightContext.Host {
+            override fun items() = library.articles.value.filter { it.highlights.isNotEmpty() }.map { a ->
+                app.obsi.core.ai.HighlightContext.Item(a.meta.id, a.meta.title, a.meta.author, if (a.meta.doc) "book" else "article", a.highlights)
+            }
+            override fun doc(itemId: String): app.obsi.core.data.TranscriptDoc? {
+                val a = library.get(itemId) ?: return null
+                val body = library.loadBody(itemId) ?: return null
+                return ArticleDoc.cached(itemId, body, a.meta.title, app.obsiread.ui.bylineOf(a.meta), a.meta.image).doc
+            }
+            override fun save(itemId: String, highlightId: String, about: String) =
+                library.edit(itemId) { a -> a.copy(highlights = a.highlights.map { if (it.id == highlightId) it.copy(about = about) else it }) }
+        }
+        app.obsi.core.ai.HighlightContext.start(this, library.articles)
         app.obsi.core.ui.Dictionary.start(this)
         queue = PlayQueue(settings)
         appScope.launch {
@@ -768,7 +782,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     private fun shared(a: Article, h: app.obsi.core.data.Highlight) = app.obsi.core.share.SharedHighlight(
         app = app.obsi.core.ObsiApp.Read, itemId = a.meta.id, itemTitle = a.meta.title, text = h.text, note = h.note,
         color = app.obsi.core.data.HighlightColors.getOrNull(h.color)?.ui ?: 0xFFF2C14E, at = h.startSec.toString(),
-        place = a.meta.siteName, created = h.createdAt.takeIf { it > 0 } ?: a.addedAt, tags = h.tags, key = h.id,
+        place = a.meta.siteName, created = h.createdAt.takeIf { it > 0 } ?: a.addedAt, tags = h.tags, key = h.id, about = h.about,
     )
 
     /** First launch: load the clipper templates that ship inside the app. */
