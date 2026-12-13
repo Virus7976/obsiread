@@ -54,6 +54,8 @@ data class ArticleMeta(
     val subjects: List<String> = emptyList(),
     /** The book's own id, often a "urn:uuid:" one. */
     val identifier: String = "",
+    /** The picture the page came with, kept when you change or remove it, so you can put it back. */
+    val pageImage: String = "",
 ) {
     /** This new reading of the file, with the details you set by hand kept. Only what comes from the text is new. */
     fun keepEdits(old: ArticleMeta): ArticleMeta = if (!old.edited) this

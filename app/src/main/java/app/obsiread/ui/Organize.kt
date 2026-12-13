@@ -272,7 +272,7 @@ fun VideoActionsSheet(
                 if (inLib) {
                     if (any) RowDivider(); any = true
                     if (book) ListRow(Icons.Rounded.Edit, "Edit the book", subtitle = "Name, author, series and cover") { step = "edit" }
-                    else ListRow(Icons.Rounded.Edit, "Change the name") { step = "rename" }
+                    else ListRow(Icons.Rounded.Edit, "Edit the article", subtitle = "Name and picture") { step = "edit-article" }
                 }
                 if (inLib && !book && v.highlights.isNotEmpty()) {
                     if (any) RowDivider(); any = true
@@ -412,6 +412,7 @@ fun VideoActionsSheet(
             app.library.edit(videoId) { it.copy(meta = it.meta.copy(title = name)) }; step = null
         }
         "edit" -> BookEditStep(v, onBack = { step = null })
+        "edit-article" -> ArticleEditStep(v, onBack = { step = null })
         "move" -> {
             val shelves = videos.filter { it.meta.isBook }.map { it.meta.shelf }.filter { it.isNotBlank() }
                 .flatMap { s -> s.split('/').runningReduce { a, c -> "$a/$c" } }.distinct().sorted()
@@ -593,6 +594,50 @@ private fun BookEditStep(v: Article, onBack: () -> Unit) {
             Text("Reset puts back what the book file says.", Modifier.padding(start = 12.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+/** Edit an article: its name and its picture. The page's own picture is kept, so it can come back. */
+@Composable
+private fun ArticleEditStep(v: Article, onBack: () -> Unit) {
+    val app = LocalApp.current
+    val scope = rememberCoroutineScope()
+    val m = v.meta
+    // The page's own picture: kept from the first edit, else the one it has now, unless that is one you picked.
+    val page = m.pageImage.ifBlank { m.image }.takeUnless { "/own-cover-" in it }.orEmpty()
+    var title by remember(m.id) { mutableStateOf(m.title) }
+    var image by remember(m.id) { mutableStateOf(m.image) }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch { app.takeCover(m.id, uri)?.let { image = it } }
+    }
+    fun save() {
+        if (title.isBlank()) return
+        app.editArticle(m.id, title.trim(), image, page)
+        onBack()
+    }
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(start = 8.dp, end = 20.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SheetHeader("Edit the article", onBack = onBack, trailing = {
+            TextButton(onClick = { save() }, enabled = title.isNotBlank()) { Text("Save") }
+        })
+        Row(Modifier.padding(start = 12.dp)) {
+            ArticleThumb(m.copy(image = image), null, modifier = Modifier.width(120.dp).aspectRatio(4f / 3f).clip(RoundedCornerShape(10.dp)))
+            Column(Modifier.weight(1f).padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                androidx.compose.material3.OutlinedButton(onClick = {
+                    pick.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }, Modifier.fillMaxWidth()) { Text("Pick a picture") }
+                if (image.isNotBlank()) androidx.compose.material3.OutlinedButton(onClick = { image = "" }, Modifier.fillMaxWidth()) { Text("Remove the picture") }
+                if (page.isNotBlank() && image != page) androidx.compose.material3.OutlinedButton(onClick = { image = page }, Modifier.fillMaxWidth()) { Text("Use the page's picture") }
+            }
+        }
+        Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            EditField("Name", title, { title = it }, "A name you will know")
+        }
+        FilledTonalButton(enabled = title.isNotBlank(), onClick = { save() }, modifier = Modifier.padding(start = 12.dp).fillMaxWidth()) { Text("Save") }
+        Text("This changes the picture in your lists. Pictures inside the article stay.", Modifier.padding(start = 12.dp),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

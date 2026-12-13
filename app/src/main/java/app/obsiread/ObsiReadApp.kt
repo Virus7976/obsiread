@@ -625,6 +625,18 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         dir.listFiles()?.filter { it.name.startsWith(OWN_COVER) && android.net.Uri.fromFile(it).toString() != meta.image }?.forEach { it.delete() }
     }
 
+    /**
+     * Saves an article's name and picture. [page] is the picture the page came with, kept so it can come back.
+     * A picture you picked and no longer use is deleted.
+     */
+    fun editArticle(id: String, title: String, image: String, page: String) {
+        // A picture you picked is never kept as the page's own.
+        val own = page.takeUnless { "/own-cover-" in it }.orEmpty()
+        library.edit(id) { it.copy(meta = it.meta.copy(title = title, image = image, pageImage = own, edited = true)) }
+        val dir = app.obsiread.data.DocStore.pictureDir(this, id)
+        dir.listFiles()?.filter { it.name.startsWith(OWN_COVER) && android.net.Uri.fromFile(it).toString() != image }?.forEach { it.delete() }
+    }
+
     /** What the book file says about itself, or null when it cannot be read. */
     suspend fun bookDetails(id: String): app.obsi.core.data.Epub.Details? = withContext(Dispatchers.IO) {
         app.obsiread.data.DocStore.file(this@ObsiReadApp, id)?.let { app.obsi.core.data.Epub.details(it) }
