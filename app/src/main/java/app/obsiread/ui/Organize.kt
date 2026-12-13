@@ -1,5 +1,7 @@
 package app.obsiread.ui
 
+import app.obsi.core.ai.HighlightContext
+import androidx.compose.material.icons.rounded.Hub
 import app.obsi.core.data.Export
 import app.obsi.core.ui.ExportChoice
 import app.obsi.core.ui.FileExport
@@ -250,6 +252,12 @@ fun VideoActionsSheet(
                 var any = !book
                 if (!book) ListRow(Icons.Rounded.CheckCircle, if (v.done) "Mark as not done" else "Mark as done", if (v.done) scheme.primary else scheme.onSurface) {
                     act { app.setDone(videoId, !v.done); onDismiss() }
+                }
+                if (v.highlights.any { it.text.isNotBlank() } && HighlightContext.allowed(ctx)) {
+                    if (any) RowDivider(); any = true
+                    ListRow(Icons.Rounded.Hub, "Make context", subtitle = "Context and links for your highlights") {
+                        HighlightContext.makeNow(ctx, v.meta.id); onDismiss()
+                    }
                 }
                 // A row you can only fail with is not offered. It shows up once there is a note to open.
                 if (videoNote(app, v) != null) {

@@ -125,18 +125,23 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         app.obsi.core.share.ReviewShare.start(this, reviews)
         // A note in the vault for each word saved here, like the Spaced Writing plugin makes. Settings > AI > Word notes.
         app.obsi.core.ai.WordNotes.start(this)
-        // Context under each new highlight, written once by AI. Settings > AI > Highlight context.
+        // The book web: context and links for every highlight, made by AI once you are done. Settings > AI.
         app.obsi.core.ai.HighlightContext.host = object : app.obsi.core.ai.HighlightContext.Host {
             override fun items() = library.articles.value.filter { it.highlights.isNotEmpty() }.map { a ->
-                app.obsi.core.ai.HighlightContext.Item(a.meta.id, a.meta.title, a.meta.author, if (a.meta.doc) "book" else "article", a.highlights)
+                app.obsi.core.ai.HighlightContext.Item(a.meta.id, a.meta.title, a.meta.author, if (a.meta.doc) "book" else "article", a.highlights, done = a.done, opened = a.playedAt)
             }
             override fun doc(itemId: String): app.obsi.core.data.TranscriptDoc? {
                 val a = library.get(itemId) ?: return null
                 val body = library.loadBody(itemId) ?: return null
                 return ArticleDoc.cached(itemId, body, a.meta.title, app.obsiread.ui.bylineOf(a.meta), a.meta.image).doc
             }
-            override fun save(itemId: String, highlightId: String, about: String) =
-                library.edit(itemId) { a -> a.copy(highlights = a.highlights.map { if (it.id == highlightId) it.copy(about = about) else it }) }
+            override fun saveWeb(itemId: String, made: Map<String, app.obsi.core.ai.HighlightContext.Made>) {
+                library.edit(itemId) { x -> x.copy(highlights = x.highlights.map { h ->
+                    val m = made[h.id] ?: return@map h
+                    h.copy(about = m.about, links = m.links, tags = if (h.tags.isEmpty()) m.tags else h.tags)
+                }) }
+            }
+            override fun knownTags() = library.articles.value.flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
         }
         app.obsi.core.ai.HighlightContext.start(this, library.articles)
         app.obsi.core.ui.Dictionary.start(this)
@@ -809,7 +814,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                 var queued = 0
                 for (a in list) {
                     if (a.clippedAt <= 0) continue
-                    val sig = a.highlights.map { listOf(it.id, it.text, it.note, it.tags.joinToString(","), it.about) }.hashCode()
+                    val sig = a.highlights.map { listOf(it.id, it.text, it.note, it.tags.joinToString(","), it.about, it.links.hashCode()) }.hashCode()
                     val before = seen.put(a.meta.id, sig)
                     // At start: only books with highlights made after the last save, or all of them the first time.
                     val due = if (before == null) catchUp && a.highlights.isNotEmpty() || a.highlights.any { it.createdAt > a.clippedAt } else before != sig

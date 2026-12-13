@@ -52,7 +52,7 @@ object NoteBuilder {
             .replace("{link}", commentLink(video.meta.id, h.text) ?: quoteLink(video.meta.url, h.text))
         // A book's quote names its chapter on the link, like Readest: [Chapter 7 ↗](...).
         if (withChapter) chapterOf(video, h.startSec)?.let { c -> body = body.replaceFirst("[↗](", "[$c ↗](") }
-        val ctx = app.obsi.core.ai.HighlightContext.markdown(h.about, settings.contextInNote)
+        val ctx = app.obsi.core.ai.HighlightContext.markdown(h, video.highlights, settings.contextInNote)
         val withCtx = if (ctx.isEmpty()) body else body + "\n\n" + ctx
         return (if (h.note.isBlank()) withCtx else withCtx + "\n\n" + h.note.trim()) + tagText(h)
     }
@@ -113,6 +113,7 @@ object NoteBuilder {
     /** The highlights, then the words you saved from it under a Vocabulary heading. */
     fun highlightsMarkdown(video: Article, settings: AppSettings): String {
         val marks = video.highlights.sortedBy { it.startSec }.joinToString("\n\n") { highlightEntry(video, it, settings) }
+            .let { m -> app.obsi.core.ai.HighlightContext.overviewMarkdown(video.meta.id, video.highlights, settings.contextInNote).let { o -> if (o.isBlank() || m.isBlank()) m else o + "\n\n" + m } }
         val words = VocabNote.section(vocabFor(video))
         return listOf(marks, words).filter { it.isNotBlank() }.joinToString("\n\n")
     }
