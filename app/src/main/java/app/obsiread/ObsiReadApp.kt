@@ -91,6 +91,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
         app.obsi.core.Brand.init(app.obsi.core.ObsiApp.Read)
         app.obsi.core.ObsiStart.onCreate(this)
+        showBookWork()
         // Notes list the words saved from each article, under its highlights.
         app.obsiread.obsidian.NoteBuilder.vocab = { app.obsi.core.data.Vocabulary.get(this).everything() }
         app.obsiread.obsidian.NoteBuilder.bodyOf = { id -> library.loadBody(id) }
@@ -299,6 +300,20 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
 
     /** What the Books tab is doing, like "Adding 3 of 40 books…". Null when it is idle. */
     val bookWork = MutableStateFlow<String?>(null)
+
+    /** Book imports show as a job too, over every screen and as a notification. Their report box says what they did. */
+    private fun showBookWork() {
+        appScope.launch {
+            bookWork.collect { t ->
+                if (t == null) { app.obsi.core.WorkNotice.cancel(this@ObsiReadApp, "books"); return@collect }
+                val m = Regex("""(\d+) of (\d+)""").find(t)
+                app.obsi.core.WorkNotice.progress(
+                    this@ObsiReadApp, "books", "Adding books", t.removeSuffix("…"),
+                    m?.groupValues?.get(1)?.toInt()?.minus(1) ?: 0, m?.groupValues?.get(2)?.toInt() ?: 0,
+                )
+            }
+        }
+    }
 
     /** The phone folders you added books from. */
     fun bookFolders(): List<android.net.Uri> = bookPrefs.getStringSet("folders", emptySet()).orEmpty().map { android.net.Uri.parse(it) }

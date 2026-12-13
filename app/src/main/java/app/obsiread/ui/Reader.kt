@@ -815,11 +815,15 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             trailingIcon = { if (video.done) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
                             onClick = { app.setDone(videoId, !video.done) },
                         )
-                        if (video.highlights.any { it.text.isNotBlank() } && HighlightContext.allowed(ctx)) MenuItem(
-                            text = { Text("Make context") },
-                            leadingIcon = { Icon(Icons.Rounded.Hub, null) },
-                            onClick = { menu = false; HighlightContext.makeNow(ctx, video.meta.id) },
-                        )
+                        if (video.highlights.any { it.text.isNotBlank() } && HighlightContext.allowed(ctx)) {
+                            val cr = contextRow(video.meta.id)
+                            MenuItem(
+                                text = { Text(cr.label) },
+                                leadingIcon = { Icon(cr.icon, null) },
+                                enabled = cr.enabled,
+                                onClick = { menu = false; HighlightContext.makeNow(ctx, video.meta.id) },
+                            )
+                        }
                         MenuItem(
                             text = { Text("Show pictures") },
                             leadingIcon = { Icon(Icons.Rounded.Image, null) },
