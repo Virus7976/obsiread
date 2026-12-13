@@ -1,5 +1,7 @@
 package app.obsiread.ui
 
+import app.obsi.core.ui.ColourGuideMenuItem
+import app.obsi.core.ui.ColourPicker
 import app.obsi.core.ai.HighlightContext
 import androidx.compose.material.icons.rounded.Hub
 import app.obsi.core.data.HighlightColors
@@ -804,6 +806,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             leadingIcon = { Icon(Icons.Rounded.School, null) },
                             onClick = { menu = false; showVocab = true },
                         )
+                        ColourGuideMenuItem { menu = false }
                         MenuItem(
                             text = { Text("Reading stats") },
                             leadingIcon = { Icon(Icons.Rounded.BarChart, null) },
@@ -884,6 +887,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = statusTop + 64.dp))
         }
         if (showMarks) MarksSheet(
+            itemId = videoId,
             bookmarks = video.bookmarks, highlights = video.highlights,
             hereMarked = video.bookmarks.any { it.word == atWord.coerceAtLeast(0) },
             onAddHere = { addBookmark() },
@@ -1311,7 +1315,7 @@ private fun HighlightNoteBar(
             }
             TagIdeasRow(h.text, suggestTags, tags, { addTag(it) }, open = tagMode, note = text, writing = (noteFocus && imeUp) || linking)
             if (colorOpen) {
-                ColorDots(h.color, Modifier.fillMaxWidth()) { onColor(it); colorOpen = false }
+                ColourPicker(h.color, h.text, Modifier.fillMaxWidth()) { onColor(it); colorOpen = false }
                 // Fill, underline or a wavy line, like a pen on paper.
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                     listOf("Fill", "Underline", "Wavy").forEachIndexed { i, label ->

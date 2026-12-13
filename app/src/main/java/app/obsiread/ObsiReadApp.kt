@@ -137,9 +137,16 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                 return ArticleDoc.cached(itemId, body, a.meta.title, app.obsiread.ui.bylineOf(a.meta), a.meta.image).doc
             }
             override fun saveWeb(itemId: String, made: Map<String, app.obsi.core.ai.HighlightContext.Made>) {
+                val mode = app.obsi.core.ai.HighlightContext.colourMode(this@ObsiReadApp)
                 library.edit(itemId) { x -> x.copy(highlights = x.highlights.map { h ->
                     val m = made[h.id] ?: return@map h
-                    h.copy(about = m.about, headline = m.headline, links = m.links, tags = if (h.tags.isEmpty()) m.tags else h.tags)
+                    app.obsi.core.ai.HighlightContext.apply(h, m, mode)
+                }) }
+            }
+            override fun recolour(itemId: String, colours: Map<String, Int>) {
+                library.edit(itemId) { x -> x.copy(highlights = x.highlights.map { h ->
+                    val c = colours[h.id] ?: return@map h
+                    h.copy(color = c, colourIdea = -1, colourWas = -1)
                 }) }
             }
             override fun knownTags() = library.articles.value.flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
