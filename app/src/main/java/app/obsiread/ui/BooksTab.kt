@@ -230,7 +230,7 @@ fun LazyListScope.booksTab(
             }
             val inHere = filtered.filter { it.meta.shelf == here }
             if (subs.isNotEmpty() && inHere.isNotEmpty()) item("bk-f-gap") { Spacer(Modifier.height(8.dp)) }
-            // A folder that holds one series, like the Bible, keeps the series order.
+            // A folder that holds one series keeps the series order.
             val oneSeries = inHere.map { it.meta.series }.distinct().singleOrNull()?.takeIf { it.isNotBlank() }
             grid(if (oneSeries != null) inHere.sortedBy { it.meta.seriesIndex } else inHere.sortedBooks(st), "f", open, more)
             if (subs.isEmpty() && inHere.isEmpty()) item("bk-f-none") { Hint("Nothing in this folder.") }
@@ -249,7 +249,7 @@ fun LazyListScope.booksTab(
             }
         }
         else -> {
-            // A long series, like the 66 books of a Bible, shows as one row so it does not fill the page.
+            // A long series shows as one row so it does not fill the page.
             // It opens the series in order.
             val long = filtered.filter { it.meta.series.isNotBlank() }.groupBy { it.meta.series }.filterValues { it.size >= LONG_SERIES }
             long.toSortedMap(String.CASE_INSENSITIVE_ORDER).forEach { (s, list) ->

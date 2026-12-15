@@ -386,8 +386,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     fun setShelf(id: String, shelf: String) = library.edit(id) { it.copy(meta = it.meta.copy(shelf = shelf.trim('/').trim())) }
 
     /**
-     * The books in a .zip, copied out to the phone, in name order. A Bible's books, named "01 Genesis" and on,
-     * come in Genesis first. Each one is added like a book you picked.
+     * The books in a .zip, copied out to the phone, in name order, so books named "01 …", "02 …"
+     * come in that order. Each one is added like a book you picked.
      */
     fun unzipBooks(uri: android.net.Uri): List<Pair<android.net.Uri, String>> {
         val dir = java.io.File(cacheDir, "zip-books/" + System.nanoTime()).apply { mkdirs() }

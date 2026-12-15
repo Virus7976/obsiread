@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_VIEW -> intent.dataString
             else -> null
         } ?: return null
-        // A video or Bible link goes to the app that reads it.
+        // A link another Obsi app reads, like a video, goes to that app.
         if (app.obsi.core.link.Links.route(this, intent, text)) {
             routedAway = true
             return null
