@@ -141,7 +141,6 @@ fun HomeScreen(
     val listen = remember { ReadAloud.get(ctx) }
     val heard by listen.ui.collectAsState()
     val nowId: String? = heard.docId.takeIf { heard.active && !heard.ended && it.isNotBlank() }
-    var showListen by remember { mutableStateOf(false) }
     fun playArticle(id: String) = scope.launch { app.listenFrom(id)?.let { (d, para) -> listen.play(d, para, inQueue = true) } }
     val clipping by app.clipping.collectAsState()
     // New posts from the sites you follow.
@@ -474,28 +473,18 @@ fun HomeScreen(
         StatusBarScrim()
         // The mini player rests on the tab bar, like Apple Music: what plays, then where you can go.
         val tabbed = visibleTabs.size > 1
-        Column(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.systemBars).padding(bottom = 8.dp)) {
-            ListenBar(listen, onOpen = { showListen = true }, modifier = Modifier.fillMaxWidth())
-            if (tabbed) Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.weight(1f)) {
-                    BottomTabs(visibleTabs, tab.takeIf { it in visibleTabs } ?: visibleTabs.first(), queue.count { it != nowId }, dueCount) { id ->
-                        if (id == "review") nav.openReview()
-                        else if (tab != id) tab = id
-                        else if (page != null || (id == "library" && lib.deep)) { page = null; lib.group.value = null; lib.path.value = "" }
-                        else scope.launch { listState.animateScrollToItem(0) }
-                    }
+        HomeDock(
+            listen = listen,
+            onSearch = { searchOpen = true },
+            tabs = if (tabbed) ({
+                BottomTabs(visibleTabs, tab.takeIf { it in visibleTabs } ?: visibleTabs.first(), queue.count { it != nowId }, dueCount) { id ->
+                    if (id == "review") nav.openReview()
+                    else if (tab != id) tab = id
+                    else if (page != null || (id == "library" && lib.deep)) { page = null; lib.group.value = null; lib.path.value = "" }
+                    else scope.launch { listState.animateScrollToItem(0) }
                 }
-                // Search is its own circle beside the tabs, as in Apple Music.
-                Surface(
-                    onClick = { searchOpen = true }, modifier = Modifier.size(60.dp),
-                    shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp,
-                ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Search, "Search everything", Modifier.size(26.dp)) } }
-            }
-        }
-        if (showListen) ListenSheet(listen, listen.current, fromPara = { -1 }, onDismiss = { showListen = false })
+            }) else null,
+        )
         androidx.compose.material3.SnackbarHost(
             snackbar,
             Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.systemBars)
