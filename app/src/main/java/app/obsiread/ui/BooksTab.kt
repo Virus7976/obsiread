@@ -230,7 +230,8 @@ fun LazyListScope.booksTab(
             }
             val inHere = filtered.filter { it.meta.shelf == here }
             if (subs.isNotEmpty() && inHere.isNotEmpty()) item("bk-f-gap") { Spacer(Modifier.height(8.dp)) }
-            grid(inHere.sortedBooks(st), "f", open, more)
+            // The Bible's folder keeps Bible order.
+            grid(if (inHere.isNotEmpty() && inHere.all { it.isBible() }) inHere.sortedBy { it.meta.seriesIndex } else inHere.sortedBooks(st), "f", open, more)
             if (subs.isEmpty() && inHere.isEmpty()) item("bk-f-none") { Hint("Nothing in this folder.") }
         }
         st.view.value == "authors" -> {
@@ -246,10 +247,18 @@ fun LazyListScope.booksTab(
                 item("bk-se-$s") { GroupRow(Icons.Rounded.LibraryBooks, s, "${list.size} book${if (list.size == 1) "" else "s"} · ${list.first().meta.author}") { st.series.value = s } }
             }
         }
-        else -> grid(filtered.sortedBooks(st), "g", open, more)
+        else -> {
+            // The Bible's 66 books show as one row, so they do not fill the page. It opens them in Bible order.
+            val bible = filtered.filter { it.isBible() }
+            if (bible.isNotEmpty()) item("bk-bible") { GroupRow(Icons.AutoMirrored.Rounded.MenuBook, "Bible", "${bible.size} book${if (bible.size == 1) "" else "s"}") { st.series.value = "Bible" } }
+            grid(filtered.filterNot { it.isBible() }.sortedBooks(st), "g", open, more)
+        }
     }
     if (!searching && filtered.isEmpty() && st.view.value == "all") item("bk-none") { Hint("No book matches this filter.") }
 }
+
+/** A book added by "Add the Bible". */
+private fun Article.isBible() = meta.series == "Bible" && meta.author == "Berean Standard Bible"
 
 /** Books three to a row, as covers. */
 private fun LazyListScope.grid(list: List<Article>, tag: String, open: (String) -> Unit, more: (String) -> Unit) {
@@ -467,6 +476,18 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
                 }
                 ListRow(Icons.Rounded.CreateNewFolder, "Add a folder", subtitle = "Every EPUB in it, in its own folders. New ones come in by themselves.") { folder.launch(null) }
                 ListRow(Icons.Rounded.Restore, "Import from Readest", subtitle = "Pick a Readest backup. Your books come in with your page and highlights.") { askFolders = true }
+                ListRow(Icons.AutoMirrored.Rounded.MenuBook, "Add the Bible", subtitle = "66 books in a folder named Bible. Berean Standard Bible, no internet needed.") {
+                    onDismiss()
+                    app.appScope.launch {
+                        val r = runCatching { app.addBible() }
+                        Reports.show(Report.build("The Bible") {
+                            r.fold(
+                                { n -> if (n == 0) same("The Bible is already in your books.") else done("Added ${Report.count(n, "book")} to the folder Bible.") },
+                                { failed("The Bible could not be added.") },
+                            )
+                        })
+                    }
+                }
             }
             if (folders.isNotEmpty()) {
                 Text("Folders you added", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)

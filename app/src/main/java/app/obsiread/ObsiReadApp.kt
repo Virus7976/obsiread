@@ -385,6 +385,46 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     /** Puts a book in a folder of the Books tab. */
     fun setShelf(id: String, shelf: String) = library.edit(id) { it.copy(meta = it.meta.copy(shelf = shelf.trim('/').trim())) }
 
+    /**
+     * Adds the Bible (the Berean Standard Bible, free to share) as 66 books in the folder "Bible", one per
+     * Bible book, each with its chapters. They are a series in Bible order, so "Author" and "Date added"
+     * sort them Genesis first. A book already here is left as it is. Returns how many were added.
+     */
+    suspend fun addBible(): Int = withContext(Dispatchers.IO) {
+        val dir = java.io.File(cacheDir, "bible-add").apply { deleteRecursively(); mkdirs() }
+        val files = ArrayList<java.io.File>()
+        assets.open("bible/BSB.zip").use { raw ->
+            java.util.zip.ZipInputStream(raw).use { zip ->
+                while (true) {
+                    val e = zip.nextEntry ?: break
+                    if (!e.name.endsWith(".epub")) continue
+                    val f = java.io.File(dir, e.name.substringAfterLast('/'))
+                    f.outputStream().use { zip.copyTo(it) }
+                    files += f
+                }
+            }
+        }
+        var added = 0
+        try {
+            // Revelation first, so Genesis is the newest and comes first under "Date added".
+            files.sortedByDescending { it.name }.forEachIndexed { i, f ->
+                bookWork.value = "Adding the Bible: ${i + 1} of ${files.size}…"
+                val order = f.name.substringBefore(' ').toIntOrNull() ?: 0
+                val title = f.name.substringAfter(' ').removeSuffix(".epub")
+                // Already here (from an earlier "Add the Bible"): leave it, with your place and highlights.
+                if (library.articles.value.any { it.meta.series == "Bible" && it.meta.author == "Berean Standard Bible" && it.meta.seriesIndex == order.toDouble() }) return@forEachIndexed
+                val before = library.articles.value.size
+                val id = addDocFromUri(android.net.Uri.fromFile(f), "$title.epub")
+                if (library.articles.value.size > before) added++
+                library.edit(id) { it.copy(meta = it.meta.copy(shelf = "Bible", series = "Bible", seriesIndex = order.toDouble(), seriesTotal = files.size, author = "Berean Standard Bible")) }
+            }
+        } finally {
+            bookWork.value = null
+            dir.deleteRecursively()
+        }
+        added
+    }
+
     /** What an import from Readest did. [skipped] counts books by a type this app cannot read, like "mobi". */
     data class ReadestResult(
         val added: Int, val placed: Int, val finished: Int, val skipped: Map<String, Int>, val missing: Int, val total: Int,
