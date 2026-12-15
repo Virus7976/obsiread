@@ -55,6 +55,10 @@ object NoteBuilder {
         val ctx = app.obsi.core.ai.HighlightContext.markdown(h, video.highlights, settings.contextInNote)
         // Your note and tags right under the quote, as always; the context after them, in its own callout,
         // so Clips and Obsidian search can tell your words from the AI's.
+        // The pictures the highlight goes around, under the quote, when the reader shows pictures.
+        // Highlights made before pictures were kept look them up in the page.
+        val pics = h.pictures.ifEmpty { if (settings.showPictures) picturesOf(video, h) else emptyList() }
+        if (pics.isNotEmpty()) body += "\n\n" + app.obsi.core.data.Highlights.picturesMarkdown(pics)
         val mine = (if (h.note.isBlank()) body else body + "\n\n" + h.note.trim()) + tagText(h)
         return if (ctx.isEmpty()) mine else mine + "\n\n" + ctx
     }
@@ -72,6 +76,14 @@ object NoteBuilder {
         val h = heads.lastOrNull { it.word <= word.toInt() } ?: return null
         // Only what a link label can hold: one line, no brackets.
         return h.text.replace(Regex("\\s+"), " ").replace(Regex("[\\[\\]()]"), "").trim().take(60).ifBlank { null }
+    }
+
+    /** The pictures between the highlight's first and last word. */
+    fun picturesOf(video: Article, h: app.obsi.core.data.Highlight): List<String> {
+        if (h.w0 < 0 || h.w1 <= h.w0) return emptyList()
+        val html = bodyOf(video.meta.id) ?: return emptyList()
+        if (!html.contains("<img", true)) return emptyList()
+        return runCatching { ArticleDoc.picturesIn(ArticleDoc.cached(video.meta.id, html), h.w0, h.w1) }.getOrDefault(emptyList())
     }
 
     /** The tags of one highlight as Obsidian tags, after a space. Empty when it has none. */

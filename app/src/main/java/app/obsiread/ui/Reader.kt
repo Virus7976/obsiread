@@ -548,7 +548,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                                 }
                             }
                             tv.onPaint = { a, bb, color ->
-                                val next = Highlights.apply(video.highlights, d.words, d::plainText, a, bb, color, settings.highlightStyle)
+                                val next = Highlights.apply(video.highlights, d.words, d::plainText, a, bb, color, settings.highlightStyle) { x, y -> if (settings.showPictures) built?.let { ArticleDoc.picturesIn(it, x, y, tv.paintChars) }.orEmpty() else emptyList() }
                                 app.library.edit(videoId) { it.copy(highlights = next) }
                                 // You highlight what you are reading.
                                 keepPlace(place.mark(minOf(a, bb)))

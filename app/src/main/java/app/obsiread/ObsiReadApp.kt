@@ -290,11 +290,17 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         }
     }
 
+    /** A book whose title or author names a Bible: "ESV Bible", "The Holy Bible: English Standard Version". */
+    internal fun isBibleBook(title: String, author: String): Boolean =
+        Regex("(?i)\\b(bible|esv|english standard version|new international version|king james version|holy scriptures?)\\b").containsMatchIn("$title $author")
+
     /** Reads a document already in the folder into the library, and returns the article id. */
     private fun keepDoc(file: java.io.File, id: String, ext: String, title: String, url: String): String {
         val entry = app.obsiread.data.DocStore.entry(this, id, ext, title, url)
             ?: throw java.io.IOException("That file has no readable text.")
-        val (meta, html) = entry
+        val (meta0, html) = entry
+        // A Bible you add, like an ESV ebook, goes in the Bible folder with the others.
+        val meta = if (meta0.shelf.isBlank() && isBibleBook(meta0.title, meta0.author)) meta0.copy(shelf = "Bible") else meta0
         library.saveBody(meta.id, html)
         library.upsert(Article(meta = meta, addedAt = System.currentTimeMillis()))
         // A document can run to hundreds of pages, so its voice is made only when it is asked for.

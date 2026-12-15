@@ -82,7 +82,7 @@ object AutoClip {
                 if (onlyExisting) app.library.edit(id) { it.copy(clippedAt = System.currentTimeMillis()) }
                 return@withContext null
             }
-            if (!Sender.writeText(ctx, existing.uri, merged.text)) return@withContext "Auto-save failed: could not write ${existing.name}."
+            if (!Sender.writeText(ctx, existing.uri, Sender.withVaultPictures(ctx, folderUri, existing.path.substringBeforeLast('/', ""), merged.text))) return@withContext "Auto-save failed: could not write ${existing.name}."
             notePath = existing.path
             message = "Saved to ${existing.name}."
         } else {
