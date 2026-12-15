@@ -14,8 +14,8 @@ android {
         applicationId = "app.obsiread"
         minSdk = 26
         targetSdk = 36
-        versionCode = 105
-        versionName = "0.49.0"
+        versionCode = 106
+        versionName = "0.50.0"
     }
 
     // The release key never lives in the repo. GitHub passes it in through secrets (see
