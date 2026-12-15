@@ -290,17 +290,11 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         }
     }
 
-    /** A book whose title or author names a Bible: "ESV Bible", "The Holy Bible: English Standard Version". */
-    internal fun isBibleBook(title: String, author: String): Boolean =
-        Regex("(?i)\\b(bible|esv|english standard version|new international version|king james version|holy scriptures?)\\b").containsMatchIn("$title $author")
-
     /** Reads a document already in the folder into the library, and returns the article id. */
     private fun keepDoc(file: java.io.File, id: String, ext: String, title: String, url: String): String {
         val entry = app.obsiread.data.DocStore.entry(this, id, ext, title, url)
             ?: throw java.io.IOException("That file has no readable text.")
-        val (meta0, html) = entry
-        // A Bible you add, like an ESV ebook, goes in the Bible folder with the others.
-        val meta = if (meta0.shelf.isBlank() && isBibleBook(meta0.title, meta0.author)) meta0.copy(shelf = "Bible") else meta0
+        val (meta, html) = entry
         library.saveBody(meta.id, html)
         library.upsert(Article(meta = meta, addedAt = System.currentTimeMillis()))
         // A document can run to hundreds of pages, so its voice is made only when it is asked for.
@@ -392,43 +386,25 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     fun setShelf(id: String, shelf: String) = library.edit(id) { it.copy(meta = it.meta.copy(shelf = shelf.trim('/').trim())) }
 
     /**
-     * Adds the Bible (the Berean Standard Bible, free to share) as 66 books in the folder "Bible", one per
-     * Bible book, each with its chapters. They are a series in Bible order, so "Author" and "Date added"
-     * sort them Genesis first. A book already here is left as it is. Returns how many were added.
+     * The books in a .zip, copied out to the phone, in name order. A Bible's books, named "01 Genesis" and on,
+     * come in Genesis first. Each one is added like a book you picked.
      */
-    suspend fun addBible(): Int = withContext(Dispatchers.IO) {
-        val dir = java.io.File(cacheDir, "bible-add").apply { deleteRecursively(); mkdirs() }
-        val files = ArrayList<java.io.File>()
-        assets.open("bible/BSB.zip").use { raw ->
+    fun unzipBooks(uri: android.net.Uri): List<Pair<android.net.Uri, String>> {
+        val dir = java.io.File(cacheDir, "zip-books/" + System.nanoTime()).apply { mkdirs() }
+        val out = ArrayList<Pair<android.net.Uri, String>>()
+        contentResolver.openInputStream(uri)!!.use { raw ->
             java.util.zip.ZipInputStream(raw).use { zip ->
                 while (true) {
                     val e = zip.nextEntry ?: break
-                    if (!e.name.endsWith(".epub")) continue
-                    val f = java.io.File(dir, e.name.substringAfterLast('/'))
+                    val name = e.name.substringAfterLast('/')
+                    if (e.isDirectory || !name.endsWith(".epub", true) || name.startsWith(".")) continue
+                    val f = java.io.File(dir, name)
                     f.outputStream().use { zip.copyTo(it) }
-                    files += f
+                    out += android.net.Uri.fromFile(f) to name
                 }
             }
         }
-        var added = 0
-        try {
-            // Revelation first, so Genesis is the newest and comes first under "Date added".
-            files.sortedByDescending { it.name }.forEachIndexed { i, f ->
-                bookWork.value = "Adding the Bible: ${i + 1} of ${files.size}…"
-                val order = f.name.substringBefore(' ').toIntOrNull() ?: 0
-                val title = f.name.substringAfter(' ').removeSuffix(".epub")
-                // Already here (from an earlier "Add the Bible"): leave it, with your place and highlights.
-                if (library.articles.value.any { it.meta.series == "Bible" && it.meta.author == "Berean Standard Bible" && it.meta.seriesIndex == order.toDouble() }) return@forEachIndexed
-                val before = library.articles.value.size
-                val id = addDocFromUri(android.net.Uri.fromFile(f), "$title.epub")
-                if (library.articles.value.size > before) added++
-                library.edit(id) { it.copy(meta = it.meta.copy(shelf = "Bible", series = "Bible", seriesIndex = order.toDouble(), seriesTotal = files.size, author = "Berean Standard Bible")) }
-            }
-        } finally {
-            bookWork.value = null
-            dir.deleteRecursively()
-        }
-        added
+        return out.sortedBy { it.second.lowercase() }
     }
 
     /** What an import from Readest did. [skipped] counts books by a type this app cannot read, like "mobi". */
