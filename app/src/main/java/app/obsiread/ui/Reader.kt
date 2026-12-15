@@ -650,7 +650,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         ) {
             ReadingBar(
                 progress = progress,
-                timeLeft = chapterLeft(heads, hereHead, lookWord, doc?.words?.size ?: 0)
+                timeLeft = chapterLeft(heads, hereHead, lookWord, doc?.words?.size ?: 0, settings.timeLeftInPart)
                     ?: if (progress < 0.01f) "${video.meta.minutes} min read" else timeLeftLabel(progress, video.meta.words),
                 onJump = { backTo = progress; showJump = true },
                 showHighlights = false,
@@ -1388,9 +1388,23 @@ private fun FindBar(query: String, count: Int, at: Int, onQuery: (String) -> Uni
 
 
 
-/** "8 min left in chapter" for a long text with chapters, or null to use the time left in the whole text. */
-internal fun chapterLeft(heads: List<Heading>, here: Int, word: Int, total: Int): String? {
+/**
+ * "8 min left in chapter" for a long text with chapters, or null to use the time left in the whole text.
+ * With [inPart], a book whose headings have more than one level counts to the end of the part it is in, the
+ * top level, and names it: "40 min left in Genesis".
+ */
+internal fun chapterLeft(heads: List<Heading>, here: Int, word: Int, total: Int, inPart: Boolean = false): String? {
     if (heads.size < 3 || here < 0 || word < 0) return null
+    val top = heads.minOf { it.level }
+    if (inPart && heads.any { it.level > top }) {
+        val start = (here downTo 0).firstOrNull { heads[it].level == top }
+        if (start != null) {
+            val end = heads.drop(start + 1).firstOrNull { it.level <= top }?.word ?: total
+            val left = ((end - word).coerceAtLeast(0) + 229) / 230
+            val name = heads[start].text.replace(Regex("\\s+"), " ").take(28)
+            return if (left <= 0) null else "$left min left in $name"
+        }
+    }
     val end = heads.getOrNull(here + 1)?.word ?: total
     val left = ((end - word).coerceAtLeast(0) + 229) / 230
     return if (left <= 0) null else "$left min left in chapter"
