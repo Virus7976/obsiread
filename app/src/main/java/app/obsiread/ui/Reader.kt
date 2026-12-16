@@ -313,7 +313,16 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
 
     // Null for a moment while the saved pictures load, so the page is laid out once with them in.
     // Hidden pictures still load, so turning them back on does not lay the page out from scratch.
-    val pictures = rememberPicturesReady(built, imageWidth)?.let { if (settings.showPictures) it else emptyMap() }
+    val picturesOn = video.picturesOn(settings)
+    val pictures = rememberPicturesReady(built, imageWidth)?.let { if (picturesOn) it else emptyMap() }
+    // Pictures on or off for this one only. The button changes at once and says what it did; the pictures
+    // near your place change first, the rest as you come to them.
+    fun togglePictures() {
+        val on = !picturesOn
+        app.library.edit(videoId) { it.copy(showPictures = on) }
+        val thing = if (video.meta.isBook) "book" else if (video.meta.doc) "file" else "page"
+        scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(if (on) "Pictures on in this $thing" else "Pictures off in this $thing") }
+    }
 
     var tview by remember { mutableStateOf<TranscriptView?>(null) }
     // The picture under a held finger, by its place in the text. Its menu opens on it.
@@ -566,7 +575,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                                 }
                             }
                             tv.onPaint = { a, bb, color ->
-                                val next = Highlights.apply(video.highlights, d.words, d::plainText, a, bb, color, settings.highlightStyle) { x, y -> if (settings.showPictures) built?.let { ArticleDoc.picturesIn(it, x, y, tv.paintChars) }.orEmpty() else emptyList() }
+                                val next = Highlights.apply(video.highlights, d.words, d::plainText, a, bb, color, settings.highlightStyle) { x, y -> if (picturesOn) built?.let { ArticleDoc.picturesIn(it, x, y, tv.paintChars) }.orEmpty() else emptyList() }
                                 app.library.edit(videoId) { it.copy(highlights = next) }
                                 // You highlight what you are reading.
                                 keepPlace(place.mark(minOf(a, bb)))
@@ -755,7 +764,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             },
                             QuickAction("reading", "Text", Icons.Rounded.TextFields, on = showReading, rowLabel = "Text and layout") { menu = false; showReading = true },
                             QuickAction("done", "Done", Icons.Rounded.TaskAlt, on = video.done) { app.setDone(videoId, !video.done) },
-                            QuickAction("pictures", "Pictures", Icons.Rounded.Image, on = settings.showPictures) { app.settings.update { it.copy(showPictures = !it.showPictures) } },
+                            QuickAction("pictures", "Pictures", Icons.Rounded.Image, on = picturesOn) { togglePictures() },
                             QuickAction("share", "Share", Icons.Rounded.Share) { menu = false; share() },
                             QuickAction("web", "Web page", Icons.Rounded.OpenInNew) { menu = false; openLink(video.meta.url) },
                         )
@@ -847,8 +856,8 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                         MenuItem(
                             text = { Text("Show pictures") },
                             leadingIcon = { Icon(Icons.Rounded.Image, null) },
-                            trailingIcon = { if (settings.showPictures) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
-                            onClick = { menu = false; app.settings.update { it.copy(showPictures = !it.showPictures) } },
+                            trailingIcon = { if (picturesOn) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
+                            onClick = { menu = false; togglePictures() },
                         )
                         MenuGroupRow("This $thing", Icons.Rounded.Sell, if (video.meta.url.isNotBlank()) "Share, tags, read it again" else "Tags, read it again") { open("item") }
                         }

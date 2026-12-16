@@ -66,7 +66,7 @@ object NoteBuilder {
         // so Clips and Obsidian search can tell your words from the AI's.
         // The pictures the highlight goes around, under the quote, when the reader shows pictures.
         // Highlights made before pictures were kept look them up in the page.
-        val pics = h.pictures.ifEmpty { if (settings.showPictures) picturesOf(video, h) else emptyList() }
+        val pics = h.pictures.ifEmpty { if (video.picturesOn(settings)) picturesOf(video, h) else emptyList() }
         if (pics.isNotEmpty()) body += "\n\n" + app.obsi.core.data.Highlights.picturesMarkdown(pics)
         val mine = (if (h.note.isBlank()) body else body + "\n\n" + h.note.trim()) + tagText(h)
         return if (ctx.isEmpty()) mine else mine + "\n\n" + ctx

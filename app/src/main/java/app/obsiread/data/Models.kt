@@ -106,7 +106,12 @@ data class Article(
     val startedAt: Long = 0L,
     /** Your reading place before each big move, newest first, so a wrong move can be undone. */
     val earlierPlaces: List<app.obsi.core.data.Bookmark> = emptyList(),
+    /** Pictures on or off in this one. Null: as set in Settings. */
+    val showPictures: Boolean? = null,
 ) {
+    /** Pictures on or off here: this one's own choice, else the one in Settings. */
+    fun picturesOn(settings: app.obsi.core.data.AppSettings): Boolean = showPictures ?: settings.showPictures
+
     /** Your reading place as a word number: the auto bookmark, else where the page opens. */
     val placeWord: Int get() = if (readingSpot >= 0) readingSpot else positionSec.toInt()
 
