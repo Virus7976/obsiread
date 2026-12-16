@@ -325,6 +325,9 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     }
 
     var tview by remember { mutableStateOf<TranscriptView?>(null) }
+    // Pictures still going in after they were turned on or arrived: left and total, for the small bar.
+    // Read only inside PicturesPill, so a step redraws the pill and not the whole reader.
+    val picturesLeft = remember(videoId) { mutableStateOf(0 to 0) }
     // The picture under a held finger, by its place in the text. Its menu opens on it.
     var heldPicture by remember(videoId) { mutableStateOf<Int?>(null) }
     val imageUrls = remember(built) { built?.images?.toMap().orEmpty() }
@@ -597,6 +600,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                                 heldPicture = at
                                 true
                             }
+                            tv.onPicturesLeft = { left, total -> picturesLeft.value = left to total }
                             tv.bind(d, style, b.styles, pics, imageWidth, imageUrls)
                             colors?.let { tv.applyHighlights(it, runs.orEmpty()) }
                             noted?.let { tv.applyNotes(it) }
@@ -986,6 +990,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         // The link card goes over everything, the top bar too.
         LinkPeek(peekUrl, style.copy(topPx = -1), imageWidth, onClose = { peekUrl = null })
 
+        PicturesPill(picturesLeft, Modifier.align(Alignment.BottomCenter).padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 88.dp))
         SnackbarHost(
             snackbar,
             Modifier.align(Alignment.BottomCenter).padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 72.dp),
@@ -1207,6 +1212,37 @@ private fun HighlightsSheet(video: Article, onDismiss: () -> Unit, onJump: (High
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
         }
     }
+}
+
+/** Pictures going in: they wait while you scroll, so this shows they are still coming. Left and total in [state]. */
+@Composable
+private fun PicturesPill(state: androidx.compose.runtime.State<Pair<Int, Int>>, modifier: Modifier) {
+    val (picLeft, picTotal) = state.value
+    AnimatedVisibility(
+        visible = picLeft > 0 && picTotal >= 4,
+        modifier = modifier,
+        enter = androidx.compose.animation.slideInVertically { it } + fadeIn(),
+        exit = androidx.compose.animation.slideOutVertically { it } + fadeOut(),
+    ) {
+        androidx.compose.material3.Surface(
+            shape = RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.inverseSurface,
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+        ) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    progress = { if (picTotal > 0) 1f - picLeft.toFloat() / picTotal else 0f },
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.5.dp,
+                    color = MaterialTheme.colorScheme.inversePrimary,
+                    trackColor = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.25f),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text("Pictures ${picTotal - picLeft} of $picTotal", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+
 }
 
 /** [text] with each searched word marked, so you can see why it matched. */
