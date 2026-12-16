@@ -275,12 +275,12 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     // The article, laid out as one piece of text, built off the main thread.
     val built by produceState<ArticleDoc.Built?>(null, videoId, reloads, byline) {
         value = withContext(Dispatchers.Default) {
-            app.library.loadBody(videoId)?.let { ArticleDoc.cached(videoId, it, video.meta.title, byline, video.meta.image) }
+            ArticleDoc.cached(videoId, app.library.bodyVersion(videoId), video.meta.title, byline, video.meta.image) { app.library.loadBody(videoId) }
         }
     }
     val doc = built?.doc
     // Read off the main thread: it ran on every frame while the page was loading.
-    val bodyMissing by produceState(false, videoId, reloads) { value = withContext(Dispatchers.IO) { app.library.loadBody(videoId) == null } }
+    val bodyMissing by produceState(false, videoId, reloads) { value = withContext(Dispatchers.IO) { app.library.bodyVersion(videoId) == null && app.library.loadBody(videoId) == null } }
     val colors = remember(doc, video.highlights) { doc?.let { Highlights.colorByWord(it.words, video.highlights) } }
     val noted = remember(doc, video.highlights) { doc?.let { Highlights.notedRuns(it.words, video.highlights) } }
     val runs = remember(doc, video.highlights) { doc?.let { Highlights.runs(it.words, video.highlights) } }
@@ -323,7 +323,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     val pageListen = rememberPageListen(videoId, video.meta.title, video.meta.siteName, built)
     val listen = pageListen.engine
     val heard by listen.ui.collectAsState()
-    val listenDoc = pageListen.doc
+    val listenDoc = pageListen.hasDoc
     val hearingThis = pageListen.hearing
     fun listenHere() = pageListen.listenHere()
     // Find in this article.
@@ -441,6 +441,15 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     val barsHidden = headerHidden && !searching && editingId == null && !showReading
     val immersive = barsHidden && settings.fullScreenReading
     val statusTop = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
+    val navEdge = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
+    // The chapter name on top and the page count below sit in their own strips, never on the text.
+    // In full screen they go where the hidden system bars were, if there is room. Else the text
+    // keeps a fixed strip free for them. The strips never change while you read, so the text never jumps.
+    val labelRoom = 18.dp
+    val topInBar = settings.fullScreenReading && statusTop >= labelRoom
+    val bottomInBar = settings.fullScreenReading && navEdge >= labelRoom
+    val topStrip = if (settings.pageInfo && !topInBar) 30.dp else 0.dp
+    val bottomStrip = if ((settings.pageInfo || settings.showProgressHidden) && !bottomInBar) 24.dp else 0.dp
     DisposableEffect(immersive) {
         val window = activity?.window
         val controller = window?.let { androidx.core.view.WindowInsetsControllerCompat(it, it.decorView) }
@@ -478,7 +487,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
             var settled by remember(videoId) { mutableStateOf(false) }
             LaunchedEffect(videoId) { delay(380); settled = true }
             val fade by androidx.compose.animation.core.animateFloatAsState(if (settled) 1f else 0f, androidx.compose.animation.core.tween(220), label = "pageFade")
-            Box(Modifier.weight(1f).fillMaxWidth().then(if (editingId != null) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)).clipToBounds().graphicsLayer { alpha = fade }) {
+            Box(Modifier.weight(1f).fillMaxWidth().then(if (editingId != null) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)).padding(top = topStrip, bottom = bottomStrip).clipToBounds().graphicsLayer { alpha = fade }) {
                 val d = doc
                 val b = built
                 val pics = pictures
@@ -668,7 +677,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 hasContents = heads.size >= 2,
                 onContents = { showContents = true },
                 hearing = hearingThis,
-                canListen = listenDoc != null,
+                canListen = listenDoc,
                 onListen = { listenHere() },
                 onReading = null,
                 clipped = video.clippedAt > 0,
@@ -740,7 +749,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                         val quick = listOf(
                             QuickAction("find", "Find", Icons.Rounded.Search, on = searching) { menu = false; searching = true },
                             QuickAction("contents", "Contents", Icons.Rounded.FormatListBulleted, enabled = heads.isNotEmpty()) { menu = false; showContents = true },
-                            QuickAction("listen", "Listen", Icons.Rounded.Headphones, on = hearingThis, enabled = listenDoc != null) {
+                            QuickAction("listen", "Listen", Icons.Rounded.Headphones, on = hearingThis, enabled = listenDoc) {
                                 menu = false
                                 if (hearingThis) pageListen.showSheet = true else { listenHere(); pageListen.showSheet = true }
                             },
@@ -852,7 +861,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         // While the bars are hidden: only how far you are, small and faint.
         AnimatedVisibility(
             visible = barsHidden && settings.showProgressHidden && built != null && !heard.active,
-            modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).padding(end = 18.dp, bottom = 6.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = if (bottomInBar) (navEdge - labelRoom) / 2 else navEdge + (bottomStrip - labelRoom) / 2).height(labelRoom),
             enter = fadeIn(), exit = fadeOut(),
         ) {
             Text(if (settings.pageInfo && pageCount > 2) "$pageNow / $pageCount" else "${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = scheme.onSurface.copy(alpha = 0.4f))
@@ -884,7 +893,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         val longText = pageCount > 2
         if (settings.pageInfo && barsHidden && longText && built != null && speedFrom == null && paraFrom == null) {
             heads.getOrNull(hereHead)?.let { h ->
-                Text(h.text, Modifier.align(Alignment.TopStart).padding(top = statusTop + 14.dp, start = 22.dp, end = 22.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Text(h.text, Modifier.align(Alignment.TopStart).padding(top = if (topInBar) (statusTop - labelRoom) / 2 else statusTop + (topStrip - labelRoom) / 2, start = 22.dp, end = 22.dp).height(labelRoom), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelMedium, color = scheme.onSurface.copy(alpha = 0.45f))
             }
         }

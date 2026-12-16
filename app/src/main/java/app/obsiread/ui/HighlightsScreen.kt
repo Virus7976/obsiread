@@ -37,7 +37,7 @@ fun HighlightsScreen(onBack: () -> Unit) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 val a = items.firstOrNull { it.meta.id == src.id } ?: return@withContext null
                 val body = app.library.loadBody(src.id) ?: return@withContext null
-                val doc = ArticleDoc.cached(src.id, body, a.meta.title, bylineOf(a.meta), a.meta.image).doc
+                val doc = ArticleDoc.cached(src.id, app.library.bodyVersion(src.id), a.meta.title, bylineOf(a.meta), a.meta.image) { body }!!.doc
                 Highlights.around(doc, h)
             }
         },

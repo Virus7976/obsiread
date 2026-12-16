@@ -73,6 +73,9 @@ class Library(private val context: Context) :
         runCatching { StoreFiles.write(File(bodyDir(), "$id.html"), File(bodyDir(), "$id.html.bak"), html) }
     }
 
+    /** The body file's size and time, which change when the body does. Null when there is none. Cheap: reads nothing. */
+    fun bodyVersion(id: String): String? = File(bodyDir(), "$id.html").takeIf { it.isFile }?.let { "${it.length()}@${it.lastModified()}" }
+
     fun loadBody(id: String): String? = runCatching {
         StoreFiles.read(File(bodyDir(), "$id.html"), File(bodyDir(), "$id.html.bak")) { it }
     }.getOrNull()
