@@ -41,6 +41,15 @@ object NoteBuilder {
     }
 
     fun highlightEntry(video: Article, h: app.obsi.core.data.Highlight, settings: AppSettings, withChapter: Boolean = true): String {
+        // A picture alone: the picture stands where the quote's words go.
+        if (h.picture && h.pictures.isNotEmpty()) {
+            var body = settings.highlightFormat
+                .replace("{text}", app.obsi.core.data.Highlights.picturesMarkdown(h.pictures))
+                .replace("{time}", Place.label(h.startSec, video.meta.words))
+                .replace("{link}", commentLink(video.meta.id, "") ?: video.meta.url)
+            if (withChapter) chapterOf(video, h.startSec)?.let { c -> body = body.replaceFirst("[↗](", "[$c ↗](") }
+            return (if (h.note.isBlank()) body else body + "\n\n" + h.note.trim()) + tagText(h)
+        }
         // A note with no highlighted words, such as one written while a song plays.
         if (h.text.isBlank()) {
             val note = h.note.replace(Regex("\\s*\\n\\s*"), " ").trim()

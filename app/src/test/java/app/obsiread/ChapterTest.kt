@@ -28,6 +28,14 @@ class ChapterTest {
         assertTrue(line, line.contains("[Chapter 2 ↗]("))
     }
 
+    @Test fun aPictureAloneStandsWhereTheWordsGo() {
+        val pic = Highlight("p1", 10.0, 11.0, "Picture", w0 = 10, w1 = 10, pictures = listOf("file:///pics/a%20b.png"), picture = true, note = "my note")
+        val line = NoteBuilder.highlightEntry(book(hs = listOf(pic)), pic, AppSettings())
+        assertTrue(line, line.startsWith("> ![](file:///pics/a%20b.png) [Chapter 2 ↗]("))
+        assertTrue(line, line.endsWith("my note"))
+        assertTrue(line, !line.contains("Picture"))
+    }
+
     @Test fun aWebArticleKeepsTheBareArrow() {
         val a = book(doc = false).let { it.copy(meta = it.meta.copy(id = "web00000001")) }
         val line = NoteBuilder.highlightEntry(a, inTwo, AppSettings())

@@ -879,6 +879,21 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 title = video.meta.siteName.ifBlank { video.meta.title },
                 onSaid = { message -> scope.launch { snackbar.showSnackbar(message) } },
                 onDismiss = { heldPicture = null },
+                highlighted = imageUrls[held]?.let { Highlights.ofPicture(video.highlights, it) } != null,
+                onHighlight = imageUrls[held]?.let { url -> {
+                    val words = doc?.words.orEmpty()
+                    val had = Highlights.ofPicture(video.highlights, url)
+                    if (had != null) editingId = had.id
+                    else if (words.isNotEmpty()) {
+                        // The picture's place is the first word after it.
+                        val after = words.indexOfFirst { it.charStart > held }.let { if (it < 0) words.lastIndex else it }
+                        val next = Highlights.addPicture(video.highlights, words, url, after, settings.highlightColor)
+                        app.library.edit(videoId) { it.copy(highlights = next) }
+                        val made = Highlights.ofPicture(next, url)
+                        editingId = made?.id
+                        justMade = made?.id
+                    }
+                } },
             )
         }
 
