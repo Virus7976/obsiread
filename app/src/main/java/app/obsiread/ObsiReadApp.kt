@@ -616,17 +616,25 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         return (frac * total).toInt().coerceIn(0, total - 1)
     }
 
-    /** Books made by an older book reader, and with no highlights yet, are read again from their file. */
+    /**
+     * Books made by an older book reader are read again from their file. A book with highlights is only
+     * changed when its words come out the same, so no highlight moves.
+     */
     private suspend fun upgradeBooks() {
         library.articles.value.filter {
-            it.highlights.isEmpty() && (it.meta.isBook && it.meta.bookVer < app.obsiread.data.DocStore.BOOK_VER ||
-                it.meta.doc && it.meta.docExt.lowercase() in setOf("md", "markdown") && it.meta.bookVer < app.obsiread.data.DocStore.NOTE_VER)
+            it.meta.isBook && it.meta.bookVer < app.obsiread.data.DocStore.BOOK_VER ||
+                it.highlights.isEmpty() && it.meta.doc && it.meta.docExt.lowercase() in setOf("md", "markdown") && it.meta.bookVer < app.obsiread.data.DocStore.NOTE_VER
         }.forEach { a ->
             runCatching {
                 val entry = withContext(Dispatchers.Default) {
                     app.obsiread.data.DocStore.entry(this@ObsiReadApp, a.meta.id, a.meta.docExt, a.meta.title, a.meta.url)
                 } ?: return@runCatching
                 val (meta, html) = entry
+                if (a.highlights.isNotEmpty() && meta.words != a.meta.words) {
+                    // Different words: keep the old text, and do not try again.
+                    library.edit(a.meta.id) { it.copy(meta = it.meta.copy(bookVer = meta.bookVer)) }
+                    return@runCatching
+                }
                 library.saveBody(a.meta.id, html)
                 // A book read again keeps its place: every place moves by its share of the way through.
                 library.edit(a.meta.id) {

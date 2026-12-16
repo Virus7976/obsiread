@@ -1,5 +1,6 @@
 package app.obsiread.ui
 
+import app.obsi.core.data.Epub.LINK as BOOK_LINK
 import app.obsi.core.ui.ColourGuideMenuItem
 import app.obsi.core.ui.ColourPicker
 import app.obsi.core.ai.HighlightContext
@@ -542,6 +543,14 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                                     h != null -> { editingId = h.id; tv.startResize(h.id, h.w0..h.w1); true }
                                     // A tap beside it puts it away.
                                     editingId != null -> { editingId = null; true }
+                                    // A link inside the book goes to its place. One to a page the text does not hold,
+                                    // like a contents page left out of the reading order, opens Contents.
+                                    link != null && link.href.startsWith(BOOK_LINK) -> {
+                                        val to = link.href.removePrefix(BOOK_LINK)
+                                        val w = b.anchorWord(to).takeIf { it >= 0 } ?: b.anchorWord(to.substringBefore('#'))
+                                        if (w >= 0) goWord(w) else showContents = true
+                                        true
+                                    }
                                     link != null -> { if (settings.linksInApp) peekUrl = link.href else openLink(link.href); true }
                                     settings.tapForBars -> { headerHidden = !headerHidden; true }
                                     else -> true
@@ -690,6 +699,13 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 place = placeHead, summary = contentsSummary(spot, video.meta.words, video.highlights.size, video.bookmarks.size),
                 highlights = perHead,
                 onGoPlace = if (spot > 0 && placeHead != hereHead) ({ showContents = false; goWord(spot) }) else null,
+                onFindText = { q ->
+                    showContents = false
+                    searching = true
+                    query = q
+                    matchCount = tview?.search(q) ?: 0
+                    matchAt = if (matchCount > 0) 0 else -1
+                },
             ) { h ->
                 showContents = false
                 tview?.scrollToWord(h.word)
