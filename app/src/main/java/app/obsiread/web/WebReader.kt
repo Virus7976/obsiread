@@ -153,7 +153,15 @@ class WebReader(private val context: Context) {
     class Check : IOException("This site wants to check that you are a person.")
 
     @SuppressLint("SetJavaScriptEnabled")
-    suspend fun read(url: String, timeoutMs: Long = 30_000): String = withContext(Dispatchers.Main) {
+    suspend fun read(url: String, timeoutMs: Long = 30_000): String = try {
+        readNow(url, timeoutMs)
+    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        // Said in plain words, not as "Timed out waiting for 30000 ms".
+        throw IOException(WebWords.TOO_LONG)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private suspend fun readNow(url: String, timeoutMs: Long): String = withContext(Dispatchers.Main) {
         val view = WebView(context.applicationContext)
         try {
             setUp(view)
@@ -188,7 +196,7 @@ class WebReader(private val context: Context) {
     private fun watch(view: WebView, failed: Array<Throwable?>) {
         view.webViewClient = object : WebViewClient() {
             override fun onReceivedError(v: WebView, req: WebResourceRequest, err: WebResourceError) {
-                if (req.isForMainFrame) failed[0] = IOException("The page did not load: ${err.description}.")
+                if (req.isForMainFrame) failed[0] = WebWords.net(err.description?.toString())
             }
 
             override fun onReceivedHttpError(v: WebView, req: WebResourceRequest, res: android.webkit.WebResourceResponse) {

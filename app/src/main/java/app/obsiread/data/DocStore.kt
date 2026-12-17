@@ -26,8 +26,19 @@ object DocStore {
         return last.substringAfterLast('.', "").lowercase().let { if (it.length in 1..5 && it.all { c -> c.isLetterOrDigit() }) it else "" }
     }
 
-    /** True when the address names a document this app can read. */
-    fun looksLikeDoc(url: String): Boolean = ext(url) in Docs.known
+    /**
+     * True when a web address names a document this app can read. A page that ends in .html (as many news
+     * sites do), or a code file, is read as a web page, not downloaded.
+     */
+    fun looksLikeDoc(url: String): Boolean = isWebDoc(ext(url))
+
+    /** The types a web link is downloaded as a file for. Pages and code files are read as web pages. */
+    fun isWebDoc(ext: String): Boolean = ext in Docs.known && ext !in notWebDocs
+
+    private val notWebDocs = setOf(
+        "html", "htm", "xhtml", "php", "asp", "aspx", "jsp",
+        "js", "css", "json", "xml", "py", "kt", "java", "c", "cpp", "cs", "sh", "yaml", "yml", "log",
+    )
 
     /** A document's name for the library: the last part of the address without its type. */
     fun title(url: String, ext: String = ext(url), fallback: String = "A document"): String {
@@ -61,10 +72,42 @@ object DocStore {
         val ext = ext(shownName.orEmpty())
         val name = (shownName ?: "A document").substringAfterLast('/').substringAfterLast(':')
             .let { if (ext.isNotEmpty()) it.substringBeforeLast('.', it) else it }.trim().ifBlank { "A document" }
-        val id = idOf(context, uri, name)
-        copy(context, uri, id, ext) ?: return null
-        return Triple(id, name, ext)
+        // Copied first, then named by what is in it, so the same file picked twice (or from two places) is one book.
+        val tmp = File(dir(context), ".incoming-" + System.nanoTime())
+        try {
+            runCatching { context.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { input.copyTo(it) } } }
+            if (tmp.length() <= 0) return null
+            val id = contentId(name, tmp)
+            val target = target(context, id, ext)
+            if (target.length() == tmp.length()) return Triple(id, name, ext)
+            target.delete()
+            if (!tmp.renameTo(target)) { tmp.copyTo(target, overwrite = true) }
+            return Triple(id, name, ext).takeIf { target.length() > 0 }
+        } finally {
+            tmp.delete()
+        }
     }
+
+    /** A file's id from what it holds: its name, its size and its first bytes. */
+    fun contentId(name: String, file: File): String {
+        val head = ByteArray(HEAD_BYTES)
+        val n = file.inputStream().use { input ->
+            var got = 0
+            while (got < head.size) { val r = input.read(head, got, head.size - got); if (r <= 0) break; got += r }
+            got
+        }
+        return contentId(name, file.length(), head.copyOf(n))
+    }
+
+    /** The same file always gets the same id, wherever it was picked from. */
+    fun contentId(name: String, size: Long, head: ByteArray): String {
+        val md = MessageDigest.getInstance("SHA-1")
+        md.update((name.trim().lowercase() + "\n" + size + "\n").toByteArray())
+        md.update(head)
+        return "f" + md.digest().take(8).joinToString("") { "%02x".format(it) }
+    }
+
+    private const val HEAD_BYTES = 64 * 1024
 
     /** Downloads a document from the web. Returns the file, or null when the server did not send it. */
     fun download(url: String, into: File, client: okhttp3.OkHttpClient): File? = runCatching {
@@ -85,14 +128,6 @@ object DocStore {
 
     /** The library id for a document from the web: the same address always gets the same name. */
     fun idForUrl(url: String): String = Clipper.idFor(Clipper.canonical(url))
-
-    private fun idOf(context: Context, uri: Uri, name: String): String = runCatching {
-        val length = context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: 0L
-        hash(uri.toString() + "\n" + name + "\n" + length)
-    }.getOrDefault(hash(uri.toString() + name))
-
-    private fun hash(s: String): String =
-        MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
 
     /**
      * The library entry for a document already in the folder: its details and the HTML the reader shows.

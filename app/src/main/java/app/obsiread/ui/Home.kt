@@ -124,6 +124,7 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 
 @Composable
 fun HomeScreen(
@@ -195,7 +196,15 @@ fun HomeScreen(
     val bookWork by app.bookWork.collectAsState()
     // New books in the folders you added come in once each time the app opens the tab.
     var booksChecked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(showBooks) { if (showBooks && !booksChecked) { booksChecked = true; app.rescanBookFolders() } }
+    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    LaunchedEffect(showBooks) {
+        if (showBooks && !booksChecked) {
+            booksChecked = true
+            // Said only when something came in or failed. A check that finds nothing stays quiet.
+            val r = app.rescanBookFolders()
+            if (r.added > 0 || r.failed.isNotEmpty()) snackbar.showSnackbar(r.said())
+        }
+    }
     OnChanged(tab) { query = ""; page = null }
     androidx.activity.compose.BackHandler(enabled = query.isNotEmpty() || page != null || (showLibrary && lib.deep) || (showBooks && books.deep)) {
         when {
@@ -210,13 +219,20 @@ fun HomeScreen(
     OnChanged("$tab|$query") { listState.scrollToItem(0) }
     var refreshing by remember { mutableStateOf(false) }
     val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
-    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    // Feed posts being read now. Their rows show a spinner, and a second tap does nothing.
+    var feedLoading by remember { mutableStateOf(emptySet<String>()) }
     // A post from a feed: read it into the library, then open it.
     fun openFeedItem(link: String) {
+        if (link in feedLoading || link in app.clipping.value) return
+        feedLoading = feedLoading + link
         scope.launch {
-            runCatching { app.addFromUrl(link) }
-                .onSuccess { id -> app.feeds.hide(link); onOpen(id) }
-                .onFailure { if (it is WebReader.Check) nav.openBrowser(link, CHECK_NOTE) else snackbar.showSnackbar(HttpWords.error(it, "Could not read that page.")) }
+            try {
+                runCatching { app.addFromUrl(link) }
+                    .onSuccess { id -> app.feeds.hide(link); onOpen(id) }
+                    .onFailure { if (it is WebReader.Check) nav.openBrowser(link, CHECK_NOTE) else snackbar.showSnackbar(HttpWords.error(it, "Could not read that page.")) }
+            } finally {
+                feedLoading = feedLoading - link
+            }
         }
     }
     // Every way of marking a video lands here, so each one can be undone the same way.
@@ -237,9 +253,19 @@ fun HomeScreen(
                 refreshing = true
                 settings.vaultFolders.keys.forEach { app.vaults.refresh(it, force = true) }
                 app.updates.check()
-                scope.launch { app.feeds.check(0) }
-                scope.launch { app.rescanBookFolders() }
-                scope.launch { kotlinx.coroutines.delay(900); refreshing = false }
+                scope.launch {
+                    // The spinner stays until the feeds and book folders are checked.
+                    val failedFeeds = async { runCatching { app.feeds.check(0) }.getOrDefault(0) }
+                    val books = async { runCatching { app.rescanBookFolders() }.getOrNull() }
+                    val bad = failedFeeds.await()
+                    val b = books.await()
+                    refreshing = false
+                    val said = listOfNotNull(
+                        b?.takeIf { it.added > 0 || it.failed.isNotEmpty() }?.said(),
+                        when (bad) { 0 -> null; 1 -> "1 feed could not be read."; else -> "$bad feeds could not be read." },
+                    )
+                    if (said.isNotEmpty()) snackbar.showSnackbar(said.joinToString(" "))
+                }
             },
             state = pullState,
             indicator = { PixelIndicator(pullState, refreshing, settings.pixelChar) },
@@ -374,7 +400,7 @@ fun HomeScreen(
             if (browsing && fresh.isNotEmpty()) {
                 item("feed-label") { SectionHeader("New from your feeds", fresh.size, always = true, limit = 3) { page = "feeds" } }
                 items(fresh.take(3), key = { "fd" + it.item.link }) { f ->
-                    FeedRow(f, { openFeedItem(f.item.link) }, { app.feeds.hide(f.item.link) })
+                    FeedRow(f, { openFeedItem(f.item.link) }, { app.feeds.hide(f.item.link) }, loading = f.item.link in feedLoading)
                 }
             }
             if (showLibrary && page != null) {
@@ -388,7 +414,7 @@ fun HomeScreen(
                     }
                     items(feedState.feeds, key = { "fl" + it.url }) { f -> FollowedRow(f) { app.feeds.unfollow(f.url) } }
                     if (fresh.isNotEmpty()) item("feeds-new") { SectionHeader("New posts", fresh.size, limit = Int.MAX_VALUE) {} }
-                    items(fresh, key = { "fp" + it.item.link }) { f -> FeedRow(f, { openFeedItem(f.item.link) }, { app.feeds.hide(f.item.link) }) }
+                    items(fresh, key = { "fp" + it.item.link }) { f -> FeedRow(f, { openFeedItem(f.item.link) }, { app.feeds.hide(f.item.link) }, loading = f.item.link in feedLoading) }
                 } else {
                     val list = pinned.filter { it.matchesQuery(query) }
                     if (list.isEmpty()) item("page-none") {

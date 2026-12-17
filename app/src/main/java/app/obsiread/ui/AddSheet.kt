@@ -95,19 +95,30 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
     var failedLink by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // The add goes on when the sheet is swiped away. Then it says how it went in a short message.
+    val open = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { open.set(false) } }
+    fun toast(text: String) = android.widget.Toast.makeText(ctx.applicationContext, text, android.widget.Toast.LENGTH_LONG).show()
 
     fun go(raw: String) {
         val link = Clipper.findUrl(raw.trim()) ?: raw.trim().takeIf { it.contains('.') && !it.contains(' ') }?.let { "https://$it" }
         if (link == null) { error = "That is not a web address."; return }
         error = null
         busy = true
-        scope.launch {
+        app.appScope.launch(kotlinx.coroutines.Dispatchers.Main) {
             runCatching { app.addFromUrl(link) }
-                .onSuccess { id -> onDismiss(); nav.openVideo(id) }
+                .onSuccess { id ->
+                    if (open.get()) { onDismiss(); nav.openVideo(id) }
+                    else toast("Added: " + (app.library.get(id)?.meta?.title ?: "the page"))
+                }
                 .onFailure {
                     // A "check you are a person" page: open the page so you can do the check. It saves by itself after.
-                    if (it is WebReader.Check) { onDismiss(); nav.openBrowser(link, CHECK_NOTE) }
-                    else { error = HttpWords.error(it, "Could not read that page."); failedLink = link }
+                    if (it is WebReader.Check) {
+                        if (open.get()) { onDismiss(); nav.openBrowser(link, CHECK_NOTE) }
+                        else toast("Could not add it. The site wants to check that you are a person.")
+                    }
+                    else if (open.get()) { error = HttpWords.error(it, "Could not read that page."); failedLink = link }
+                    else toast(HttpWords.error(it, "Could not read that page."))
                 }
             busy = false
         }
@@ -135,10 +146,14 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
         if (uri == null) return@rememberLauncherForActivityResult
         error = null
         busy = true
-        scope.launch {
-            runCatching { app.addDocFromUri(uri, fileName(ctx, uri)) }
-                .onSuccess { id -> onDismiss(); nav.openVideo(id) }
-                .onFailure { error = HttpWords.error(it, "Could not read that file.") }
+        val name = fileName(ctx, uri)
+        app.appScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            runCatching { app.addDocFromUri(uri, name) }
+                .onSuccess { id ->
+                    if (open.get()) { onDismiss(); nav.openVideo(id) }
+                    else toast("Added: " + (app.library.get(id)?.meta?.title ?: "the file"))
+                }
+                .onFailure { if (open.get()) error = HttpWords.error(it, "Could not read that file.") else toast(HttpWords.error(it, "Could not read that file.")) }
             busy = false
         }
     }

@@ -130,7 +130,6 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
             HitKind.Video -> nav.openVideo(h.videoId)
             HitKind.Highlight, HitKind.Text -> {
                 // Start the reader at the highlight. A video that is already playing is moved there now.
-                app.library.edit(h.videoId) { it.copy(positionSec = h.sec) }
                 app.pendingSeek.value = h.videoId to h.sec
                 nav.openVideo(h.videoId)
             }

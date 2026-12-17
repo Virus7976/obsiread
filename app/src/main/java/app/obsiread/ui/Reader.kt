@@ -246,9 +246,8 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     var showBright by remember { mutableStateOf(false) }
     var showStats by remember { mutableStateOf(false) }
     var showVocab by remember { mutableStateOf(false) }
-    var lookup by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var translate by remember { mutableStateOf<String?>(null) }
-    var coach by remember { mutableStateOf<Pair<CoachAsk, (Int, Int, Int) -> Unit>?>(null) }
+    // Look up, Translate, Search and Which colour? on picked words, the same in every Obsi reader.
+    val textTools = rememberTextTools()
     var speedFrom by remember { mutableStateOf<Int?>(null) }
     var paraFrom by remember { mutableStateOf<Int?>(null) }
     var autoOn by remember { mutableStateOf(false) }
@@ -260,7 +259,9 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     // True once the page has gone to where you were. Before that it reads as the top, which is not real.
     var settled by remember(videoId) { mutableStateOf(false) }
     ReaderBrightness(settings.readerBrightness)
-    ReadTimer({ lastMove }) { ms -> app.library.edit(videoId) { it.copy(readMs = it.readMs + ms) } }
+    // Time and place are kept in memory and written now and then, not on every stop (see Library.editSoon).
+    ReadTimer({ lastMove }) { ms -> app.library.editSoon(videoId) { it.copy(readMs = it.readMs + ms) } }
+    DisposableEffect(videoId) { onDispose { app.library.flush() } }
     LaunchedEffect(videoId) { if (video.startedAt == 0L) app.library.edit(videoId) { it.copy(startedAt = System.currentTimeMillis()) } }
     // Reading it to the end counts one read. While a big book is laid out the place is not real, so it waits.
     val readCount = remember(videoId) { ReadCounter(fromTop = video.placeWord <= 0) }
@@ -284,6 +285,11 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         }
     }
     val doc = built?.doc
+    // Search keeps this text's words as the reader numbers them, so a hit opens at the right word.
+    LaunchedEffect(built) {
+        val b = built ?: return@LaunchedEffect
+        withContext(Dispatchers.Default) { if (app.indexStale(videoId)) app.indexWords(videoId, b) }
+    }
     // Read off the main thread: it ran on every frame while the page was loading.
     val bodyMissing by produceState(false, videoId, reloads) { value = withContext(Dispatchers.IO) { app.library.bodyVersion(videoId) == null && app.library.loadBody(videoId) == null } }
     val colors = remember(doc, video.highlights) { doc?.let { Highlights.colorByWord(it.words, video.highlights) } }
@@ -390,11 +396,14 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
             if (f >= 0f && readCount.at(f.toDouble())) app.library.edit(videoId) { it.copy(reads = it.reads + 1) }
         }
     }
-    LaunchedEffect(atWord) {
+    // Opened at a highlight or a search hit: that is not where you are reading. The place is not saved
+    // until you move the page yourself.
+    var seekHold by remember(videoId) { mutableStateOf(app.pendingSeek.value?.first == videoId) }
+    LaunchedEffect(atWord, seekHold) {
         // While a big book is laid out, the screen says it is at the top. That is never saved.
-        if (atWord < 0 || measuring) return@LaunchedEffect
+        if (atWord < 0 || measuring || seekHold) return@LaunchedEffect
         delay(700)
-        app.library.edit(videoId) { it.copy(positionSec = atWord.toDouble(), playedAt = System.currentTimeMillis()) }
+        app.library.editSoon(videoId) { it.copy(positionSec = atWord.toDouble(), playedAt = System.currentTimeMillis()) }
     }
     // The auto bookmark: where you were really reading. It is shown in Bookmarks.
     // ReadingPlace judges each screen by how long you stayed on it, so looking around never moves it.
@@ -403,10 +412,10 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     fun keepPlace(next: ReadingPlace) {
         val moved = next.spot != place.spot
         place = next
-        if (moved && settings.autoBookmark) app.library.edit(videoId) { it.copy(readingSpot = next.spot) }
+        if (moved && settings.autoBookmark) app.library.editSoon(videoId) { it.copy(readingSpot = next.spot) }
     }
-    LaunchedEffect(atWord, settings.autoBookmark) {
-        if (atWord < 0 || measuring || !settings.autoBookmark) return@LaunchedEffect
+    LaunchedEffect(atWord, settings.autoBookmark, seekHold) {
+        if (atWord < 0 || measuring || !settings.autoBookmark || seekHold) return@LaunchedEffect
         val at = System.currentTimeMillis()
         delay(1_500) // still scrolling: wait until the page comes to rest
         keepPlace(place.settle(atWord, at))
@@ -439,6 +448,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     }
     fun goWord(w: Int) {
         val tv = tview ?: return
+        seekHold = false
         backTo = tv.progress()
         tv.scrollToWord(w)
     }
@@ -457,6 +467,32 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
             .putExtra(Intent.EXTRA_SUBJECT, video.meta.title)
             .putExtra(Intent.EXTRA_TEXT, video.meta.url)
         runCatching { ctx.startActivity(Intent.createChooser(send, null)) }
+    }
+    // A book or file whose own file is gone: pick it on the phone, and it is read again from there.
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching { app.replaceDocFile(videoId, uri) }
+                .onSuccess { reloads++; snackbar.showSnackbar("Read the file again.") }
+                .onFailure { snackbar.showSnackbar(HttpWords.error(it, "Could not read that file.")) }
+        }
+    }
+    /** Reads the page or file again. [done] is said when it worked. */
+    fun readAgain(done: String?) {
+        scope.launch {
+            runCatching { app.refresh(videoId) }
+                .onSuccess { reloads++; if (done != null) snackbar.showSnackbar(done) }
+                .onFailure { e ->
+                    when (e) {
+                        is WebReader.Check -> nav.openBrowser(video.meta.url, CHECK_NOTE)
+                        is app.obsiread.data.MissingFile -> {
+                            val r = snackbar.showSnackbar(e.message.orEmpty(), actionLabel = "Pick it", duration = androidx.compose.material3.SnackbarDuration.Long)
+                            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) pickFile.launch(arrayOf("*/*"))
+                        }
+                        else -> snackbar.showSnackbar(HttpWords.error(e, if (video.meta.doc) "Could not read the file." else "Could not read the page."))
+                    }
+                }
+        }
     }
 
     // The bars hide while you read. The status bar goes with them, so only the text is left.
@@ -535,6 +571,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                                 scope.launch { snackbar.showSnackbar("Reading place set") }
                             }
                             tv.onUserScroll = { dy, atTop ->
+                                seekHold = false
                                 if (atTop) headerHidden = false
                                 // Only a tap brings the bars back. Scrolling up never pops them in under your finger.
                                 else if (settings.hideBarsOnScroll && dy > 6) headerHidden = true
@@ -543,7 +580,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             tv.tapEdges = settings.tapToTurn
                             tv.paged = settings.pagedReading
                             // A page turn hides the bars, so the whole page shows.
-                            tv.onPageTurn = { headerHidden = true }
+                            tv.onPageTurn = { headerHidden = true; seekHold = false }
                             tv.onMoved = {
                                 lastMove = System.currentTimeMillis()
                                 progress = tv.progress()
@@ -553,10 +590,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             }
                             tv.onAutoScrollStop = { autoOn = false }
                             tv.onNote = { a, bb -> tv.onPaint(a, bb, settings.highlightColor) }
-                            tv.onLookUp = { text, sentence -> lookup = text to sentence }
-                            tv.onFindText = { q -> searching = true; query = q; matchCount = tv.search(q); matchAt = if (matchCount > 0) 0 else -1 }
-                            tv.onTranslate = { text -> translate = text }
-                            tv.onCoach = { a, bb, text, around -> coach = CoachAsk(a, bb, text, around) to { f, l, c -> tv.onPaint(f, l, c) } }
+                            textTools.attach(tv) { q -> searching = true; query = q; matchCount = tv.search(q); matchAt = if (matchCount > 0) 0 else -1 }
                             tv.onScrollDelta = {
                                 lastMove = System.currentTimeMillis()
                                 pageNow = tv.pageNow(); pageCount = tv.pageCount()
@@ -588,8 +622,14 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                                 }
                             }
                             tv.onPaint = { a, bb, color ->
-                                val next = Highlights.apply(video.highlights, d.words, d::plainText, a, bb, color, settings.highlightStyle) { x, y -> if (picturesOn) built?.let { ArticleDoc.picturesIn(it, x, y, tv.paintChars) }.orEmpty() else emptyList() }
-                                app.library.edit(videoId) { it.copy(highlights = next) }
+                                // Made on the library's own copy, so a change from sync or AI a moment ago is kept.
+                                val chars = tv.paintChars
+                                val style = settings.highlightStyle
+                                var next = video.highlights
+                                app.library.edit(videoId) { cur ->
+                                    next = Highlights.apply(cur.highlights, d.words, d::plainText, a, bb, color, style) { x, y -> if (picturesOn) ArticleDoc.picturesIn(b, x, y, chars) else emptyList() }
+                                    cur.copy(highlights = next)
+                                }
                                 // You highlight what you are reading.
                                 keepPlace(place.mark(minOf(a, bb)))
                                 app.settings.update { s -> s.copy(highlightColor = color) }
@@ -618,13 +658,9 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                     )
                 } else if (settled && built == null && bodyMissing) {
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("The text of this article is missing.", style = MaterialTheme.typography.bodyLarge)
+                        Text(if (video.meta.isBook) "The text of this book is missing." else if (video.meta.doc) "The text of this file is missing." else "The text of this article is missing.", style = MaterialTheme.typography.bodyLarge)
                         Spacer(Modifier.height(12.dp))
-                        Button(onClick = {
-                            scope.launch {
-                                runCatching { app.refresh(videoId) }.onSuccess { reloads++ }.onFailure { if (it is WebReader.Check) nav.openBrowser(video.meta.url, CHECK_NOTE) else snackbar.showSnackbar(HttpWords.error(it, "Could not read the page.")) }
-                            }
-                        }, shapes = ButtonDefaults.shapes()) { Text("Read the page again") }
+                        Button(onClick = { readAgain(null) }, shapes = ButtonDefaults.shapes()) { Text(if (video.meta.doc) "Read the file again" else "Read the page again") }
                     }
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
@@ -779,9 +815,11 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             QuickAction("reading", "Text", Icons.Rounded.TextFields, on = showReading, rowLabel = "Text and layout") { menu = false; showReading = true },
                             QuickAction("done", "Done", Icons.Rounded.TaskAlt, on = video.done) { app.setDone(videoId, !video.done) },
                             QuickAction("pictures", "Pictures", Icons.Rounded.Image, on = picturesOn) { togglePictures() },
+                        ) + (if (video.meta.url.isBlank()) emptyList() else listOf(
+                            // A book or file from the phone has no address to share or open.
                             QuickAction("share", "Share", Icons.Rounded.Share) { menu = false; share() },
                             QuickAction("web", "Web page", Icons.Rounded.OpenInNew) { menu = false; openLink(video.meta.url) },
-                        )
+                        ))
                         val thing = if (video.meta.isBook) "book" else if (video.meta.doc) "file" else "page"
                         val pages = listOf(
                             MenuPage("ways", "Ways to read") {
@@ -828,11 +866,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                                     leadingIcon = { Icon(Icons.Rounded.Refresh, null) },
                                     onClick = {
                                         menu = false
-                                        scope.launch {
-                                            runCatching { app.refresh(videoId) }
-                                                .onSuccess { reloads++; snackbar.showSnackbar(if (video.meta.doc) "Read the file again." else "Read the page again.") }
-                                                .onFailure { if (it is WebReader.Check) nav.openBrowser(video.meta.url, CHECK_NOTE) else snackbar.showSnackbar(HttpWords.error(it, "Could not read the page.")) }
-                                        }
+                                        readAgain(if (video.meta.doc) "Read the file again." else "Read the page again.")
                                     },
                                 )
                             },
@@ -910,8 +944,9 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                     else if (words.isNotEmpty()) {
                         // The picture's place is the first word after it.
                         val after = words.indexOfFirst { it.charStart > held }.let { if (it < 0) words.lastIndex else it }
-                        val next = Highlights.addPicture(video.highlights, words, url, after, settings.highlightColor)
-                        app.library.edit(videoId) { it.copy(highlights = next) }
+                        val color = settings.highlightColor
+                        var next = video.highlights
+                        app.library.edit(videoId) { cur -> next = Highlights.addPicture(cur.highlights, words, url, after, color); cur.copy(highlights = next) }
                         val made = Highlights.ofPicture(next, url)
                         editingId = made?.id
                         justMade = made?.id
@@ -922,8 +957,12 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
 
         // A PDF looked at as pages.
         if (showPages) {
-            val pdf = DocStore.file(ctx, videoId)
+            val pdf = remember(videoId) { DocStore.file(ctx, videoId) }
             if (pdf != null && pdf.exists()) PdfPagesDialog(pdf, video.meta.title, onClose = { showPages = false })
+            else LaunchedEffect(Unit) {
+                showPages = false
+                snackbar.showSnackbar("This file is not on this phone.")
+            }
         }
 
         if (measuring) Box(Modifier.align(Alignment.Center)) { LoadingIndicator() }
@@ -991,12 +1030,10 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 if (video.done) "Finished" to df.format(java.util.Date(video.doneAt)) else null,
             ), onDismiss = { showStats = false })
         }
-        lookup?.let { (word, sentence) ->
-            LookupSheet(word, sentence, video.meta.title, videoId, video.meta.lang.ifBlank { "en" },
-                onOpenUrl = { url -> lookup = null; if (settings.linksInApp) peekUrl = url else openLink(url) }, onDismiss = { lookup = null })
-        }
-        translate?.let { t -> TranslateSheet(t, onOpenUrl = { url -> translate = null; openLink(url) }, onDismiss = { translate = null }) }
-        coach?.let { (c, paint) -> ColourCoachSheet(c, onPaint = paint, onDismiss = { coach = null }) }
+        // A dictionary page opens in the link card when links open in the app. Google Translate always opens in the browser.
+        TextToolsSheets(textTools, video.meta.title, videoId, video.meta.lang, onOpenUrl = { url ->
+            if (settings.linksInApp && !url.contains("translate.google")) peekUrl = url else openLink(url)
+        })
 
         // The link card goes over everything, the top bar too.
         LinkPeek(peekUrl, style.copy(topPx = -1), imageWidth, onClose = { peekUrl = null })
@@ -1010,7 +1047,8 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         speedFrom?.let { from ->
             val d = doc
             if (d != null) {
-                val words = remember(d) { d.words.map { d.text.substring(it.charStart, it.charEnd) } }
+                // Each word is cut from the text only when it shows, not the whole book at once.
+                val words = remember(d) { DocWords(d) }
                 SpeedReader(words, from, settings.speedReadWpm, onWpm = { w -> app.settings.update { it.copy(speedReadWpm = w) } }) { end ->
                     speedFrom = null
                     tview?.jumpToWord(end)
@@ -1053,10 +1091,19 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         settled = true
     }
 
-    if (showSave) {
+    // The note's text is made off the main thread: for a big book it takes a while.
+    val saveLines by produceState<String?>(null, showSave, videoId, reloads) {
+        value = null
+        if (showSave) value = withContext(Dispatchers.Default) { app.library.loadBody(videoId)?.let { Markdown.from(it) }.orEmpty() }
+    }
+    if (showSave && saveLines == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
+    }
+    val readyLines = saveLines
+    if (showSave && readyLines != null) {
         SaveSheet(
             video = video,
-            lines = remember(videoId, reloads) { app.library.loadBody(videoId)?.let { Markdown.from(it) }.orEmpty() },
+            lines = readyLines,
             onDismiss = { showSave = false },
             onDone = { message, ok ->
                 showSave = false

@@ -38,7 +38,36 @@ class Library(private val context: Context) :
         val mine = _state.value.associateBy { it.meta.id }
         val merged = list.map { theirs -> mine[theirs.meta.id]?.let { PlaceGuard.merge(it, theirs) } ?: theirs }
         _state.value = merged
-        persist(merged)
+        save()
+    }
+
+    private val soonScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val soonLock = Any()
+    /** A change kept in memory only, waiting for [flush]. */
+    @Volatile private var dirty = false
+    private var soonJob: kotlinx.coroutines.Job? = null
+
+    private fun save() {
+        dirty = false
+        persist(_state.value)
+    }
+
+    /**
+     * Like [edit], for changes that come often: your place and time spent reading. The change shows at once,
+     * but the whole library file is written at most every [SOON_MS], when you leave the reader, and when
+     * the app goes to the background ([flush]). Any other change writes it at once, this one included.
+     */
+    fun editSoon(id: String, block: (Article) -> Article) {
+        _state.update { list -> list.map { if (it.meta.id == id) PlaceGuard.keep(it, block(it)) else it } }
+        dirty = true
+        synchronized(soonLock) {
+            if (soonJob?.isActive != true) soonJob = soonScope.launch { kotlinx.coroutines.delay(SOON_MS); flush() }
+        }
+    }
+
+    /** Writes changes made with [editSoon] now. */
+    fun flush() {
+        if (dirty) save()
     }
 
     fun upsert(video: Article) {
@@ -47,18 +76,18 @@ class Library(private val context: Context) :
             val old = list.firstOrNull { it.meta.id == video.meta.id }
             listOf(PlaceGuard.keep(old, video).copy(updatedAt = System.currentTimeMillis())) + without
         }
-        persist(_state.value)
+        save()
     }
 
     /** Change one video in place without moving it to the top. */
     fun edit(id: String, block: (Article) -> Article) {
         _state.update { list -> list.map { if (it.meta.id == id) PlaceGuard.keep(it, block(it)) else it } }
-        persist(_state.value)
+        save()
     }
 
     fun remove(id: String) {
         _state.update { list -> list.filterNot { it.meta.id == id } }
-        persist(_state.value)
+        save()
         File(bodyDir(), "$id.html").delete()
         File(bodyDir(), "$id.html.bak").delete()
     }
@@ -75,6 +104,11 @@ class Library(private val context: Context) :
 
     /** The body file's size and time, which change when the body does. Null when there is none. Cheap: reads nothing. */
     fun bodyVersion(id: String): String? = File(bodyDir(), "$id.html").takeIf { it.isFile }?.let { "${it.length()}@${it.lastModified()}" }
+
+    companion object {
+        /** How long a place or reading time waits in memory before the library file is written. */
+        const val SOON_MS = 45_000L
+    }
 
     fun loadBody(id: String): String? = runCatching {
         StoreFiles.read(File(bodyDir(), "$id.html"), File(bodyDir(), "$id.html.bak")) { it }

@@ -35,12 +35,12 @@ fun ago(ms: Long, now: Long = System.currentTimeMillis()): String {
     }
 }
 
-/** One new post from a feed. A tap reads it into the library. The cross hides it. */
+/** One new post from a feed. A tap reads it into the library; [loading] shows while it is read. The cross hides it. */
 @Composable
-fun FeedRow(f: FreshItem, onOpen: () -> Unit, onHide: () -> Unit) {
+fun FeedRow(f: FreshItem, onOpen: () -> Unit, onHide: () -> Unit, loading: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen).heightIn(min = 56.dp).padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().clickable(enabled = !loading, onClick = onOpen).heightIn(min = 56.dp).padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -50,7 +50,8 @@ fun FeedRow(f: FreshItem, onOpen: () -> Unit, onHide: () -> Unit) {
                 style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        IconButton(onClick = onHide) { Icon(Icons.Rounded.Close, "Hide", Modifier.size(18.dp), tint = scheme.onSurfaceVariant) }
+        if (loading) androidx.compose.material3.LoadingIndicator(Modifier.padding(horizontal = 6.dp).size(36.dp))
+        else IconButton(onClick = onHide) { Icon(Icons.Rounded.Close, "Hide", Modifier.size(18.dp), tint = scheme.onSurfaceVariant) }
     }
 }
 

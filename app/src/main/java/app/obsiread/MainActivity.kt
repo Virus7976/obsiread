@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import app.obsiread.data.Clipper
 import app.obsiread.ui.AppRoot
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -47,6 +48,12 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
         app.obsi.core.ui.ReaderKeys.handle(event) || super.dispatchKeyEvent(event)
 
+    /** Your place and reading time wait in memory. Going to the background writes them. */
+    override fun onPause() {
+        super.onPause()
+        (application as ObsiReadApp).library.flush()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -58,8 +65,18 @@ class MainActivity : ComponentActivity() {
 
     /** Reads a PDF another app shared, then opens it. A file that cannot be read says why. */
     private fun addDoc(app: ObsiReadApp, uri: android.net.Uri) {
+        val name = fileName(uri)
+        // A row that is still loading shows while it is read: a big book takes a while.
+        val key = name ?: "A file"
+        val book = name?.endsWith(".epub", true) == true
         app.appScope.launch {
-            runCatching { app.addDocFromUri(uri, fileName(uri)) }
+            app.clipping.update { it + (key to "Reading the file…") }
+            if (book) app.bookWork.value = "Reading the book…"
+            runCatching { app.addDocFromUri(uri, name) }
+                .also {
+                    app.clipping.update { it - key }
+                    if (book) app.bookWork.value = null
+                }
                 .onSuccess { id -> app.openItem.value = id to -1.0 }
                 .onFailure { e ->
                     val said = HttpWords.error(e, "Could not read that file.")

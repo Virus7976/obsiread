@@ -417,20 +417,31 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
         onDismiss()
         app.appScope.launch {
             var ok = 0
+            var already = 0
             val bad = ArrayList<String>()
-            // A .zip of books is opened, and each book in it is added.
-            val picked = uris.flatMap { u ->
-                val name = runCatching { androidx.documentfile.provider.DocumentFile.fromSingleUri(app, u)?.name }.getOrNull()
-                if (name?.endsWith(".zip", true) == true) runCatching { app.unzipBooks(u) }.getOrElse { bad += name; emptyList() }
-                else listOf(u to name)
+            // A .zip of books is opened, and each book in it is added. Its copies are deleted after.
+            val zipDirs = ArrayList<java.io.File>()
+            try {
+                val picked = uris.flatMap { u ->
+                    val name = runCatching { androidx.documentfile.provider.DocumentFile.fromSingleUri(app, u)?.name }.getOrNull()
+                    if (name?.endsWith(".zip", true) == true) {
+                        val dir = app.zipDir().also { zipDirs += it }
+                        runCatching { app.unzipBooks(u, dir) }.getOrElse { bad += name; emptyList() }
+                    } else listOf(u to name)
+                }
+                picked.forEachIndexed { i, (u, name) ->
+                    app.bookWork.value = "Adding ${i + 1} of ${picked.size} books…"
+                    runCatching { app.addDocFrom(u, name) }
+                        .onSuccess { (_, isNew) -> if (isNew) ok++ else already++ }
+                        .onFailure { bad += (name ?: "A file") }
+                }
+            } finally {
+                app.bookWork.value = null
+                zipDirs.forEach { it.deleteRecursively() }
             }
-            picked.forEachIndexed { i, (u, name) ->
-                app.bookWork.value = "Adding ${i + 1} of ${picked.size} books…"
-                if (runCatching { app.addDocFromUri(u, name) }.isSuccess) ok++ else bad += (name ?: "A file")
-            }
-            app.bookWork.value = null
             Reports.show(Report.build(if (ok > 0) "Books added" else "No books added") {
                 line(ok, Report.Kind.Done) { "Added ${Report.count(it, "book")}." }
+                line(already, Report.Kind.Same) { "${Report.count(it, "book")} already in your library." }
                 bad.take(8).forEach { failed("$it could not be read.") }
                 if (bad.size > 8) failed("${bad.size - 8} more could not be read.")
             })
@@ -441,12 +452,17 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
         onDismiss()
         app.appScope.launch {
             val r = runCatching { app.addBookFolder(tree) }
-            val n = r.getOrDefault(0)
+            val n = r.getOrNull()
             Reports.show(Report.build("Book folder") {
                 when {
-                    r.isFailure -> failed("Could not read that folder.")
-                    n == 0 -> same("No new books in that folder.")
-                    else -> done("Added ${Report.count(n, "book")}.")
+                    n == null || n.unreadFolders > 0 -> failed("Could not read that folder.")
+                    n.added == 0 && n.already == 0 && n.failed.isEmpty() -> same("No new books in that folder.")
+                    else -> {
+                        line(n.added, Report.Kind.Done) { "Added ${Report.count(it, "book")}." }
+                        line(n.already, Report.Kind.Same) { "${Report.count(it, "book")} already in your library." }
+                        n.failed.take(8).forEach { failed("$it could not be read.") }
+                        if (n.failed.size > 8) failed("${n.failed.size - 8} more could not be read.")
+                    }
                 }
                 done("New books put in this folder come in by themselves.")
             })
@@ -497,7 +513,7 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
                     folders.forEach { f ->
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(Uri.decode(f.lastPathSegment.orEmpty()).substringAfterLast(':').ifBlank { "A folder" }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            TextButton(onClick = { onDismiss(); app.appScope.launch { val n = app.rescanBookFolders(); onMessage(if (n == 0) "No new books." else "Added $n new book${if (n == 1) "" else "s"}.") } }) { Text("Check now") }
+                            TextButton(onClick = { onDismiss(); app.appScope.launch { onMessage(app.rescanBookFolders().said()) } }) { Text("Check now") }
                             TextButton(onClick = { app.forgetBookFolder(f); onDismiss(); onMessage("That folder is no longer checked. Its books stay.") }) { Text("Stop") }
                         }
                     }

@@ -1,6 +1,7 @@
 package app.obsiread.ui
 
 import app.obsiread.web.WebReader
+import app.obsiread.web.WebWords
 import app.obsi.core.ui.WhatsNewAfterUpdate
 import app.obsi.core.ui.ObsiOnLeave
 import app.obsi.core.ui.Onboarding as ObsiOnboarding
@@ -122,8 +123,12 @@ fun AppRoot(app: ObsiReadApp, incomingLink: String?, onLinkConsumed: () -> Unit)
                     runCatching { app.addFromUrl(link) }
                         .onSuccess { id -> nav.openVideo(id) }
                         .onFailure { e ->
-                            if (e is WebReader.Check) nav.openBrowser(link, CHECK_NOTE)
-                            else nav.openBrowser(link, (e.message ?: "Could not read it by itself.") + " Sign in or wait for the page, then tap Read this page.")
+                            when {
+                                e is WebReader.Check -> nav.openBrowser(link, CHECK_NOTE)
+                                // Offline, the browser cannot show it either.
+                                WebWords.offline(e) -> toast(HttpWords.error(e, "Could not read that page."))
+                                else -> nav.openBrowser(link, HttpWords.error(e, "Could not read it by itself."))
+                            }
                         }
                 }
             }

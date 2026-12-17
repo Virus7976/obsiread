@@ -24,7 +24,6 @@ fun HighlightsScreen(onBack: () -> Unit) {
         place = { src, h -> Place.label(h.startSec, items.firstOrNull { it.meta.id == src.id }?.meta?.words ?: 0) },
         page = { src, h -> items.firstOrNull { it.meta.id == src.id }?.let { app.pageOf(it, h) } },
         onOpen = { id, h ->
-            app.library.edit(id) { it.copy(positionSec = h.startSec) }
             app.pendingSeek.value = id to h.startSec
             nav.openVideo(id)
         },

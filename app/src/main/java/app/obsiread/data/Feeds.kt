@@ -201,17 +201,23 @@ class FeedStore(context: Context) : JsonFileStore<FeedState>(File(context.filesD
         persist(_state.value)
     }
 
-    /** Reads each feed again, when it was last read more than [olderThanMs] ago. A feed that fails keeps its old posts. */
-    suspend fun check(olderThanMs: Long = 30 * 60_000L) {
+    /**
+     * Reads each feed again, when it was last read more than [olderThanMs] ago. A feed that fails keeps its
+     * old posts. Returns how many feeds could not be read.
+     */
+    suspend fun check(olderThanMs: Long = 30 * 60_000L): Int {
         val now = System.currentTimeMillis()
+        var failed = 0
         for (f in _state.value.feeds) {
             if (now - f.checkedAt < olderThanMs) continue
-            val parsed = runCatching { FeedParser.parse(get(f.url).second, f.url) }.getOrNull() ?: continue
+            val parsed = runCatching { FeedParser.parse(get(f.url).second, f.url) }.getOrNull()
+            if (parsed == null) { failed++; continue }
             val known = parsed.items.map { it.link }.toSet()
             val items = (parsed.items + f.items.filterNot { it.link in known }).take(MAX_ITEMS)
             _state.update { s -> s.copy(feeds = s.feeds.map { if (it.url == f.url) it.copy(items = items, checkedAt = now) else it }) }
         }
         persist(_state.value)
+        return failed
     }
 
     companion object {

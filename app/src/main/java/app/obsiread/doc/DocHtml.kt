@@ -26,6 +26,7 @@ object DocHtml {
         return when (ext) {
             in images -> "<img class=solo src=\"${android.net.Uri.fromFile(file)}\">"
             "md", "markdown" -> markdown(file.readText())
+            "html", "htm", "xhtml" -> webPage(file.readText())
             "csv" -> table(file.readLines().map { splitCsv(it, ',') })
             "tsv" -> table(file.readLines().map { it.split('\t') })
             "docx" -> docx(file)
@@ -59,6 +60,18 @@ th{text-align:left}
 blockquote{border-left:3px solid $line;margin:0;padding-left:12px;opacity:.85}
 a{color:#B39DFF}
 </style></head><body>$body</body></html>"""
+    }
+
+    /**
+     * A web page saved on the phone: its readable part, without scripts, menus and forms.
+     * The main article is used when the page marks one. Null when nothing readable is left.
+     */
+    fun webPage(html: String): String? {
+        val doc = org.jsoup.Jsoup.parse(html)
+        doc.select("script, style, noscript, template, iframe, form, button, input, select, nav, header, footer, aside, svg").remove()
+        val main = doc.selectFirst("article") ?: doc.selectFirst("main") ?: doc.body() ?: return null
+        if (main.text().isBlank() && main.select("img").isEmpty()) return null
+        return main.html()
     }
 
     fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
