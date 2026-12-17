@@ -20,7 +20,8 @@ import org.junit.Test
 /**
  * Notes in people's vaults are updated in place, so a note built for an article or a book must come out
  * exactly as the app wrote it before the note code moved into core. The golden files were made by the old
- * app code. GOLDEN_WRITE=1 writes them again (only after a change to the note format is meant).
+ * app code. Its ids are its own: NoteBuilder keeps comment links and chapters by id across tests.
+ * GOLDEN_WRITE=1 writes them again (only after a change to the note format is meant).
  */
 class NoteGoldenTest {
     private val base = ClipperImport.apply(File("src/main/assets/default_clipper_settings.json").readText(), AppSettings())
@@ -37,11 +38,11 @@ class NoteGoldenTest {
         Highlight("e", 13.0, 14.0, "the context one", about = "Said right after\nthe break."),
     )
     private val web = Article(
-        ArticleMeta("web00000001", "Eugenics \"debate\"", "Destiny", "First line.\nSecond line.", "2021-06-04", url = "https://site.test/a-b?x=1#top", site = "Site", image = "https://site.test/i.png", words = 1234, lang = "en"),
+        ArticleMeta("gweb0000001", "Eugenics \"debate\"", "Destiny", "First line.\nSecond line.", "2021-06-04", url = "https://site.test/a-b?x=1#top", site = "Site", image = "https://site.test/i.png", words = 1234, lang = "en"),
         highlights = marks, tags = listOf("history", "talk"), category = "Debate",
     )
     private val book = Article(
-        ArticleMeta("book0000001", "A Book", "Someone", words = 16, doc = true, docExt = "epub"),
+        ArticleMeta("gbook000001", "A Book", "Someone", words = 16, doc = true, docExt = "epub"),
         highlights = listOf(
             Highlight("h2", 12.0, 13.0, "seven eight", w0 = 12, w1 = 13, note = "chapter two note"),
             Highlight("h1", 3.0, 9.0, "two three four five after the", w0 = 3, w1 = 9),
@@ -52,8 +53,8 @@ class NoteGoldenTest {
     private val articleMd = "# Heading\n\nSome article text."
 
     init {
-        NoteBuilder.vocab = { listOf(VocabWord("eugenics", context = "the eugenics\ndebate", sourceId = "web00000001", meaning = "a bad idea", addedAt = 5L), VocabWord("other", sourceId = "zzz", addedAt = 6L)) }
-        NoteBuilder.bodyOf = { id -> if (id == "web00000001") webHtml else if (id == "book0000001") bookHtml else null }
+        NoteBuilder.vocab = { listOf(VocabWord("eugenics", context = "the eugenics\ndebate", sourceId = "gweb0000001", meaning = "a bad idea", addedAt = 5L), VocabWord("other", sourceId = "zzz", addedAt = 6L)) }
+        NoteBuilder.bodyOf = { id -> if (id == "gweb0000001") webHtml else if (id == "gbook000001") bookHtml else null }
     }
     @After fun reset() { NoteBuilder.vocab = { emptyList() }; NoteBuilder.bodyOf = { null } }
 

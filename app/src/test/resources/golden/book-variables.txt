@@ -46,4 +46,4 @@ domain =
 site = 
 language = 
 words = 16
-id = book0000001
+id = gbook000001

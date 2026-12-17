@@ -76,4 +76,4 @@ domain = site.test
 site = Site
 language = en
 words = 1234
-id = web00000001
+id = gweb0000001
