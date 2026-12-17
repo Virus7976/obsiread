@@ -958,7 +958,15 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         // A PDF looked at as pages.
         if (showPages) {
             val pdf = remember(videoId) { DocStore.file(ctx, videoId) }
-            if (pdf != null && pdf.exists()) PdfPagesDialog(pdf, video.meta.title, onClose = { showPages = false })
+            if (pdf != null && pdf.exists()) PdfPagesDialog(
+                pdf, video.meta.title, onClose = { showPages = false }, articleId = videoId, built = built,
+                // A highlight's note is written in the reader: back to the text, at the highlight, with its note bar open.
+                onNote = { h ->
+                    showPages = false
+                    editingId = h.id
+                    if (h.w0 >= 0) tview?.scrollToWord(h.w0)
+                },
+            )
             else LaunchedEffect(Unit) {
                 showPages = false
                 snackbar.showSnackbar("This file is not on this phone.")

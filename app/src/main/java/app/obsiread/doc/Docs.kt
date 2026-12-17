@@ -1,8 +1,6 @@
 package app.obsiread.doc
 
-import android.os.Build
-import android.os.ParcelFileDescriptor
-import android.graphics.pdf.PdfRenderer
+import app.obsi.core.doc.DocHtml
 import app.obsiread.pdf.PdfText
 import java.io.File
 import java.util.zip.ZipFile
@@ -50,48 +48,13 @@ object Docs {
         return sniffText(file)?.let { paragraphs(it) }
     }
 
-    /** True when this file can be looked at as pages, as it was made. */
-    fun hasPages(ext: String): Boolean = ext.lowercase() == "pdf" && Build.VERSION.SDK_INT >= 35
+    /** True when this file can be looked at as pages, as it was made. Every phone can draw a PDF's pages. */
+    fun hasPages(ext: String): Boolean = ext.lowercase() == "pdf"
 
     // ---------- plain text into paragraphs ----------
 
-    /**
-     * Plain text as paragraphs. A blank line starts a new one. With [joinLines] (PDF text), lines that run
-     * on are joined, and a word broken with a hyphen at the end of a line is put back together.
-     */
-    fun paragraphs(text: String, joinLines: Boolean = false): String {
-        val lines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n').map { it.trimEnd() }
-        val out = StringBuilder()
-        val para = StringBuilder()
-        val longest = lines.map { it.trim().length }.sorted().let { if (it.isEmpty()) 0 else it[(it.size * 0.8).toInt().coerceAtMost(it.lastIndex)] }
-        fun flush() {
-            val t = para.toString().trim()
-            if (t.isNotEmpty()) {
-                val bullet = Regex("""^([•●▪◦‣\-–*]|\d{1,3}[.)])\s+""").find(t)
-                if (bullet != null) out.append("<ul><li>").append(DocHtml.esc(t.substring(bullet.range.last + 1))).append("</li></ul>")
-                else out.append("<p>").append(DocHtml.esc(t)).append("</p>")
-            }
-            para.setLength(0)
-        }
-        for (raw in lines) {
-            val line = raw.trim()
-            if (line.isEmpty()) { flush(); continue }
-            val startsItem = Regex("""^([•●▪◦‣\-–*]|\d{1,3}[.)])\s+""").containsMatchIn(line)
-            if (startsItem) flush()
-            if (!joinLines) {
-                if (para.isNotEmpty()) para.append(' ')
-                para.append(line)
-                continue
-            }
-            if (para.isEmpty()) para.append(line)
-            else if (para.endsWith("-") && line.firstOrNull()?.isLowerCase() == true) { para.setLength(para.length - 1); para.append(line) }
-            else { para.append(' ').append(line) }
-            // A short line that ends a sentence ends the paragraph.
-            if (line.length < longest * 0.7 && line.last() in ".!?:\"”") flush()
-        }
-        flush()
-        return out.toString()
-    }
+    /** Plain text as paragraphs; see the core's [app.obsi.core.doc.PdfHtml.paragraphs]. */
+    fun paragraphs(text: String, joinLines: Boolean = false): String = app.obsi.core.doc.PdfHtml.paragraphs(text, joinLines)
 
     // ---------- old and unknown files ----------
 
