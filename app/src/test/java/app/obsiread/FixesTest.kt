@@ -6,7 +6,7 @@ import app.obsi.core.data.Word
 import app.obsiread.data.DocStore
 import app.obsiread.data.FolderScan
 import app.obsiread.data.Reread
-import app.obsiread.doc.DocHtml
+import app.obsi.core.doc.DocHtml
 import app.obsiread.ui.DocWords
 import app.obsiread.web.WebWords
 import org.junit.Assert.assertEquals
