@@ -108,6 +108,8 @@ data class Article(
     val earlierPlaces: List<app.obsi.core.data.Bookmark> = emptyList(),
     /** Pictures on or off in this one. Null: as set in Settings. */
     val showPictures: Boolean? = null,
+    /** How many times you read it to the end. */
+    val reads: Int = 0,
 ) {
     /** Pictures on or off here: this one's own choice, else the one in Settings. */
     fun picturesOn(settings: app.obsi.core.data.AppSettings): Boolean = showPictures ?: settings.showPictures

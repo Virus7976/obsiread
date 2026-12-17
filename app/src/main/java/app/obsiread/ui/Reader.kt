@@ -1,5 +1,6 @@
 package app.obsiread.ui
 
+import app.obsi.core.data.ReadCounter
 import app.obsi.core.data.Epub.LINK as BOOK_LINK
 import app.obsi.core.ui.ColourGuideMenuItem
 import app.obsi.core.ui.ColourPicker
@@ -256,9 +257,13 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     var pageNow by remember(videoId) { mutableIntStateOf(0) }
     var pageCount by remember(videoId) { mutableIntStateOf(0) }
     var measuring by remember(videoId) { mutableStateOf(false) }
+    // True once the page has gone to where you were. Before that it reads as the top, which is not real.
+    var settled by remember(videoId) { mutableStateOf(false) }
     ReaderBrightness(settings.readerBrightness)
     ReadTimer({ lastMove }) { ms -> app.library.edit(videoId) { it.copy(readMs = it.readMs + ms) } }
     LaunchedEffect(videoId) { if (video.startedAt == 0L) app.library.edit(videoId) { it.copy(startedAt = System.currentTimeMillis()) } }
+    // Reading it to the end counts one read. While a big book is laid out the place is not real, so it waits.
+    val readCount = remember(videoId) { ReadCounter(fromTop = video.placeWord <= 0) }
     val activity = remember(ctx) {
         var c: android.content.Context = ctx
         while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
@@ -380,6 +385,11 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     var progress by remember(videoId) { mutableStateOf(0f) }
     var atWord by remember(videoId) { mutableIntStateOf(-1) }
     var lookWord by remember(videoId) { mutableIntStateOf(-1) }
+    LaunchedEffect(videoId) {
+        androidx.compose.runtime.snapshotFlow { if (measuring || !settled) -1f else progress }.collect { f ->
+            if (f >= 0f && readCount.at(f.toDouble())) app.library.edit(videoId) { it.copy(reads = it.reads + 1) }
+        }
+    }
     LaunchedEffect(atWord) {
         // While a big book is laid out, the screen says it is at the top. That is never saved.
         if (atWord < 0 || measuring) return@LaunchedEffect
@@ -968,6 +978,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
             val wordsRead = (progress * video.meta.words).toInt()
             StatsSheet(video.meta.title, listOfNotNull(
                 "Read" to "${(progress * 100).toInt()}%",
+                if (video.reads > 0) "Times read" to "${video.reads}" else null,
                 "Time spent" to readTimeLabel(video.readMs),
                 if (minutes >= 2 && wordsRead > 0) "Your speed" to "${(wordsRead / minutes).toInt()} words a minute" else null,
                 "Left" to timeLeftLabel(progress, video.meta.words),
@@ -1025,6 +1036,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         settleText()
         tv.scrollToWord(p.second.toInt())
         app.pendingSeek.value = null
+        settled = true
     }
     // Coming back to an article: the page opens where you were, not at the top.
     var placed by remember(videoId) { mutableStateOf(false) }
@@ -1038,6 +1050,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         val at = video.positionSec.toInt()
         if (at > 0) tv.jumpToWord(at)
         progress = tv.progress()
+        settled = true
     }
 
     if (showSave) {

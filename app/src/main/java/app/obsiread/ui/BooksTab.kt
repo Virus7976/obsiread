@@ -1,5 +1,6 @@
 package app.obsiread.ui
 
+import app.obsi.core.data.readTimes
 import app.obsi.core.ui.ListRow
 import app.obsi.core.ui.GroupCard
 import app.obsi.core.ui.SheetHeader
@@ -343,7 +344,11 @@ fun BookCard(b: Article, modifier: Modifier, onOpen: (String) -> Unit, onMore: (
             }
         }
         Text(b.meta.title, Modifier.padding(top = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-        val under = listOfNotNull(b.meta.author.ifBlank { null }, if (p > 0.005f && !b.done) "${(p * 100).toInt()}%" else null).joinToString(" · ")
+        val under = listOfNotNull(
+            b.meta.author.ifBlank { null },
+            if (p > 0.005f && !b.done) "${(p * 100).toInt()}%" else null,
+            readTimes(b.reads).ifBlank { null },
+        ).joinToString(" · ")
         if (under.isNotBlank()) Text(under, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
