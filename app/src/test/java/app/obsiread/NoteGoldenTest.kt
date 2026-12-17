@@ -100,6 +100,8 @@ class NoteGoldenTest {
         val bold = "---\ntitle: x\n---\n\nmine\n\n$plain\n"
         val bm = Updater.merge(bold, bnote, book, arrow)
         check("book-merge", mask(bm.text) + "\n#" + bm.addedHighlights + "/" + bm.addedProps)
+        // A picture alone is found in the note by its picture, so a second update adds nothing (it was added every time).
+        assertEquals(false, Updater.merge(bm.text, bnote, book, arrow).changed)
     }
 
     @Test fun yaml() {

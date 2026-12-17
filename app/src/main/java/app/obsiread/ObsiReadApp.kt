@@ -990,13 +990,22 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     /** Saves a book or article's highlights to Obsidian by itself, at its first highlight, if that is switched on. */
     fun autoClip(id: String) {
         if (!settings.value.autoClip) return
+        val now = library.get(id)?.highlights ?: return
+        if (!autoSaves.begin(id, now)) return
         appScope.launch {
-            val message = runCatching { app.obsiread.obsidian.AutoClip.run(this@ObsiReadApp, id) }.getOrNull() ?: return@launch
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                android.widget.Toast.makeText(this@ObsiReadApp, message, android.widget.Toast.LENGTH_LONG).show()
+            val result = runCatching { app.obsiread.obsidian.AutoClip.run(this@ObsiReadApp, id) }
+            // Only a save that worked stops the next try. A failed one runs again at the next chance.
+            val again = autoSaves.end(id, now, result.isSuccess && app.obsiread.obsidian.AutoClip.worked(result.getOrNull()))
+            result.getOrNull()?.let { message ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    android.widget.Toast.makeText(this@ObsiReadApp, message, android.widget.Toast.LENGTH_LONG).show()
+                }
             }
+            if (again) autoClip(id)
         }
     }
+
+    private val autoSaves = app.obsi.core.obsidian.AutoSave.Guard()
 }
 
 /** The start of the file name of a cover you picked yourself. */
