@@ -1,0 +1,79 @@
+title = Eugenics "debate"
+url = https://site.test/a-b?x=1#top
+author = Destiny
+published = 2021-06-04
+date = 2026-01-02T03:04:05Z
+time = 2026-01-02T03:04:05Z
+description = First line.
+fullDescription = First line.
+Second line.
+content = > ==🔴genetics and poverty== [↗](https://site.test/a-b?x=1#:~:text=genetics%20and%20poverty)
+
+- a note on its own #song
+
+> ==🟡look at this chart== [↗](https://site.test/a-b?x=1#:~:text=look%20at%20this%20chart)
+
+![](https://x.test/a%20b.png)
+
+> ==🟢a brand new thought from a comment== [↗](https://www.reddit.com/r/x/comments/1/c/abc?context=3)
+
+my own
+note #idea #big-one
+
+> ==🟡the context one== [↗](https://site.test/a-b?x=1#:~:text=the%20context%20one)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+article = # Heading
+
+Some article text.
+fullContent = # Heading
+
+Some article text.
+highlights = > ==🔴genetics and poverty== [↗](https://site.test/a-b?x=1#:~:text=genetics%20and%20poverty)
+
+- a note on its own #song
+
+> ==🟡look at this chart== [↗](https://site.test/a-b?x=1#:~:text=look%20at%20this%20chart)
+
+![](https://x.test/a%20b.png)
+
+> ==🟢a brand new thought from a comment== [↗](https://www.reddit.com/r/x/comments/1/c/abc?context=3)
+
+my own
+note #idea #big-one
+
+> ==🟡the context one== [↗](https://site.test/a-b?x=1#:~:text=the%20context%20one)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+vocabulary = ## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+image = https://site.test/i.png
+favicon = https://site.test/favicon.ico
+minutes = 6
+readingTime = 6 min
+highlightCount = 5
+tags = history,talk
+category = Debate
+domain = site.test
+site = Site
+language = en
+words = 1234
+id = gweb0000001

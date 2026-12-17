@@ -1,0 +1,388 @@
+=== web arrow Big Idea
+---
+source: "https://site.test/a-b?x=1#top"
+author:
+  - "Destiny"
+published: 2021-06-04
+Big Idea:
+tags:
+---
+
+> ==🔴genetics and poverty== [↗](https://site.test/a-b?x=1#:~:text=genetics%20and%20poverty)
+
+- a note on its own #song
+
+> ==🟡look at this chart== [↗](https://site.test/a-b?x=1#:~:text=look%20at%20this%20chart)
+
+![](https://x.test/a%20b.png)
+
+> ==🟢a brand new thought from a comment== [↗](https://www.reddit.com/r/x/comments/1/c/abc?context=3)
+
+my own
+note #idea #big-one
+
+> ==🟡the context one== [↗](https://site.test/a-b?x=1#:~:text=the%20context%20one)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+
+[[TODAY]]
+
+--- override: V2 | A/B/My name
+---
+source: "Over"
+author:
+  - "Destiny"
+published: 2021-06-04
+Big Idea:
+tags:
+---
+
+> ==🔴genetics and poverty== [↗](https://site.test/a-b?x=1#:~:text=genetics%20and%20poverty)
+
+- a note on its own #song
+
+> ==🟡look at this chart== [↗](https://site.test/a-b?x=1#:~:text=look%20at%20this%20chart)
+
+![](https://x.test/a%20b.png)
+
+> ==🟢a brand new thought from a comment== [↗](https://www.reddit.com/r/x/comments/1/c/abc?context=3)
+
+my own
+note #idea #big-one
+
+> ==🟡the context one== [↗](https://site.test/a-b?x=1#:~:text=the%20context%20one)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+
+[[TODAY]]
+
+=== book arrow Big Idea
+---
+source:
+author:
+  - "Someone"
+published:
+Big Idea:
+tags:
+---
+
+- just a note
+
+> ==🟡two three four five after the== [Chapter 1 ↗]()
+
+![](https://x.test/p.png)
+
+> ==🟡seven eight== [Chapter 2 ↗]()
+
+chapter two note
+
+> ![](file:///pics/a%20b.png) [Chapter 2 ↗]()
+
+my note
+
+[[TODAY]]
+
+--- override: V2 | A/B/My name
+---
+source: "Over"
+author:
+  - "Someone"
+published:
+Big Idea:
+tags:
+---
+
+- just a note
+
+> ==🟡two three four five after the== [Chapter 1 ↗]()
+
+![](https://x.test/p.png)
+
+> ==🟡seven eight== [Chapter 2 ↗]()
+
+chapter two note
+
+> ![](file:///pics/a%20b.png) [Chapter 2 ↗]()
+
+my note
+
+[[TODAY]]
+
+=== web arrow Default
+---
+title: "Eugenics \"debate\""
+source: "https://site.test/a-b?x=1#top"
+author:
+  - "[[Destiny]]"
+published: 2021-06-04
+created: TODAY
+description: "First line."
+tags:
+  - "clippings"
+---
+
+> ==🔴genetics and poverty== [↗](https://site.test/a-b?x=1#:~:text=genetics%20and%20poverty)
+
+- a note on its own #song
+
+> ==🟡look at this chart== [↗](https://site.test/a-b?x=1#:~:text=look%20at%20this%20chart)
+
+![](https://x.test/a%20b.png)
+
+> ==🟢a brand new thought from a comment== [↗](https://www.reddit.com/r/x/comments/1/c/abc?context=3)
+
+my own
+note #idea #big-one
+
+> ==🟡the context one== [↗](https://site.test/a-b?x=1#:~:text=the%20context%20one)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+
+--- override: V2 | A/B/My name
+---
+title: "Over"
+source: "https://site.test/a-b?x=1#top"
+author:
+  - "[[Destiny]]"
+published: 2021-06-04
+created: TODAY
+description: "First line."
+tags:
+  - "clippings"
+---
+
+> ==🔴genetics and poverty== [↗](https://site.test/a-b?x=1#:~:text=genetics%20and%20poverty)
+
+- a note on its own #song
+
+> ==🟡look at this chart== [↗](https://site.test/a-b?x=1#:~:text=look%20at%20this%20chart)
+
+![](https://x.test/a%20b.png)
+
+> ==🟢a brand new thought from a comment== [↗](https://www.reddit.com/r/x/comments/1/c/abc?context=3)
+
+my own
+note #idea #big-one
+
+> ==🟡the context one== [↗](https://site.test/a-b?x=1#:~:text=the%20context%20one)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+
+=== book arrow Default
+---
+title: "A Book"
+source:
+author:
+  - "[[Someone]]"
+published:
+created: TODAY
+description:
+tags:
+  - "clippings"
+---
+
+- just a note
+
+> ==🟡two three four five after the== [Chapter 1 ↗]()
+
+![](https://x.test/p.png)
+
+> ==🟡seven eight== [Chapter 2 ↗]()
+
+chapter two note
+
+> ![](file:///pics/a%20b.png) [Chapter 2 ↗]()
+
+my note
+
+--- override: V2 | A/B/My name
+---
+title: "Over"
+source:
+author:
+  - "[[Someone]]"
+published:
+created: TODAY
+description:
+tags:
+  - "clippings"
+---
+
+- just a note
+
+> ==🟡two three four five after the== [Chapter 1 ↗]()
+
+![](https://x.test/p.png)
+
+> ==🟡seven eight== [Chapter 2 ↗]()
+
+chapter two note
+
+> ![](file:///pics/a%20b.png) [Chapter 2 ↗]()
+
+my note
+
+=== web timed Big Idea
+---
+source: "https://site.test/a-b?x=1#top"
+author:
+  - "Destiny"
+published: 2021-06-04
+Big Idea:
+tags:
+---
+
+# Heading
+
+Some article text.
+
+[[TODAY]]
+
+--- override: V2 | A/B/My name
+---
+source: "Over"
+author:
+  - "Destiny"
+published: 2021-06-04
+Big Idea:
+tags:
+---
+
+# Heading
+
+Some article text.
+
+[[TODAY]]
+
+=== book timed Big Idea
+---
+source:
+author:
+  - "Someone"
+published:
+Big Idea:
+tags:
+---
+
+# Heading
+
+Some article text.
+
+[[TODAY]]
+
+--- override: V2 | A/B/My name
+---
+source: "Over"
+author:
+  - "Someone"
+published:
+Big Idea:
+tags:
+---
+
+# Heading
+
+Some article text.
+
+[[TODAY]]
+
+=== web timed Default
+---
+title: "Eugenics \"debate\""
+source: "https://site.test/a-b?x=1#top"
+author:
+  - "[[Destiny]]"
+published: 2021-06-04
+created: TODAY
+description: "First line."
+tags:
+  - "clippings"
+---
+
+# Heading
+
+Some article text.
+
+--- override: V2 | A/B/My name
+---
+title: "Over"
+source: "https://site.test/a-b?x=1#top"
+author:
+  - "[[Destiny]]"
+published: 2021-06-04
+created: TODAY
+description: "First line."
+tags:
+  - "clippings"
+---
+
+# Heading
+
+Some article text.
+
+=== book timed Default
+---
+title: "A Book"
+source:
+author:
+  - "[[Someone]]"
+published:
+created: TODAY
+description:
+tags:
+  - "clippings"
+---
+
+# Heading
+
+Some article text.
+
+--- override: V2 | A/B/My name
+---
+title: "Over"
+source:
+author:
+  - "[[Someone]]"
+published:
+created: TODAY
+description:
+tags:
+  - "clippings"
+---
+
+# Heading
+
+Some article text.
+

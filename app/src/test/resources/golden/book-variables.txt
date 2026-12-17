@@ -1,0 +1,49 @@
+title = A Book
+url = 
+author = Someone
+published = 
+date = 2026-01-02T03:04:05Z
+time = 2026-01-02T03:04:05Z
+description = 
+fullDescription = 
+content = - just a note
+
+> ==🟡two three four five after the== [Chapter 1 ↗]()
+
+![](https://x.test/p.png)
+
+> ==🟡seven eight== [Chapter 2 ↗]()
+
+chapter two note
+
+> ![](file:///pics/a%20b.png) [Chapter 2 ↗]()
+
+my note
+article = 
+fullContent = 
+highlights = - just a note
+
+> ==🟡two three four five after the== [Chapter 1 ↗]()
+
+![](https://x.test/p.png)
+
+> ==🟡seven eight== [Chapter 2 ↗]()
+
+chapter two note
+
+> ![](file:///pics/a%20b.png) [Chapter 2 ↗]()
+
+my note
+vocabulary = 
+image = 
+favicon = 
+minutes = 1
+readingTime = 1 min
+highlightCount = 4
+tags = 
+category = 
+domain = 
+site = 
+language = 
+words = 16
+id = gbook000001

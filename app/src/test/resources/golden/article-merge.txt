@@ -1,0 +1,39 @@
+---
+title: "Old"
+tags:
+  - history
+source: "https://site.test/a-b?x=1#top"
+author:
+  - "Destiny"
+published: 2021-06-04
+---
+
+My own words.
+
+> ==🟡genetics and poverty==
+
+- a note on its own #song
+
+> ==🟡look at this chart== [↗](https://site.test/a-b?x=1#:~:text=look%20at%20this%20chart)
+
+![](https://x.test/a%20b.png)
+
+> ==🟢a brand new thought from a comment== [↗](https://www.reddit.com/r/x/comments/1/c/abc?context=3)
+
+my own
+note #idea #big-one
+
+> ==🟡the context one== [↗](https://site.test/a-b?x=1#:~:text=the%20context%20one)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **old**
+- **eugenics**: a bad idea
+  > the eugenics debate
+
+#5/3

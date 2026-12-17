@@ -1,0 +1,23 @@
+---
+title: x
+author:
+  - "Someone"
+---
+
+mine
+
+> ==🟡seven eight== [Chapter 2 ↗]()
+
+chapter two note
+
+- just a note
+
+> ==🟡two three four five after the== [Chapter 1 ↗]()
+
+![](https://x.test/p.png)
+
+> ![](file:///pics/a%20b.png) [Chapter 2 ↗]()
+
+my note
+
+#4/1
