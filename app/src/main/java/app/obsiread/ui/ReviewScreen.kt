@@ -4,22 +4,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import app.obsiread.data.Place
-import app.obsi.core.ui.ReviewEntry
-import app.obsi.core.ui.ReviewSession
+import app.obsi.core.ui.HighlightReviewScreen
 
-/** Review mode. The screen itself is shared by every Obsi app, in obsi-core. */
+/** Review mode. The screen and its rules are shared by every Obsi app, in obsi-core. */
 @Composable
 fun ReviewScreen(onBack: () -> Unit) {
     val app = LocalApp.current
     val nav = LocalNav.current
     val items by app.library.articles.collectAsState()
-    val settings by app.settings.state.collectAsState()
-    ReviewSession(
+    HighlightReviewScreen(
         onBack = onBack,
-        cards = app.reviews,
-        batchSize = settings.reviewBatch,
-        changes = items,
-        due = { app.reviews.all(items).map { ReviewEntry(it.highlight.copy(createdAt = maxOf(it.highlight.createdAt, it.video.addedAt)), it.video.meta.id, it.video.meta.title, Place.label(it.highlight.startSec, it.video.meta.words)) } },
+        reviews = app.reviews,
+        items = items,
+        itemId = { it.meta.id },
+        itemTitle = { it.meta.title },
+        place = { Place.label(it.highlight.startSec, it.item.meta.words) },
         onOpen = { e ->
             app.pendingSeek.value = e.itemId to e.highlight.startSec
             nav.openVideo(e.itemId)

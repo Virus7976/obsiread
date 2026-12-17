@@ -1,5 +1,6 @@
 package app.obsiread.ui
 
+import app.obsi.core.ui.HighlightNoteBar
 import app.obsi.core.data.ReadCounter
 import app.obsi.core.data.Epub.LINK as BOOK_LINK
 import app.obsi.core.ui.ColourGuideMenuItem
@@ -710,6 +711,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                         },
                         onPlay = { if (h.w0 >= 0) tview?.scrollToWord(h.w0) },
                         onClose = { editingId = null },
+                        reviews = app.reviews,
                     )
                 }
             }
