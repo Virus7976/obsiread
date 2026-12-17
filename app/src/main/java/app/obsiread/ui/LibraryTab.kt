@@ -188,7 +188,7 @@ fun LazyListScope.libraryTab(
             "grid" -> items(list.chunked(2), key = { "lg$tag" + it.first().meta.id }) { pair -> VideoGridRow(pair, onOpen, onMore) }
             "compact" -> items(list, key = { "lc$tag" + it.meta.id }) { v -> VideoCompactRow(v, onOpen, onMore) }
             else -> items(list, key = { "lv$tag" + it.meta.id }) { v ->
-                Box(Modifier.animateItem()) { SwipeDone(v.done, { onToggleDone(v.meta.id) }) { VideoRow(v, onMore) { onOpen(v.meta.id) } } }
+                Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { SwipeDone(v.done, { onToggleDone(v.meta.id) }) { VideoRow(v, onMore) { onOpen(v.meta.id) } } }
             }
         }
     }

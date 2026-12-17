@@ -595,7 +595,7 @@ internal fun VideoRow(v: Article, onMore: (String) -> Unit, onClick: () -> Unit)
         )
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            Text(v.meta.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(byLine(v), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (v.highlights.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(Icons.Rounded.BorderColor, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.tertiary)
@@ -659,7 +659,7 @@ internal fun VideoCard(v: Article, onMore: (String) -> Unit, pinned: Boolean = f
             }
         }
         Text(v.meta.title, Modifier.padding(top = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-        Text(v.meta.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(byLine(v), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -767,3 +767,7 @@ private fun SectionHeader(title: String, count: Int, always: Boolean = false, li
         else Spacer(Modifier.height(48.dp))
     }
 }
+
+/** The line under an article's title: who wrote it, then how many times you read it. */
+internal fun byLine(v: Article): String =
+    listOfNotNull(v.meta.author.ifBlank { null }, app.obsi.core.data.readTimes(v.reads).ifBlank { null }).joinToString(" · ")

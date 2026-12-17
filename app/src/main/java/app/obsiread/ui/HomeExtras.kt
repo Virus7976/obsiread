@@ -123,7 +123,7 @@ fun VideoGridRow(pair: List<Article>, onOpen: (String) -> Unit, onMore: (String)
                     alpha = if (v.done) 0.5f else 1f,
                 )
                 Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                Text(v.meta.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(byLine(v), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (v.done) DoneBadge()
             }
         }
@@ -141,7 +141,7 @@ fun VideoCompactRow(v: Article, onOpen: (String) -> Unit, onMore: (String) -> Un
     ) {
         Column(Modifier.weight(1f)) {
             Text(v.meta.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            Text(v.meta.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(byLine(v), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (v.done) {
             Spacer(Modifier.width(8.dp))

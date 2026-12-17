@@ -12,13 +12,13 @@ import java.io.File
  * Turns a PDF into the HTML the reader shows. The reader is the same one that shows articles, so
  * highlights, search, Listen and the picture menu work on a PDF too.
  *
- * On Android 15 and up the text is read page by page, pictures are cut out where they sit on the page,
+ * On Android 15 and up (and 12 to 14 with a recent system update) the text is read page by page, pictures are cut out where they sit on the page,
  * and text printed on every page (a header, a page number) is left out. On older phones, and for PDFs
  * that are only pictures (a scan), each page is drawn as a picture instead.
  */
 object PdfText {
-    /** Can this phone read text out of a PDF? Android 15 and up can. */
-    val canReadText: Boolean get() = Build.VERSION.SDK_INT >= 35
+    /** Can this phone read text out of a PDF? Android 15 and up can, and 12 to 14 with a recent system update. */
+    val canReadText: Boolean get() = app.obsi.core.doc.PdfTextDoc.available
 
     /** Pages are drawn this many pixels wide: sharp on a phone, small enough for a whole page on disk. */
     private const val WIDTH = 1400
@@ -59,12 +59,7 @@ object PdfText {
 
     /** Each page's lines of text, or null when the phone cannot read them. */
     fun lines(pdf: File): List<List<String>>? {
-        if (Build.VERSION.SDK_INT < 35) return null
-        return runCatching {
-            ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
-                PdfRenderer(fd).use { r -> (0 until r.pageCount).map { i -> r.openPage(i).use { p -> PdfPictures.lines(p) } } }
-            }
-        }.getOrNull()
+        return app.obsi.core.doc.PdfTextDoc.lines(pdf)
     }
 
     /** How many pages the PDF has, or 0 when it cannot be opened. */

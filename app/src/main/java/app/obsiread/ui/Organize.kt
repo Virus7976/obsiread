@@ -876,7 +876,7 @@ fun LazyListScope.queueTab(
         }
     }
     items(rows, key = { "q" + it.meta.id }) { v ->
-        androidx.compose.foundation.layout.Box(Modifier.animateItem()) { QueueRow(v, onClick = { onOpenVideo(v.meta.id) }, onLongClick = { onMore(v.meta.id) }, trailing = {
+        androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { QueueRow(v, onClick = { onOpenVideo(v.meta.id) }, onLongClick = { onMore(v.meta.id) }, trailing = {
             IconButton(onClick = { onPlay(v.meta.id) }) { Icon(Icons.Rounded.PlayArrow, "Listen now") }
             IconButton(onClick = { onRemove(v.meta.id) }) { Icon(Icons.Rounded.Close, "Remove from queue", tint = MaterialTheme.colorScheme.outline) }
         }) }
