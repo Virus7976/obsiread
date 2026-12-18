@@ -23,6 +23,7 @@ class ListenRun {
     companion object {
         const val BACK = 400
         const val STAY_MS = 3 * 60_000L
-        const val GAP_MS = 30_000L
+        /** Longer than any one paragraph takes to read: a gap means you stopped listening, not a long paragraph. */
+        const val GAP_MS = 5 * 60_000L
     }
 }

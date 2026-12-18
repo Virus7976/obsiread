@@ -183,22 +183,39 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         }
         // Listening saves your place like reading does, so the article and the queue start there next time.
         // What the voice reads is what you are reading, so it is also "Where you were reading".
+        // At most one save each 10 s, and the last paragraph heard is always saved: 10 s after it, or at
+        // once when the voice pauses or stops. All of it runs on the main thread, where the voice reports.
         var lastPlace = 0L
         val run = app.obsiread.data.ListenRun()
+        var pending: Pair<String, Int>? = null
+        var trailing: kotlinx.coroutines.Job? = null
+        val mainScope = kotlinx.coroutines.MainScope()
+        fun savePlace(write: Boolean = false) {
+            val (id, word) = pending ?: return
+            pending = null
+            trailing?.cancel()
+            val now = System.currentTimeMillis()
+            lastPlace = now
+            appScope.launch {
+                // Kept in memory and written now and then, like the reader's place.
+                library.editSoon(id) {
+                    // Listening never moves your place far back, unless you really listen there for a while.
+                    if (!run.mayMove(it.readingSpot.takeIf { s -> s >= 0 } ?: it.positionSec.toInt(), word, now)) it
+                    else it.copy(positionSec = word.toDouble(), readingSpot = word, playedAt = now)
+                }
+                // Paused or stopped: written now, so a phone that closes the app in the night keeps it.
+                if (write) library.flush()
+            }
+        }
         listen.onPlace = { id, word ->
             val now = System.currentTimeMillis()
             run.heard(id, now)
-            if (now - lastPlace > 10_000) {
-                lastPlace = now
-                appScope.launch {
-                    // Kept in memory and written now and then, like the reader's place.
-                    library.editSoon(id) {
-                        // Listening never moves your place far back, unless you really listen there for a while.
-                        if (!run.mayMove(it.readingSpot.takeIf { s -> s >= 0 } ?: it.positionSec.toInt(), word, now)) it
-                        else it.copy(positionSec = word.toDouble(), readingSpot = word, playedAt = now)
-                    }
-                }
-            }
+            pending = id to word
+            if (now - lastPlace > 10_000) savePlace()
+            else if (trailing?.isActive != true) trailing = mainScope.launch { kotlinx.coroutines.delay(10_000); savePlace() }
+        }
+        mainScope.launch {
+            listen.ui.map { it.playing || it.loading }.distinctUntilChanged().collect { going -> if (!going) savePlace(write = true) }
         }
         // Books read by an older book reader are read again, for chapters, pictures and covers.
         appScope.launch { kotlinx.coroutines.delay(8_000); upgradeBooks() }

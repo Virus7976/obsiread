@@ -29,8 +29,17 @@ class ListenRunTest {
         val r = ListenRun()
         var t = 0L
         while (t <= ListenRun.STAY_MS) { r.heard("a", t); t += 10_000 }
-        r.heard("a", t + 60_000)
-        assertFalse(r.mayMove(5000, 300, t + 60_000))
+        val back = t + ListenRun.GAP_MS + 1_000
+        r.heard("a", back)
+        assertFalse(r.mayMove(5000, 300, back))
+    }
+
+    @Test fun longParagraphsStillCount() {
+        // A book's paragraphs can each take a minute or two to read: that is one run, not many.
+        val r = ListenRun()
+        var t = 0L
+        while (t <= ListenRun.STAY_MS) { r.heard("a", t); t += 90_000 }
+        assertTrue(r.mayMove(5000, 300, t - 90_000))
     }
 
     @Test fun smallStepBackIsFine() {
