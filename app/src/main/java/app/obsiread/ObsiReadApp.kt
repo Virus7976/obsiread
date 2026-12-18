@@ -917,7 +917,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     val removing = MutableStateFlow<Set<String>>(emptySet())
 
     /** What was just done that can be undone. Home shows it with an Undo button. */
-    class Undoable(val said: String, val undo: () -> Unit)
+    class Undoable(val said: String, val undo: () -> Unit) { val at = System.currentTimeMillis() }
     val undoable = MutableStateFlow<Undoable?>(null)
 
     /**

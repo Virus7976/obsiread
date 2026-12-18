@@ -303,17 +303,24 @@ fun HomeScreen(
         setDoneWithUndo(setOf(id), !was)
     }
     // Removing, deleting a list or a tag, and the like: what can be undone shows here with Undo.
-    val undoable by app.undoable.collectAsState()
-    LaunchedEffect(undoable) {
-        val u = undoable ?: return@LaunchedEffect
-        app.undoable.value = null
-        snackbar.currentSnackbarData?.dismiss()
-        // Undo is offered a little less long than the removal waits, so a late tap never finds the files gone.
-        val r = kotlinx.coroutines.withTimeoutOrNull(UNDO_MS - 1_000) {
-            snackbar.showSnackbar(u.said, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Indefinite)
+    // Collected for as long as Home is here, so taking one off the flow does not cancel its own snackbar.
+    LaunchedEffect(Unit) {
+        app.undoable.collect { u ->
+            if (u == null) return@collect
+            app.undoable.value = null
+            // Undo is offered a little less long than the removal waits, so a late tap never finds the files gone.
+            // One made while Home was out of sight, say in the reader, gets only the time that is left.
+            val left = UNDO_MS - 1_000 - (System.currentTimeMillis() - u.at)
+            if (left < 1_500) return@collect
+            launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val r = kotlinx.coroutines.withTimeoutOrNull(left) {
+                    snackbar.showSnackbar(u.said, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Indefinite)
+                }
+                if (r == null) snackbar.currentSnackbarData?.dismiss()
+                if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) u.undo()
+            }
         }
-        if (r == null) snackbar.currentSnackbarData?.dismiss()
-        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) u.undo()
     }
     // Picking several articles: what the bar at the top does with them.
     var addPickedToList by remember { mutableStateOf<Set<String>?>(null) }
