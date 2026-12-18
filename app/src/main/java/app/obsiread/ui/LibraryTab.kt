@@ -234,7 +234,8 @@ fun LazyListScope.libraryTab(
             "compact" -> items(list, key = { "lc$tag" + it.meta.id }) { v -> VideoCompactRow(v, tap, more, onLongPress = hold, picked = v.meta.id in picked) }
             else -> items(list, key = { "lv$tag" + it.meta.id }) { v ->
                 Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) {
-                    SwipeDone(v.done, { onToggleDone(v.meta.id) }, enabled = !picking) {
+                    val app = LocalApp.current
+                    SwipeDone(v.done, { onToggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }, enabled = !picking) {
                         VideoRow(v, more, onLongPress = hold, picked = if (picking) v.meta.id in picked else null) { tap(v.meta.id) }
                     }
                 }

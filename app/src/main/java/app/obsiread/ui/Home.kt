@@ -847,7 +847,7 @@ internal fun VideoCard(v: Article, onMore: (String) -> Unit, pinned: Boolean = f
 private fun BottomTabs(ids: List<String>, selected: String, queueCount: Int, reviewCount: Int, onSelect: (String) -> Unit) =
     FloatingTabs(
         ids.map { id ->
-            val n = if (id == "queue") queueCount else if (id == "review") reviewCount else 0
+            val n = if (id == "review") reviewCount else 0
             TabItem(id, HomeTabs.getValue(id), tabIcon(id), n.takeIf { it > 0 }?.toString())
         },
         selected, onSelect,
@@ -860,35 +860,17 @@ private fun tabIcon(id: String) = when (id) {
     else -> Icons.Rounded.AutoStories
 }
 
-/** Swipe a row to the right to mark it done, or not done. The row comes back to its place. */
+/**
+ * Swipe a row right to mark it done (or not done), left to pin it (or unpin it). One action each way,
+ * only past a clear line, never from a tap or a quick flick: see [app.obsi.core.ui.SwipeRow].
+ */
 @Composable
-internal fun SwipeDone(done: Boolean, onToggle: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) {
-    val state = androidx.compose.material3.rememberSwipeToDismissBoxState()
-    val scope = rememberCoroutineScope()
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val scheme = MaterialTheme.colorScheme
-    androidx.compose.material3.SwipeToDismissBox(
-        state = state,
-        enableDismissFromEndToStart = false,
-        enableDismissFromStartToEnd = enabled,
-        gesturesEnabled = enabled,
-        onDismiss = {
-            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-            onToggle()
-            scope.launch { state.snapTo(androidx.compose.material3.SwipeToDismissBoxValue.Settled) }
-        },
-        backgroundContent = {
-            Row(
-                Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(26.dp)).background(scheme.surfaceContainerHigh).padding(start = 24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.Check, null, tint = scheme.primary)
-                Spacer(Modifier.width(10.dp))
-                Text(if (done) "Not done" else "Done", style = MaterialTheme.typography.labelLarge)
-            }
-        },
-    ) { Box(Modifier.background(MaterialTheme.colorScheme.background)) { content() } }
-}
+internal fun SwipeDone(done: Boolean, onToggle: () -> Unit, pinned: Boolean, onPin: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) =
+    app.obsi.core.ui.SwipeRow(
+        start = app.obsi.core.ui.SwipeAction(if (done) "Not done" else "Done", Icons.Rounded.Check, onToggle),
+        end = app.obsi.core.ui.SwipeAction(if (pinned) "Unpin" else "Pin", Icons.Rounded.PushPin, onPin),
+        enabled = enabled, content = content,
+    )
 
 /** A section title with a See all button that opens that section on its own page. */
 @Composable
