@@ -2,6 +2,7 @@ package app.obsiread.data
 
 import android.content.Context
 import android.net.Uri
+import app.obsi.core.doc.FileKind
 import app.obsiread.doc.Docs
 import java.io.File
 import java.io.IOException
@@ -23,7 +24,8 @@ object DocStore {
     fun ext(nameOrUrl: String): String {
         val clean = Uri.decode(nameOrUrl.substringBefore('#').substringBefore('?'))
         val last = clean.substringAfterLast('/').substringAfterLast(':')
-        return last.substringAfterLast('.', "").lowercase().let { if (it.length in 1..5 && it.all { c -> c.isLetterOrDigit() }) it else "" }
+        if (last.lowercase().endsWith(".fb2.zip")) return "fb2"
+        return last.substringAfterLast('.', "").lowercase().let { if (it.length in 1..8 && it.all { c -> c.isLetterOrDigit() }) it else "" }
     }
 
     /**
@@ -49,7 +51,7 @@ object DocStore {
 
     /** The file for an article, or null when it is gone. */
     fun file(context: Context, id: String): File? =
-        dir(context).listFiles()?.firstOrNull { it.name.startsWith("$id.") && it.length() > 0 }
+        dir(context).listFiles()?.firstOrNull { (it.name.startsWith("$id.") || it.name == id) && it.length() > 0 }
 
     /** Where a document called [id] is kept, with its type. */
     fun target(context: Context, id: String, ext: String): File = File(dir(context), if (ext.isBlank()) id else "$id.$ext")
@@ -57,26 +59,54 @@ object DocStore {
     /** The figures and page drawings of a document. */
     fun pictureDir(context: Context, id: String): File = File(pictures(context), id)
 
-    /** Copies a file picked on the phone into the document folder. Returns the copy, or null. */
-    fun copy(context: Context, uri: Uri, id: String, ext: String): File? = runCatching {
+    /**
+     * Copies a file picked on the phone into the document folder, in place of the one there. Returns the
+     * copy, or null. A copy that fails half way leaves the old file as it was.
+     */
+    fun copy(context: Context, uri: Uri, id: String, ext: String): File? {
         val target = target(context, id, ext)
-        context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } }
-        target.takeIf { it.length() > 0 }
-    }.getOrNull()
+        val tmp = File(dir(context), ".incoming-" + System.nanoTime())
+        return try {
+            context.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            if (tmp.length() <= 0) return null
+            target.delete()
+            if (!tmp.renameTo(target)) tmp.copyTo(target, overwrite = true)
+            target.takeIf { it.length() > 0 }
+        } catch (e: Exception) {
+            null
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    /**
+     * The type to read a file as: what is in it first, then the type its app gave, then its name. Throws
+     * with a plain reason for a type that cannot be read (like MOBI).
+     */
+    fun kindOf(file: File, named: String, mime: String?): String {
+        val known = named.takeIf { it in Docs.known || FileKind.refusal(it) != null || it == "zip" }.orEmpty()
+        val kind = FileKind.decide(known, FileKind.fromMime(mime), FileKind.sniff(file))
+        FileKind.refusal(kind)?.let { throw IOException(it) }
+        // A name no reader knows, and nothing in the file says more: tried as text.
+        return kind.ifBlank { named }
+    }
 
     /**
      * Takes a file the phone picked or another app shared. Returns its id, the name to show and its type,
      * or null when the file cannot be copied.
      */
     fun take(context: Context, uri: Uri, shownName: String?): Triple<String, String, String>? {
-        val ext = ext(shownName.orEmpty())
+        val named = ext(shownName.orEmpty())
         val name = (shownName ?: "A document").substringAfterLast('/').substringAfterLast(':')
-            .let { if (ext.isNotEmpty()) it.substringBeforeLast('.', it) else it }.trim().ifBlank { "A document" }
+            .let { if (named.isNotEmpty()) it.substringBeforeLast('.', it).removeSuffix(".fb2") else it }.trim().ifBlank { "A document" }
         // Copied first, then named by what is in it, so the same file picked twice (or from two places) is one book.
         val tmp = File(dir(context), ".incoming-" + System.nanoTime())
         try {
             runCatching { context.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { input.copyTo(it) } } }
             if (tmp.length() <= 0) return null
+            // Typed by what is in it: a file with no type in its name, or the wrong one, still reads.
+            val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+            val ext = kindOf(tmp, named, mime)
             val id = contentId(name, tmp)
             val target = target(context, id, ext)
             if (target.length() == tmp.length()) return Triple(id, name, ext)
@@ -109,8 +139,11 @@ object DocStore {
 
     private const val HEAD_BYTES = 64 * 1024
 
-    /** Downloads a document from the web. Returns the file, or null when the server did not send it. */
-    fun download(url: String, into: File, client: okhttp3.OkHttpClient): File? = runCatching {
+    /**
+     * Downloads a document from the web. Returns the file, or null when the server did not send it.
+     * [onType] hears the type the server said it sent, like "application/pdf".
+     */
+    fun download(url: String, into: File, client: okhttp3.OkHttpClient, onType: (String) -> Unit = {}): File? = runCatching {
         val request = okhttp3.Request.Builder()
             .url(url)
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) ObsiRead")
@@ -121,10 +154,11 @@ object DocStore {
             // A page that answers with a web page is not a document, even when its address said so.
             val type = body.contentType()?.toString().orEmpty()
             if (type.contains("text/html", true) && into.name.substringAfterLast('.').lowercase() !in setOf("html", "htm")) return@runCatching null
+            onType(type)
             into.outputStream().use { out -> body.byteStream().copyTo(out) }
         }
         into.takeIf { it.length() > 4 }
-    }.getOrNull()
+    }.onFailure { into.delete() }.getOrNull()
 
     /** The library id for a document from the web: the same address always gets the same name. */
     fun idForUrl(url: String): String = Clipper.idFor(Clipper.canonical(url))
@@ -142,12 +176,19 @@ object DocStore {
     fun entry(context: Context, id: String, ext: String, title: String, url: String = ""): Pair<ArticleMeta, String>? {
         val file = file(context, id) ?: return null
         val dir = pictureDir(context, id)
-        if (ext == "epub") return book(file, dir, id, title, url)
+        FileKind.refusal(ext)?.let { throw IOException(it) }
+        if (ext == "epub") {
+            if (app.obsi.core.data.Epub.locked(file)) throw IOException("This book is locked with DRM, so it can't be opened here. Use a DRM-free copy.")
+            return book(file, dir, id, title, url)
+        }
+        // A FictionBook or a comic: a book with its own name, author and cover.
+        if (ext == "fb2") return app.obsi.core.doc.Fb2.read(file, dir)?.let { other(it, file, id, title, url, ext) }
+        if (ext == "cbz") return app.obsi.core.doc.Cbz.read(file, dir, title)?.let { other(it, file, id, title, url, ext) }
         val md = ext.lowercase() in setOf("md", "markdown")
         // An Obsidian note shows the way Obsidian shows it, with its pictures from the vault.
         val note = if (md) runCatching {
             val settings = (context.applicationContext as? app.obsi.core.ObsiHost)?.settings?.value
-            app.obsi.core.obsidian.VaultFiles.noteHtml(context, settings, file.readText(), dir)
+            app.obsi.core.obsidian.VaultFiles.noteHtml(context, settings, Docs.text(file), dir)
         }.onFailure { android.util.Log.w("ObsiRead", "Note could not be shown as a note", it) }.getOrNull() else null
         val html = note ?: Docs.build(file, ext, dir) ?: return null
         val words = Markdown.from(html).split(Regex("\\s+")).count { it.isNotBlank() }
@@ -173,7 +214,7 @@ object DocStore {
     const val NOTE_VER = 1
 
     /** The version of the book reader. Raise it when [book] makes different text, so old books are read again. */
-    const val BOOK_VER = 4
+    const val BOOK_VER = 5
 
     /** An EPUB: its own name, author, cover and series, and its chapters in order. */
     private fun book(file: File, dir: File, id: String, title: String, url: String): Pair<ArticleMeta, String>? {
@@ -203,6 +244,29 @@ object DocStore {
         return meta to html
     }
 
+    /** A FictionBook or a comic, read by the core: its details as the file gives them. */
+    private fun other(b: app.obsi.core.doc.DocBook, file: File, id: String, title: String, url: String, ext: String): Pair<ArticleMeta, String> {
+        val words = Markdown.from(b.html).split(Regex("\\s+")).count { it.isNotBlank() }
+        val meta = ArticleMeta(
+            id = id,
+            title = b.title.ifBlank { title },
+            author = b.author,
+            description = b.description,
+            url = url,
+            site = label(ext, file),
+            image = b.cover?.let { android.net.Uri.fromFile(it).toString() }.orEmpty(),
+            words = words,
+            lang = b.language.take(2).lowercase(),
+            doc = true,
+            docExt = ext,
+            docPath = (file.parentFile?.name ?: "docs") + "/" + file.name,
+            series = b.series,
+            seriesIndex = b.seriesIndex,
+            bookVer = BOOK_VER,
+        )
+        return meta to b.html
+    }
+
     /** What the library shows under a document's name: its type, and the pages for a PDF. */
     private fun label(ext: String, file: File): String = when (ext) {
         "pdf" -> {
@@ -220,7 +284,10 @@ object DocStore {
         "epub" -> "EPUB"
         "md", "markdown" -> "Markdown"
         "rtf" -> "Rich text"
-        "html", "htm", "xhtml" -> "Web page"
+        "html", "htm", "xhtml", "mhtml", "mht" -> "Web page"
+        "fb2" -> "FictionBook"
+        "cbz" -> "Comic"
+        "txt", "text" -> "Text"
         else -> if (ext.isBlank()) "File" else ext.uppercase()
     }
 }

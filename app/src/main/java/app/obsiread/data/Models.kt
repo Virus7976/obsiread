@@ -56,13 +56,15 @@ data class ArticleMeta(
     val identifier: String = "",
     /** The picture the page came with, kept when you change or remove it, so you can put it back. */
     val pageImage: String = "",
+    /** A file added as a book (a PDF, FictionBook, comic, text): it lives in the Books tab. An EPUB always does. */
+    val inBooks: Boolean = false,
 ) {
     /** This new reading of the file, with the details you set by hand kept. Only what comes from the text is new. */
     fun keepEdits(old: ArticleMeta): ArticleMeta = if (!old.edited) this
         else old.copy(words = words, site = site, doc = doc, docExt = docExt, docPath = docPath, bookVer = bookVer)
 
-    /** True for an EPUB book: it lives in the Books tab. */
-    val isBook: Boolean get() = doc && docExt == "epub"
+    /** True for a book: an EPUB, or any file added as a book. It lives in the Books tab. */
+    val isBook: Boolean get() = doc && (docExt == "epub" || inBooks)
     val thumb: String get() = image
     /** Minutes to read at 230 words a minute. At least 1. */
     val minutes: Int get() = ((words + 229) / 230).coerceAtLeast(1)

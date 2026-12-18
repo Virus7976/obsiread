@@ -101,6 +101,8 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
     fun toast(text: String) = android.widget.Toast.makeText(ctx.applicationContext, text, android.widget.Toast.LENGTH_LONG).show()
 
     fun go(raw: String) {
+        // The keyboard's Go key can come while an add is running: one add at a time.
+        if (busy) return
         val link = Clipper.findUrl(raw.trim()) ?: raw.trim().takeIf { it.contains('.') && !it.contains(' ') }?.let { "https://$it" }
         if (link == null) { error = "That is not a web address."; return }
         error = null
@@ -126,6 +128,7 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
 
     // Follow: new posts from this site show on Home.
     fun follow(raw: String) {
+        if (busy) return
         val link = Clipper.findUrl(raw.trim()) ?: raw.trim().takeIf { it.contains('.') && !it.contains(' ') }?.let { "https://$it" }
         if (link == null) { error = "That is not a web address."; return }
         error = null
@@ -269,4 +272,11 @@ private val docTypes = arrayOf(
     "application/vnd.ms-powerpoint",
     "application/vnd.ms-excel",
     "application/vnd.oasis.opendocument.text",
+    "application/x-fictionbook+xml",
+    "application/vnd.comicbook+zip",
+    "multipart/related",
+    "message/rfc822",
+    // Many file apps call .md, .epub and .fb2 files just "octet-stream", which would grey them out.
+    "application/octet-stream",
+    "*/*",
 )

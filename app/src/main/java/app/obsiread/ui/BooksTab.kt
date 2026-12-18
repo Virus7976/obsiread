@@ -1,6 +1,7 @@
 package app.obsiread.ui
 
 import app.obsi.core.data.readTimes
+import app.obsi.core.data.HttpWords
 import app.obsi.core.ui.ListRow
 import app.obsi.core.ui.GroupCard
 import app.obsi.core.ui.SheetHeader
@@ -12,6 +13,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -38,9 +41,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FolderOff
+import androidx.compose.material.icons.rounded.RemoveDone
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.LibraryBooks
@@ -87,8 +95,17 @@ import app.obsi.core.ui.BackRow
 import app.obsi.core.ui.PickItem
 import app.obsi.core.ui.QuickPick
 import app.obsi.core.ui.SmoothSheet
+import app.obsi.core.ui.awaitOpen
+import app.obsi.core.ui.PickAction
+import app.obsi.core.ui.PickActionsBar
+import app.obsi.core.ui.QuickPickPanel
+import app.obsi.core.ui.TextStep
+import app.obsi.core.ui.RowDivider
 import app.obsi.core.ui.readTimeLabel
+import app.obsiread.ObsiReadApp
 import app.obsiread.data.Article
+import app.obsiread.data.BookAuthors
+import app.obsiread.data.Shelves
 import kotlinx.coroutines.launch
 
 /** What the Books tab shows: its view, the folder, author or series you opened, and how books are sorted. */
@@ -105,6 +122,12 @@ class BooksState(
     val bookFor: MutableState<String?>,
     /** What the last Readest import did, shown until you close it. */
     val report: MutableState<String?>,
+    /** The books picked in selection mode. Null when not picking. */
+    val picked: MutableState<Set<String>?> = mutableStateOf(null),
+    /** The folder whose sheet is open (rename, move, remove). */
+    val folderFor: MutableState<String?> = mutableStateOf(null),
+    /** Books removed a moment ago: hidden until Undo has passed, then removed for good. */
+    val removing: MutableState<Set<String>> = mutableStateOf(emptySet()),
 ) {
     /** True when something is opened inside the tab, so Back closes it first. */
     val deep: Boolean get() = folder.value.isNotEmpty() || author.value != null || series.value != null
@@ -115,6 +138,25 @@ class BooksState(
             series.value != null -> series.value = null
             folder.value.isNotEmpty() -> folder.value = folder.value.substringBeforeLast('/', "")
         }
+    }
+
+    /** True while picking several books. */
+    val picking: Boolean get() = picked.value != null
+
+    /** A tap on a book while picking: in or out. */
+    fun toggle(id: String) {
+        val now = picked.value ?: return
+        picked.value = if (id in now) now - id else now + id
+    }
+
+    // What the tab shows is worked out again only when the books or a choice change, not at every redraw.
+    private var shelfKey: List<Any?>? = null
+    private var shelfValue: Shelf? = null
+
+    internal fun shelf(books: List<Article>, query: String): Shelf {
+        val key = listOf(books, query, view.value, status.value, sort.value, down.value, folder.value, author.value, series.value, removing.value)
+        shelfValue?.let { if (key == shelfKey) return it }
+        return deriveShelf(books.filter { it.meta.id !in removing.value }, this, query).also { shelfKey = key; shelfValue = it }
     }
 }
 
@@ -130,6 +172,9 @@ fun rememberBooksState() = BooksState(
     remember { mutableStateOf(false) },
     remember { mutableStateOf<String?>(null) },
     remember { mutableStateOf<String?>(null) },
+    remember { mutableStateOf<Set<String>?>(null) },
+    remember { mutableStateOf<String?>(null) },
+    remember { mutableStateOf(emptySet<String>()) },
 )
 
 /** How far through a book is, from 0 to 1. */
@@ -148,16 +193,104 @@ private val BookSorts = listOf(
 private fun List<Article>.sortedBooks(st: BooksState): List<Article> =
     sortedFor(BookSorts.firstOrNull { it.id == st.sort.value }, st.down.value) { it.sortedBooks(st.sort.value) }
 
+/** A title as it sorts: without "The", "A" or "An" in front. */
+private fun titleKey(t: String) = t.lowercase().trim().removePrefix("the ").removePrefix("an ").removePrefix("a ")
+
+/** Titles in reading order: numbers as numbers, so "Book 2" comes before "Book 10". */
+private val byTitle: Comparator<Article> = Comparator { a, b -> app.obsi.core.doc.Cbz.Natural.compare(titleKey(a.meta.title), titleKey(b.meta.title)) }
+
+/** A series in its order, then by title for books with the same number. */
+private val bySeries: Comparator<Article> = compareBy<Article> { it.meta.seriesIndex }.then(byTitle)
+
 private fun List<Article>.sortedBooks(sort: String): List<Article> = when (sort) {
-    "title" -> sortedBy { it.meta.title.lowercase().removePrefix("the ").removePrefix("a ") }
-    "author" -> sortedWith(compareBy({ authorKey(it.meta.author) }, { it.meta.series.lowercase() }, { it.meta.seriesIndex }, { it.meta.title.lowercase() }))
+    "title" -> sortedWith(byTitle)
+    "author" -> sortedWith(compareBy<Article>({ BookAuthors.key(it.meta.author) }, { it.meta.series.lowercase() }, { it.meta.seriesIndex }).then(byTitle))
     "progress" -> sortedByDescending { it.bookProgress() }
     "added" -> sortedByDescending { it.addedAt }
     else -> sortedByDescending { maxOf(it.playedAt, it.addedAt) }
 }
 
-/** Authors sort by their last name: "Ursula K. Le Guin" sorts under L... near enough under "Guin"; good enough. */
-private fun authorKey(a: String) = a.split(',').first().trim().substringAfterLast(' ').lowercase()
+/** Folder and series names in order, with names that differ only in capitals kept apart. */
+private val byName: Comparator<String> = String.CASE_INSENSITIVE_ORDER.thenBy { it }
+
+/** Everything the Books tab shows for one set of choices, worked out once. */
+internal class Shelf(
+    val reading: List<Article>,
+    val searching: Boolean,
+    /** The books the filter and search leave. */
+    val filtered: List<Article>,
+    /** What the tab lists, in order: the books a selection's Select all picks. */
+    val shown: List<Article>,
+    val groups: List<Group>,
+    val grid: List<Article>,
+    val counts: IntArray,
+)
+
+/** A row that opens a folder, an author or a series. [kind] is "f", "a", "s" or "l" (a long series). */
+internal class Group(val kind: String, val key: String, val title: String, val subtitle: String)
+
+private fun deriveShelf(books: List<Article>, st: BooksState, query: String): Shelf {
+    val searching = query.isNotBlank()
+    val reading = books.filter { it.started() }.sortedByDescending { it.playedAt }
+    // A search looks through every book: the status filter is hidden while searching, so it does not apply.
+    val filtered = books.filter { b ->
+        if (searching) b.matchesQuery(query) || b.meta.series.contains(query, true)
+        else when (st.status.value) {
+            "unread" -> !b.done && !b.started()
+            "reading" -> b.started()
+            "done" -> b.done
+            else -> true
+        }
+    }
+    val counts = intArrayOf(books.size, books.count { !it.done && !it.started() }, reading.size, books.count { it.done })
+    val groups = ArrayList<Group>()
+    fun n(k: Int) = "$k book${if (k == 1) "" else "s"}"
+    val grid: List<Article> = when {
+        searching -> filtered.sortedBooks(st)
+        st.author.value != null -> {
+            val a = st.author.value!!
+            filtered.filter { if (a.isEmpty()) it.meta.author.isBlank() else a in BookAuthors.split(it.meta.author) }.sortedBooks("author")
+        }
+        st.series.value != null -> filtered.filter { it.meta.series == st.series.value }.sortedWith(bySeries)
+        st.view.value == "folders" -> {
+            val here = st.folder.value
+            // The folders right inside this one, each with how many books are in it and below it.
+            val prefix = if (here.isEmpty()) "" else "$here/"
+            filtered.map { it.meta.shelf }.filter { it.startsWith(prefix) && it.length > prefix.length }
+                .map { it.removePrefix(prefix).substringBefore('/') }.groupingBy { it }.eachCount().toSortedMap(byName)
+                .forEach { (name, k) -> groups += Group("f", prefix + name, name, n(k)) }
+            val inHere = filtered.filter { it.meta.shelf == here }
+            // A folder that holds one series keeps the series order.
+            val oneSeries = inHere.map { it.meta.series }.distinct().singleOrNull()?.takeIf { it.isNotBlank() }
+            if (oneSeries != null) inHere.sortedWith(bySeries) else inHere.sortedBooks(st)
+        }
+        st.view.value == "authors" -> {
+            // A book by two authors is under each of them.
+            val by = HashMap<String, Int>()
+            for (b in filtered) {
+                val names = BookAuthors.split(b.meta.author).ifEmpty { listOf("") }
+                for (a in names) by[a] = (by[a] ?: 0) + 1
+            }
+            by.keys.filter { it.isNotEmpty() }.sortedWith(BookAuthors.order).forEach { a -> groups += Group("a", a, a, n(by.getValue(a))) }
+            by[""]?.let { groups += Group("a", "", "Unknown author", n(it)) }
+            emptyList()
+        }
+        st.view.value == "series" -> {
+            filtered.filter { it.meta.series.isNotBlank() }.groupBy { it.meta.series }.toSortedMap(byName).forEach { (s, list) ->
+                groups += Group("s", s, s, n(list.size) + list.first().meta.author.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())
+            }
+            emptyList()
+        }
+        else -> {
+            // A long series shows as one row so it does not fill the page. It opens the series in order.
+            val long = filtered.filter { it.meta.series.isNotBlank() }.groupBy { it.meta.series }.filterValues { it.size >= LONG_SERIES }
+            long.toSortedMap(byName).forEach { (s, list) -> groups += Group("l", s, s, n(list.size)) }
+            filtered.filterNot { it.meta.series in long }.sortedBooks(st)
+        }
+    }
+    val shown = if (grid.isNotEmpty()) grid else filtered
+    return Shelf(reading, searching, filtered, shown, groups, grid, counts)
+}
 
 /**
  * The Books tab: like a book app. What you are reading on top, then every book as a cover, by folder,
@@ -181,95 +314,73 @@ fun LazyListScope.booksTab(
         item("bk-empty") { EmptyBooks(st) }
         return
     }
-    val searching = query.isNotBlank()
-    val open: (String) -> Unit = onOpen
-    val more: (String) -> Unit = { st.bookFor.value = it }
+    val shelf = st.shelf(books, query)
+    val searching = shelf.searching
+    // While picking, a tap picks. A long press starts picking, with that book picked.
+    val open: (String) -> Unit = { id -> if (st.picking) st.toggle(id) else onOpen(id) }
+    val more: (String) -> Unit = { id -> if (st.picking) st.toggle(id) else st.picked.value = setOf(id) }
 
     // What you are reading now, as covers you can reach with one thumb.
-    val reading = books.filter { it.started() }.sortedByDescending { it.playedAt }
+    val reading = shelf.reading
     if (!searching && !st.deep && reading.isNotEmpty()) {
         item("bk-reading-label") { app.obsi.core.ui.SectionLabel("Reading now", trailing = "${reading.size}") }
         item("bk-reading") {
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                items(reading.take(12), key = { "rn" + it.meta.id }) { b -> BookCard(b, Modifier.width(118.dp), open, more) }
+                items(reading.take(12), key = { "rn" + it.meta.id }) { b -> BookCard(b, Modifier.width(118.dp), open, more, st.picked.value?.contains(b.meta.id)) }
             }
         }
     }
 
-    if (!searching) item("bk-views") { BookViews(st, books) }
+    if (!searching) item("bk-views") { BookViews(st, shelf.counts) }
 
-    val filtered = books.filter { b ->
-        when (st.status.value) {
-            "unread" -> !b.done && !b.started()
-            "reading" -> b.started()
-            "done" -> b.done
-            else -> true
-        } && (!searching || b.matchesQuery(query) || b.meta.series.contains(query, true))
-    }
-
+    val filtered = shelf.filtered
+    val picked = st.picked.value
     when {
-        searching -> grid(filtered.sortedBooks(st), "s", open, more)
+        searching -> grid(shelf.grid, "s", open, more, picked)
         st.author.value != null -> {
             val a = st.author.value!!
-            item("bk-author-head") { BackRow(a, { st.author.value = null }, "${filtered.count { it.meta.author == a }} books") }
-            grid(filtered.filter { it.meta.author == a }.sortedBooks("author"), "a", open, more)
+            item("bk-author-head") { BackRow(a.ifBlank { "Unknown author" }, { st.author.value = null }, "${shelf.grid.size} book${if (shelf.grid.size == 1) "" else "s"}") }
+            grid(shelf.grid, "a", open, more, picked)
         }
         st.series.value != null -> {
             val s = st.series.value!!
-            item("bk-series-head") { BackRow(s, { st.series.value = null }, "${filtered.count { it.meta.series == s }} books") }
-            grid(filtered.filter { it.meta.series == s }.sortedBy { it.meta.seriesIndex }, "r", open, more)
+            item("bk-series-head") { BackRow(s, { st.series.value = null }, "${shelf.grid.size} book${if (shelf.grid.size == 1) "" else "s"}") }
+            grid(shelf.grid, "r", open, more, picked)
         }
         st.view.value == "folders" -> {
             val here = st.folder.value
             if (here.isNotEmpty()) item("bk-folder-head") { BackRow(here.substringAfterLast('/'), { st.back() }, here.substringBeforeLast('/', "").ifEmpty { null }) }
-            // The folders right inside this one, each with how many books are in it and below it.
-            val prefix = if (here.isEmpty()) "" else "$here/"
-            val subs = filtered.map { it.meta.shelf }.filter { it.startsWith(prefix) && it.length > prefix.length }
-                .map { it.removePrefix(prefix).substringBefore('/') }.groupingBy { it }.eachCount().toSortedMap(String.CASE_INSENSITIVE_ORDER)
-            subs.forEach { (name, n) ->
-                item("bk-f-$prefix$name") { GroupRow(Icons.Rounded.Folder, name, "$n book${if (n == 1) "" else "s"}") { st.folder.value = prefix + name } }
+            shelf.groups.forEach { g ->
+                item("bk-f-${g.key}") { GroupRow(Icons.Rounded.Folder, g.title, g.subtitle, onLongClick = { st.folderFor.value = g.key }) { st.folder.value = g.key } }
             }
-            val inHere = filtered.filter { it.meta.shelf == here }
-            if (subs.isNotEmpty() && inHere.isNotEmpty()) item("bk-f-gap") { Spacer(Modifier.height(8.dp)) }
-            // A folder that holds one series keeps the series order.
-            val oneSeries = inHere.map { it.meta.series }.distinct().singleOrNull()?.takeIf { it.isNotBlank() }
-            grid(if (oneSeries != null) inHere.sortedBy { it.meta.seriesIndex } else inHere.sortedBooks(st), "f", open, more)
-            if (subs.isEmpty() && inHere.isEmpty()) item("bk-f-none") { Hint("Nothing in this folder.") }
+            if (shelf.groups.isNotEmpty() && shelf.grid.isNotEmpty()) item("bk-fgap") { Spacer(Modifier.height(8.dp)) }
+            grid(shelf.grid, "f", open, more, picked)
+            if (shelf.groups.isEmpty() && shelf.grid.isEmpty()) item("bk-fnone") { Hint(if (filtered.isEmpty() && here.isEmpty()) "No book matches this filter." else "Nothing in this folder.") }
         }
-        st.view.value == "authors" -> {
-            val authors = filtered.groupBy { it.meta.author.ifBlank { "Unknown author" } }.toSortedMap(compareBy { authorKey(it) })
-            authors.forEach { (a, list) ->
-                item("bk-au-$a") { GroupRow(Icons.Rounded.Person, a, "${list.size} book${if (list.size == 1) "" else "s"}") { st.author.value = list.first().meta.author } }
-            }
+        st.view.value == "authors" -> shelf.groups.forEach { g ->
+            item("bk-au-${g.key}") { GroupRow(Icons.Rounded.Person, g.title, g.subtitle) { st.author.value = g.key } }
         }
         st.view.value == "series" -> {
-            val series = filtered.filter { it.meta.series.isNotBlank() }.groupBy { it.meta.series }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
-            if (series.isEmpty()) item("bk-se-none") { Hint("No book here says it is part of a series.") }
-            series.forEach { (s, list) ->
-                item("bk-se-$s") { GroupRow(Icons.Rounded.LibraryBooks, s, "${list.size} book${if (list.size == 1) "" else "s"} · ${list.first().meta.author}") { st.series.value = s } }
-            }
+            if (shelf.groups.isEmpty() && filtered.isNotEmpty()) item("bk-se-none") { Hint("No book here says it is part of a series.") }
+            shelf.groups.forEach { g -> item("bk-se-${g.key}") { GroupRow(Icons.Rounded.LibraryBooks, g.title, g.subtitle) { st.series.value = g.key } } }
         }
         else -> {
-            // A long series shows as one row so it does not fill the page.
-            // It opens the series in order.
-            val long = filtered.filter { it.meta.series.isNotBlank() }.groupBy { it.meta.series }.filterValues { it.size >= LONG_SERIES }
-            long.toSortedMap(String.CASE_INSENSITIVE_ORDER).forEach { (s, list) ->
-                item("bk-ls-$s") { GroupRow(Icons.Rounded.LibraryBooks, s, "${list.size} books") { st.series.value = s } }
-            }
-            grid(filtered.filterNot { it.meta.series in long }.sortedBooks(st), "g", open, more)
+            shelf.groups.forEach { g -> item("bk-ls-${g.key}") { GroupRow(Icons.Rounded.LibraryBooks, g.title, g.subtitle) { st.series.value = g.key } } }
+            grid(shelf.grid, "g", open, more, picked)
         }
     }
-    if (!searching && filtered.isEmpty() && st.view.value == "all") item("bk-none") { Hint("No book matches this filter.") }
+    if (!searching && filtered.isEmpty() && st.view.value != "folders") item("bk-none") { Hint("No book matches this filter.") }
+    if (searching && filtered.isEmpty()) item("bk-none") { Hint("No book matches \"${query.trim()}\".") }
 }
 
 /** A series with this many books or more shows as one row in All books. */
 private const val LONG_SERIES = 10
 
-/** Books three to a row, as covers. */
-private fun LazyListScope.grid(list: List<Article>, tag: String, open: (String) -> Unit, more: (String) -> Unit) {
+/** Books three to a row, as covers. [picked] is set while picking: those books show a check. */
+private fun LazyListScope.grid(list: List<Article>, tag: String, open: (String) -> Unit, more: (String) -> Unit, picked: Set<String>?) {
     items(list.chunked(3), key = { row -> "bk$tag" + row.first().meta.id }) { row ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            row.forEach { b -> BookCard(b, Modifier.weight(1f), open, more) }
+            row.forEach { b -> BookCard(b, Modifier.weight(1f), open, more, picked?.contains(b.meta.id)) }
             repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
@@ -279,9 +390,15 @@ private fun LazyListScope.grid(list: List<Article>, tag: String, open: (String) 
 internal fun Hint(text: String) = Text(text, Modifier.padding(horizontal = 24.dp, vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-internal fun GroupRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+internal fun GroupRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String,
+    onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
+) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick?.let { l -> { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); l() } })
+            .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
@@ -296,9 +413,9 @@ internal fun GroupRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tit
     }
 }
 
-/** One row: the view (all, folders, authors, series), which books (to read, reading, done), and the sort. */
+/** One row: the view (all, folders, authors, series), which books (to read, reading, done), and the sort. [counts]: any, to read, reading, done. */
 @Composable
-private fun BookViews(st: BooksState, books: List<Article>) {
+private fun BookViews(st: BooksState, counts: IntArray) {
     LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         item("view") {
             app.obsi.core.ui.MenuChip(
@@ -312,10 +429,10 @@ private fun BookViews(st: BooksState, books: List<Article>) {
         item("status") {
             app.obsi.core.ui.MenuChip(
                 listOf(
-                    app.obsi.core.ui.MenuChoice("all", "Any state", books.size),
-                    app.obsi.core.ui.MenuChoice("unread", "To read", books.count { !it.done && !it.started() }),
-                    app.obsi.core.ui.MenuChoice("reading", "Reading", books.count { it.started() }),
-                    app.obsi.core.ui.MenuChoice("done", "Done", books.count { it.done }),
+                    app.obsi.core.ui.MenuChoice("all", "Any state", counts[0]),
+                    app.obsi.core.ui.MenuChoice("unread", "To read", counts[1]),
+                    app.obsi.core.ui.MenuChoice("reading", "Reading", counts[2]),
+                    app.obsi.core.ui.MenuChoice("done", "Done", counts[3]),
                 ),
                 st.status.value, { st.status.value = it },
             )
@@ -324,9 +441,12 @@ private fun BookViews(st: BooksState, books: List<Article>) {
     }
 }
 
-/** One book: its cover with a thin bar for how far you are, then its name and author. */
+/**
+ * One book: its cover with a thin bar for how far you are, then its name and author. [picked] is null when
+ * not picking; else whether this book is picked, shown as a check on the cover.
+ */
 @Composable
-fun BookCard(b: Article, modifier: Modifier, onOpen: (String) -> Unit, onMore: (String) -> Unit) {
+fun BookCard(b: Article, modifier: Modifier, onOpen: (String) -> Unit, onMore: (String) -> Unit, picked: Boolean? = null) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
     Column(modifier.combinedClickable(source, null, onLongClick = {
@@ -336,6 +456,15 @@ fun BookCard(b: Article, modifier: Modifier, onOpen: (String) -> Unit, onMore: (
             BookCover(b, Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)))
             if (b.done) Icon(Icons.Rounded.CheckCircle, "Done", Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp)
                 .background(Color.Black.copy(alpha = 0.45f), CircleShape), tint = Color.White)
+            if (picked != null) {
+                if (picked) Box(Modifier.matchParentSize().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)))
+                Box(
+                    Modifier.align(Alignment.TopStart).padding(6.dp).size(24.dp).clip(CircleShape)
+                        .background(if (picked) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.35f))
+                        .border(2.dp, Color.White, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { if (picked) Icon(Icons.Rounded.Check, "Picked", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary) }
+            }
         }
         val p = b.bookProgress()
         if (p > 0.005f && !b.done) {
@@ -356,8 +485,14 @@ fun BookCard(b: Article, modifier: Modifier, onOpen: (String) -> Unit, onMore: (
 /** The book's own cover, or one made from its name and author in a colour of its own. */
 @Composable
 fun BookCover(b: Article, modifier: Modifier) {
-    if (b.meta.image.isNotBlank()) {
-        coil3.compose.AsyncImage(model = b.meta.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh))
+    // A cover that cannot be shown (its file is gone, or a type the phone cannot draw) gets the made one.
+    var failed by remember(b.meta.image) { mutableStateOf(false) }
+    if (b.meta.image.isNotBlank() && !failed) {
+        coil3.compose.AsyncImage(
+            model = b.meta.image, contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            onState = { if (it is coil3.compose.AsyncImagePainter.State.Error) failed = true },
+        )
         return
     }
     val hue = (b.meta.title.hashCode() and 0x7fffffff) % 360
@@ -377,7 +512,7 @@ private fun EmptyBooks(st: BooksState) {
         Icon(Icons.AutoMirrored.Rounded.MenuBook, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(14.dp))
         Text("No books yet", style = MaterialTheme.typography.titleMedium)
-        Text("Add EPUB books from your phone. Add a whole folder to keep its folders.", Modifier.padding(top = 6.dp),
+        Text("Add books from your phone: EPUB, PDF, FB2, comics and more. Add a whole folder to keep its folders.", Modifier.padding(top = 6.dp),
             textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(16.dp))
         FilledTonalButton(onClick = { st.addOpen.value = true }) { Text("Add books") }
@@ -396,6 +531,7 @@ internal fun readestReport(r: app.obsiread.ObsiReadApp.ReadestResult): Report {
         val other = r.skipped.values.sum()
         line(other, Report.Kind.Same) { "Skipped ${books(it)} (${r.skipped.keys.joinToString(", ") { k -> k.uppercase() }})." }
         line(r.missing, Report.Kind.Warn) { "${books(it)} had no file in the backup." }
+        line(r.unreadable, Report.Kind.Failed) { "${books(it)} could not be read." }
         if (r.found == 0) same("The backup has no highlights for these books.")
         else {
             line(r.highlights, Report.Kind.Done) { "Added ${hl(it)} of ${r.found}." }
@@ -408,7 +544,7 @@ internal fun readestReport(r: app.obsiread.ObsiReadApp.ReadestResult): Report {
     }
 }
 
-/** Add books: pick EPUB files, or a whole folder (its folders become folders here, and new books in it come in later). */
+/** Add books: pick book files, or a whole folder (its folders become folders here, and new books in it come in later). */
 @Composable
 fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
     val app = LocalApp.current
@@ -418,22 +554,24 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
         app.appScope.launch {
             var ok = 0
             var already = 0
-            val bad = ArrayList<String>()
+            // Each file that did not come in, with why, in the reader's words.
+            val bad = ArrayList<Pair<String, String?>>()
+            val skipped = ArrayList<String>()
             // A .zip of books is opened, and each book in it is added. Its copies are deleted after.
             val zipDirs = ArrayList<java.io.File>()
             try {
                 val picked = uris.flatMap { u ->
                     val name = runCatching { androidx.documentfile.provider.DocumentFile.fromSingleUri(app, u)?.name }.getOrNull()
-                    if (name?.endsWith(".zip", true) == true) {
+                    if (name?.endsWith(".zip", true) == true && !name.endsWith(".fb2.zip", true)) {
                         val dir = app.zipDir().also { zipDirs += it }
-                        runCatching { app.unzipBooks(u, dir) }.getOrElse { bad += name; emptyList() }
+                        runCatching { app.unzipBooks(u, dir, skipped) }.getOrElse { bad += name to null; emptyList() }
                     } else listOf(u to name)
                 }
                 picked.forEachIndexed { i, (u, name) ->
                     app.bookWork.value = "Adding ${i + 1} of ${picked.size} books…"
-                    runCatching { app.addDocFrom(u, name) }
+                    runCatching { app.addDocFrom(u, name, toBooks = true) }
                         .onSuccess { (_, isNew) -> if (isNew) ok++ else already++ }
-                        .onFailure { bad += (name ?: "A file") }
+                        .onFailure { e -> bad += (name ?: "A file") to HttpWords.error(e, "").ifBlank { null } }
                 }
             } finally {
                 app.bookWork.value = null
@@ -442,8 +580,9 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
             Reports.show(Report.build(if (ok > 0) "Books added" else "No books added") {
                 line(ok, Report.Kind.Done) { "Added ${Report.count(it, "book")}." }
                 line(already, Report.Kind.Same) { "${Report.count(it, "book")} already in your library." }
-                bad.take(8).forEach { failed("$it could not be read.") }
+                bad.take(8).forEach { (n, why) -> failed(if (why.isNullOrBlank()) "$n could not be read." else "$n: $why") }
                 if (bad.size > 8) failed("${bad.size - 8} more could not be read.")
+                line(skipped.size, Report.Kind.Same) { "Skipped ${Report.count(it, "file")} in the .zip that are not books." }
             })
         }
     }
@@ -459,6 +598,7 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
                     n.added == 0 && n.already == 0 && n.failed.isEmpty() -> same("No new books in that folder.")
                     else -> {
                         line(n.added, Report.Kind.Done) { "Added ${Report.count(it, "book")}." }
+                        line(n.updated, Report.Kind.Done) { "Read ${Report.count(it, "book")} again, since the file changed." }
                         line(n.already, Report.Kind.Same) { "${Report.count(it, "book")} already in your library." }
                         n.failed.take(8).forEach { failed("$it could not be read.") }
                         if (n.failed.size > 8) failed("${n.failed.size - 8} more could not be read.")
@@ -501,10 +641,11 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
         ) {
             SheetHeader("Add books")
             GroupCard {
-                ListRow(Icons.Rounded.NoteAdd, "Pick EPUB files", subtitle = "One or more books, or a .zip of books") {
-                    files.launch(arrayOf("application/epub+zip", "application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                ListRow(Icons.Rounded.NoteAdd, "Pick files", subtitle = "EPUB, PDF, FB2, comics or text. One or more, or a .zip of books.") {
+                    // Every file can be picked: many file apps give books no proper type, which would grey them out.
+                    files.launch(arrayOf("*/*"))
                 }
-                ListRow(Icons.Rounded.CreateNewFolder, "Add a folder", subtitle = "Every EPUB in it, in its own folders. New ones come in by themselves.") { folder.launch(null) }
+                ListRow(Icons.Rounded.CreateNewFolder, "Add a folder", subtitle = "Every book in it, in its own folders. New ones come in by themselves.") { folder.launch(null) }
                 ListRow(Icons.Rounded.Restore, "Import from Readest", subtitle = "Pick a Readest backup. Your books come in with your page and highlights.") { askFolders = true }
             }
             if (folders.isNotEmpty()) {
@@ -528,4 +669,168 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
 @Composable
 fun BookSheet(id: String, onOpen: (String) -> Unit, onDismiss: () -> Unit) {
     VideoActionsSheet(id, onOpen = onOpen, onDismiss = onDismiss)
+}
+
+/**
+ * What sits over the Books tab: the bar while you pick books, and the sheets it opens (move to a folder),
+ * plus a folder's own sheet (rename, move, remove). [books] is every book.
+ */
+@Composable
+fun BooksOverlays(st: BooksState, books: List<Article>, query: String, snackbar: androidx.compose.material3.SnackbarHostState) {
+    val app = LocalApp.current
+    val scope = rememberCoroutineScope()
+    val picked = st.picked.value
+    androidx.activity.compose.BackHandler(enabled = picked != null) { st.picked.value = null }
+    // A picked book that is gone (removed, or moved out by sync) is no longer picked.
+    if (picked != null) {
+        val ids = remember(books) { books.map { it.meta.id }.toHashSet() }
+        val live = picked.filterTo(HashSet()) { it in ids }
+        if (live.size != picked.size) st.picked.value = live
+    }
+    var moving by remember { mutableStateOf(false) }
+
+    /** Runs [change] on each picked book, then offers Undo that puts every book back as it was. */
+    fun bulk(said: String, change: (String) -> Unit) {
+        val ids = st.picked.value.orEmpty().toList()
+        if (ids.isEmpty()) return
+        val before = ids.mapNotNull { app.library.get(it) }
+        ids.forEach(change)
+        st.picked.value = null
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val r = snackbar.showSnackbar(said, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) before.forEach { old ->
+                app.library.edit(old.meta.id) { it.copy(meta = it.meta.copy(shelf = old.meta.shelf), doneAt = old.doneAt, positionSec = old.positionSec, readingSpot = old.readingSpot) }
+            }
+        }
+    }
+    fun count(n: Int) = if (n == 1) "1 book" else "$n books"
+
+    val n = picked?.size ?: 0
+    Box(Modifier.fillMaxSize()) {
+        PickActionsBar(
+            picking = picked != null && st.bookFor.value == null && !moving,
+            count = n,
+            onCancel = { st.picked.value = null },
+            onSelectAll = { st.picked.value = st.shelf(books, query).shown.map { it.meta.id }.toSet() },
+            actions = listOfNotNull(
+                if (n == 1) PickAction("Book details", Icons.Rounded.MoreHoriz) {
+                    st.bookFor.value = picked?.firstOrNull(); st.picked.value = null
+                } else null,
+                PickAction("Move to a folder", Icons.Rounded.DriveFileMove) { moving = true },
+                PickAction("Mark as done", Icons.Rounded.CheckCircle) {
+                    bulk("Marked ${count(n)} as done") { app.setDone(it, true) }
+                },
+                PickAction("Mark as not done", Icons.Rounded.RemoveDone) {
+                    bulk("Marked ${count(n)} as not done") { app.setDone(it, false) }
+                },
+                PickAction("Start over", Icons.Rounded.Replay) {
+                    bulk("Started ${count(n)} over") { app.startOver(it) }
+                },
+                PickAction("Remove", Icons.Rounded.Delete, danger = true) {
+                    val ids = st.picked.value.orEmpty()
+                    st.picked.value = null
+                    removeWithUndo(st, ids, snackbar, scope, app)
+                },
+            ),
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+    }
+
+    if (moving) {
+        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        SmoothSheet(onDismissRequest = { moving = false }, sheetState = sheet) {
+            QuickPickPanel(
+                title = "Move ${count(n)} to a folder",
+                items = listOf(PickItem("", "No folder", "The top of Books")) + Shelves.all(books.map { it.meta.shelf }).map { PickItem(it, it.substringAfterLast('/'), it.substringBeforeLast('/', "")) },
+                selected = null,
+                onPick = { f -> moving = false; bulk("Moved ${count(n)} to ${f.id.ifBlank { "the top" }}") { app.setShelf(it, f.id) } },
+                placeholder = "Type a folder, like Fantasy/Tolkien",
+                allowTyped = true,
+                ready = { sheet.awaitOpen() },
+            )
+        }
+    }
+
+    st.folderFor.value?.let { path -> FolderSheet(st, path, books, snackbar, onDismiss = { st.folderFor.value = null }) }
+}
+
+/** Hides [ids] at once, offers Undo, and removes them for good when Undo has passed. */
+private fun removeWithUndo(
+    st: BooksState, ids: Set<String>, snackbar: androidx.compose.material3.SnackbarHostState,
+    scope: kotlinx.coroutines.CoroutineScope, app: ObsiReadApp,
+) {
+    if (ids.isEmpty()) return
+    st.removing.value = st.removing.value + ids
+    // The removal runs in the app's own scope, so leaving the tab does not leave the books half removed.
+    app.appScope.launch {
+        val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(if (ids.size == 1) "Removed 1 book" else "Removed ${ids.size} books", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Long)
+        }
+        if (r != androidx.compose.material3.SnackbarResult.ActionPerformed) ids.forEach { app.removeVideo(it) }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { st.removing.value = st.removing.value - ids }
+    }
+}
+
+/** A folder's sheet: rename it, move it into another folder, or remove it (its books move up a level). */
+@Composable
+private fun FolderSheet(st: BooksState, path: String, books: List<Article>, snackbar: androidx.compose.material3.SnackbarHostState, onDismiss: () -> Unit) {
+    val app = LocalApp.current
+    val scope = rememberCoroutineScope()
+    var step by remember(path) { mutableStateOf<String?>(null) }
+    val inIt = books.filter { it.meta.shelf == path || it.meta.shelf.startsWith("$path/") }
+    /** Moves the folder, keeps the tab showing it, and offers Undo. */
+    fun move(to: String, said: String) {
+        val before = inIt.associate { it.meta.id to it.meta.shelf }
+        app.moveBookFolder(path, to)
+        if (st.folder.value == path || st.folder.value.startsWith("$path/")) st.folder.value = Shelves.moved(st.folder.value, path, to).orEmpty()
+        onDismiss()
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val r = snackbar.showSnackbar(said, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) before.forEach { (id, shelf) -> app.setShelf(id, shelf) }
+        }
+    }
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+        SheetPages(step, onBack = { step = null }) { page ->
+            when (page) {
+                "rename" -> TextStep("Rename the folder", Shelves.name(path), "A folder name", onBack = { step = null }) { name ->
+                    val parent = Shelves.parent(path)
+                    val to = (if (parent.isEmpty()) "" else "$parent/") + name.replace('/', '-').trim()
+                    move(to, "Renamed to ${name.trim()}")
+                }
+                "move" -> QuickPickPanel(
+                    title = "Move into",
+                    items = listOf(PickItem("", "The top of Books", "")) + Shelves.all(books.map { it.meta.shelf })
+                        .filter { it != path && !it.startsWith("$path/") && it != Shelves.parent(path) }
+                        .map { PickItem(it, it.substringAfterLast('/'), it.substringBeforeLast('/', "")) },
+                    selected = null,
+                    onPick = { f ->
+                        val to = (if (f.id.isBlank()) "" else f.id.trim('/') + "/") + Shelves.name(path)
+                        move(to, "Moved to ${f.id.ifBlank { "the top" }}")
+                    },
+                    placeholder = "Type a folder, like Fantasy/Tolkien",
+                    allowTyped = true,
+                    onBack = { step = null },
+                )
+                else -> Column(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SheetHeader(Shelves.name(path), "${inIt.size} book${if (inIt.size == 1) "" else "s"}" + Shelves.parent(path).takeIf { it.isNotEmpty() }?.let { " · in $it" }.orEmpty())
+                    GroupCard {
+                        ListRow(Icons.Rounded.Edit, "Rename") { step = "rename" }
+                        RowDivider()
+                        ListRow(Icons.Rounded.DriveFileMove, "Move into another folder") { step = "move" }
+                        RowDivider()
+                        ListRow(Icons.Rounded.FolderOff, "Remove the folder", MaterialTheme.colorScheme.error, subtitle = "Its books move up a level") {
+                            move(Shelves.parent(path), "Removed the folder ${Shelves.name(path)}")
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

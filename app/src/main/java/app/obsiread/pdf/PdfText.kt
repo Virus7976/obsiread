@@ -39,23 +39,38 @@ object PdfText {
 
     /**
      * Every page drawn as a picture, as HTML. Used when the text cannot be read: an older phone, or a
-     * scan. Stops after [maxPages] so a huge PDF does not fill the phone.
+     * scan. Stops after [maxPages] so a huge PDF does not fill the phone. Null when no page could be drawn.
      */
-    fun picturePages(pdf: File, dir: File, maxPages: Int = 40): String {
+    fun picturePages(pdf: File, dir: File, maxPages: Int = 40): String? {
         dir.mkdirs()
         val out = StringBuilder()
         val count = pageCount(pdf)
         for (i in 0 until minOf(count, maxPages)) {
-            val file = File(dir, "page-${i + 1}.png")
+            // A page drawn by an older version is kept as it is.
+            val old = File(dir, "page-${i + 1}.png")
+            val file = if (old.exists()) old else File(dir, "page-${i + 1}.jpg")
             if (!file.exists()) {
                 val bmp = render(pdf, i) ?: continue
-                file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                file.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
                 bmp.recycle()
             }
             out.append("<h6>Page ${i + 1}</h6><img src=\"").append(Uri.fromFile(file)).append("\">")
         }
-        if (count > maxPages) out.append("<p>" + esc("This PDF has $count pages. The reader shows the first $maxPages. Open the file to read the rest.") + "</p>")
+        if (out.isEmpty()) return null
+        if (count > maxPages) out.append("<p>" + esc("This PDF has $count pages. Here are the first $maxPages. Use Show as PDF in the ⋮ menu to read all $count.") + "</p>")
         return out.toString()
+    }
+
+    /**
+     * Why the PDF cannot be opened at all, in one plain sentence, or null when it opens. A PDF locked
+     * with a password says so.
+     */
+    fun openError(pdf: File): String? = try {
+        ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY).use { fd -> PdfRenderer(fd).use { if (it.pageCount <= 0) "This PDF has no pages." else null } }
+    } catch (e: SecurityException) {
+        "This PDF is locked with a password. Remove the password, then add it again."
+    } catch (e: Throwable) {
+        "This PDF is damaged, so it can't be opened."
     }
 
     /** One page drawn, [width] pixels wide. Null when it cannot be drawn. */

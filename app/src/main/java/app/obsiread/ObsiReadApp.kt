@@ -325,19 +325,38 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         return Triple(added, had, failed)
     }
 
-    /** Adds a document from its web address: downloads it, then reads it into the library. */
+    /**
+     * Adds a document from its web address: downloads it, then reads it into the library. Its type comes
+     * from what the server says and what is in the file, so an address like ".../pdf/2401.12345" works.
+     */
     suspend fun addDocFromUrl(url: String): String? {
-        val id = app.obsiread.data.DocStore.idForUrl(url)
+        val store = app.obsiread.data.DocStore
+        val id = store.idForUrl(url)
         if (library.get(id) != null) return id
-        val ext = app.obsiread.data.DocStore.ext(url)
+        val named = store.ext(url).takeIf { it in app.obsiread.doc.Docs.known }.orEmpty()
         clipping.update { it + (url to "Downloading the file…") }
         try {
-            val file = app.obsiread.data.DocStore.target(this, id, ext)
+            // Named by its address's type for now, so a page saved as .html is still taken.
+            val file = java.io.File(store.dir(this), ".download-" + id + "." + named.ifBlank { "bin" })
+            var type: String? = null
             val got = withContext(Dispatchers.IO) {
-                app.obsiread.data.DocStore.download(url, file, client)
+                store.download(url, file, client) { type = it }
             } ?: run { file.delete(); return null }
             return withContext(Dispatchers.Default) {
-                keepDoc(got, id, ext, app.obsiread.data.DocStore.title(url, ext), url)
+                try {
+                    val ext = store.kindOf(got, named, type)
+                    val kept = store.target(this@ObsiReadApp, id, ext)
+                    kept.delete()
+                    if (!got.renameTo(kept)) got.copyTo(kept, overwrite = true)
+                    keepDoc(kept, id, ext, store.title(url, named), url)
+                } catch (e: Throwable) {
+                    // Nothing half made is left behind.
+                    store.file(this@ObsiReadApp, id)?.delete()
+                    store.pictureDir(this@ObsiReadApp, id).deleteRecursively()
+                    throw e
+                } finally {
+                    got.delete()
+                }
             }
         } finally {
             clipping.update { it - url }
@@ -350,25 +369,39 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
      */
     suspend fun addDocFromUri(uri: android.net.Uri, name: String?): String = addDocFrom(uri, name).first
 
-    /** Like [addDocFromUri], and says whether it is new: false when the file was in the library already. */
-    suspend fun addDocFrom(uri: android.net.Uri, name: String?): Pair<String, Boolean> {
+    /**
+     * Like [addDocFromUri], and says whether it is new: false when the file was in the library already.
+     * With [toBooks] the file goes to the Books tab, whatever its type; one already in the library moves there.
+     */
+    suspend fun addDocFrom(uri: android.net.Uri, name: String?, toBooks: Boolean = false): Pair<String, Boolean> {
         val taken = withContext(Dispatchers.IO) { app.obsiread.data.DocStore.take(this@ObsiReadApp, uri, name) }
             ?: throw java.io.IOException("That file could not be read.")
         val (id, title, ext) = taken
-        if (library.get(id) != null) return id to false
+        library.get(id)?.let { a ->
+            if (toBooks && !a.meta.isBook) library.edit(id) { it.copy(meta = it.meta.copy(inBooks = true)) }
+            return id to false
+        }
         return withContext(Dispatchers.Default) {
-            val file = app.obsiread.data.DocStore.file(this@ObsiReadApp, id) ?: throw java.io.IOException("That file could not be read.")
             // A file with no text is not kept on the phone.
-            try { keepDoc(file, id, ext, title, "") to true }
-            catch (e: Throwable) { file.delete(); app.obsiread.data.DocStore.pictureDir(this@ObsiReadApp, id).deleteRecursively(); throw e }
+            try {
+                val file = app.obsiread.data.DocStore.file(this@ObsiReadApp, id) ?: throw java.io.IOException("That file could not be read.")
+                keepDoc(file, id, ext, title, "", toBooks) to true
+            } catch (e: Throwable) {
+                app.obsiread.data.DocStore.file(this@ObsiReadApp, id)?.delete()
+                app.obsiread.data.DocStore.pictureDir(this@ObsiReadApp, id).deleteRecursively()
+                throw e
+            }
         }
     }
 
-    /** Reads a document already in the folder into the library, and returns the article id. */
-    private fun keepDoc(file: java.io.File, id: String, ext: String, title: String, url: String): String {
+    /**
+     * Reads a document already in the folder into the library, and returns the article id. [toBooks] puts
+     * it in the Books tab; a FictionBook or a comic always goes there.
+     */
+    private fun keepDoc(file: java.io.File, id: String, ext: String, title: String, url: String, toBooks: Boolean = false): String {
         val entry = app.obsiread.data.DocStore.entry(this, id, ext, title, url)
             ?: throw java.io.IOException("That file has no readable text.")
-        val (meta, html) = entry
+        val (meta, html) = entry.let { (m, h) -> m.copy(inBooks = toBooks || ext in setOf("fb2", "cbz")) to h }
         library.saveBody(meta.id, html)
         library.upsert(Article(meta = meta, addedAt = System.currentTimeMillis()))
         // A document can run to hundreds of pages, so its voice is made only when it is asked for.
@@ -424,6 +457,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         withContext(Dispatchers.IO) {
             val root = androidx.documentfile.provider.DocumentFile.fromTreeUri(this@ObsiReadApp, tree)
                 ?: return@withContext app.obsiread.data.FolderScan(unreadFolders = 1)
+            // A folder whose permission was taken back lists as empty: say so, not "no new books".
+            if (!root.canRead()) return@withContext app.obsiread.data.FolderScan(unreadFolders = 1)
             val found = ArrayList<Pair<androidx.documentfile.provider.DocumentFile, String>>()
             fun walk(dir: androidx.documentfile.provider.DocumentFile, path: String, depth: Int) {
                 if (depth > 8) return
@@ -431,26 +466,41 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                     val name = f.name.orEmpty()
                     if (name.startsWith(".")) continue
                     if (f.isDirectory) walk(f, if (path.isEmpty()) name else "$path/$name", depth + 1)
-                    else if (name.endsWith(".epub", true)) found += f to path
+                    else if (app.obsiread.doc.Docs.isBookName(name)) found += f to path
                 }
             }
             val top = root.name.orEmpty().ifBlank { "Books" }
             walk(root, top, 0)
-            val skipped = bookPrefs.getStringSet("skipped", emptySet()).orEmpty()
+            val fk = app.obsiread.data.FolderKeys
+            val skipped = bookPrefs.getStringSet("skipped", emptySet()).orEmpty().map { fk.base(it) }.toSet()
             // Books that could not be read are tried again only when their file changes.
             val broken = bookPrefs.getStringSet("broken", emptySet()).orEmpty()
-            val known = library.articles.value.map { it.meta.source }.filter { it.isNotEmpty() }.toSet()
-            val fresh = found.filter { (f, _) -> key(tree, f).let { k -> k !in known && k !in skipped } && brokenKey(tree, f) !in broken }
+            // The books from folders, by their file (without its size), so a changed file is the same book.
+            val known = library.articles.value.filter { it.meta.source.isNotEmpty() }.associateBy { fk.base(it.meta.source) }
+            val fresh = ArrayList<Pair<androidx.documentfile.provider.DocumentFile, String>>()
+            val changed = ArrayList<Pair<androidx.documentfile.provider.DocumentFile, Article>>()
+            for ((f, shelf) in found) {
+                val k = key(tree, f)
+                val b = fk.base(k)
+                val had = known[b]
+                when {
+                    b in skipped -> {}
+                    had != null -> if (had.meta.source != k) changed += f to had
+                    brokenKey(tree, f) !in broken -> fresh += f to shelf
+                }
+            }
             var added = 0
             var already = 0
+            var updated = 0
             val failed = ArrayList<String>()
             val newlyBroken = HashSet<String>()
+            val work = fresh.size + changed.size
             // Only real work shows as a job and a notification. A check that finds nothing new stays quiet.
             try {
                 fresh.forEachIndexed { i, (f, shelf) ->
-                    bookWork.value = "Adding ${i + 1} of ${fresh.size} books…"
+                    bookWork.value = "Adding ${i + 1} of $work books…"
                     runCatching {
-                        val (id, isNew) = addDocFrom(f.uri, f.name)
+                        val (id, isNew) = addDocFrom(f.uri, f.name, toBooks = true)
                         // A book already here keeps its folder; it is only marked as from this folder, so it is not looked at again.
                         library.edit(id) { it.copy(meta = it.meta.copy(shelf = if (isNew) shelf else it.meta.shelf, source = key(tree, f))) }
                         if (isNew) added++ else already++
@@ -459,19 +509,38 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                         newlyBroken += brokenKey(tree, f)
                     }
                 }
+                // A file that changed (new details from Calibre, a new copy synced in) is read again into the same
+                // book, so its place and highlights stay.
+                changed.forEachIndexed { i, (f, a) ->
+                    bookWork.value = "Adding ${fresh.size + i + 1} of $work books…"
+                    runCatching {
+                        withContext(Dispatchers.IO) { app.obsiread.data.DocStore.copy(this@ObsiReadApp, f.uri, a.meta.id, a.meta.docExt) }
+                            ?: throw java.io.IOException("That file could not be read.")
+                        library.get(a.meta.id)?.let { rebuildDoc(it) }
+                        library.edit(a.meta.id) { it.copy(meta = it.meta.copy(source = key(tree, f))) }
+                        updated++
+                    }.onFailure {
+                        // Marked as seen, so a file that will not read is not tried at every check.
+                        library.edit(a.meta.id) { it.copy(meta = it.meta.copy(source = key(tree, f))) }
+                        failed += f.name.orEmpty().ifBlank { "A book" }
+                    }
+                }
             } finally {
-                if (fresh.isNotEmpty()) bookWork.value = null
+                if (work > 0) bookWork.value = null
             }
             if (newlyBroken.isNotEmpty()) bookPrefs.edit().putStringSet("broken", broken + newlyBroken).apply()
-            app.obsiread.data.FolderScan(added, already, failed)
+            app.obsiread.data.FolderScan(added, already, failed, updated = updated)
         }
     }
 
     /** A book file that could not be read, as it is now. A changed file has another key, so it is tried again. */
     private fun brokenKey(tree: android.net.Uri, f: androidx.documentfile.provider.DocumentFile) = key(tree, f) + "|" + f.lastModified()
 
-    /** Names a book file in an added folder, so the same file is never added twice. */
-    private fun key(tree: android.net.Uri, f: androidx.documentfile.provider.DocumentFile) = tree.toString() + "|" + f.uri.toString() + "|" + f.length()
+    /** Names a book file in an added folder and its size, so the same file is never added twice and a changed one is seen. */
+    private fun key(tree: android.net.Uri, f: androidx.documentfile.provider.DocumentFile) = app.obsiread.data.FolderKeys.key(tree.toString(), f.uri.toString(), f.length())
+
+    /** The book types Readest backs up that this app reads. */
+    private val readestTypes = setOf("epub", "pdf", "fb2", "cbz", "txt")
 
     /** Puts a book in a folder of the Books tab. */
     fun setShelf(id: String, shelf: String) = library.edit(id) { it.copy(meta = it.meta.copy(shelf = shelf.trim('/').trim())) }
@@ -480,15 +549,17 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
      * The books in a .zip, copied out to the phone, in name order, so books named "01 …", "02 …"
      * come in that order. Each one is added like a book you picked.
      */
-    fun unzipBooks(uri: android.net.Uri, dir: java.io.File = zipDir()): List<Pair<android.net.Uri, String>> {
+    fun unzipBooks(uri: android.net.Uri, dir: java.io.File = zipDir(), skipped: MutableList<String>? = null): List<Pair<android.net.Uri, String>> {
         dir.mkdirs()
         val out = ArrayList<Pair<android.net.Uri, String>>()
         contentResolver.openInputStream(uri)!!.use { raw ->
             java.util.zip.ZipInputStream(raw).use { zip ->
                 while (true) {
                     val e = zip.nextEntry ?: break
-                    val name = e.name.substringAfterLast('/')
-                    if (e.isDirectory || !name.endsWith(".epub", true) || name.startsWith(".")) continue
+                    val name = e.name.replace('\\', '/').substringAfterLast('/')
+                    if (e.isDirectory || name.startsWith(".") || e.name.startsWith("__MACOSX")) continue
+                    // Books of every type come in. Anything else is named in the report.
+                    if (!app.obsiread.doc.Docs.isBookName(name)) { skipped?.add(name); continue }
                     // Each book in its own folder: two books with one name in different folders of the zip both come in.
                     val f = java.io.File(java.io.File(dir, out.size.toString()).apply { mkdirs() }, name)
                     f.outputStream().use { zip.copyTo(it) }
@@ -508,6 +579,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         val highlights: Int = 0, val bookmarks: Int = 0, val lost: Int = 0, val notes: Int = 0,
         /** Highlights in the backup for the books here, those already here, and books whose highlights could not be read. */
         val found: Int = 0, val already: Int = 0, val failed: Int = 0,
+        /** Books whose file was in the backup but could not be read. */
+        val unreadable: Int = 0,
     )
 
     /**
@@ -527,22 +600,24 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                 val books = text("library.json")?.let { rd.library(it) }
                     ?: throw java.io.IOException("This is not a Readest backup. It has no library.json.")
                 // The books already here, by their Readest fingerprint and by name.
-                val mine = library.articles.value.filter { it.meta.doc && it.meta.docExt in setOf("epub", "pdf") }
+                val mine = library.articles.value.filter { it.meta.doc && it.meta.docExt in readestTypes }
                 val byPrint = HashMap<String, String>()
                 val byName = HashMap<String, String>()
+                // A name alone ("Collected Poems") finds a book only when no other book here has it.
+                val titleCount = mine.groupingBy { rd.key(it.meta.title) }.eachCount()
                 for (a in mine) {
                     app.obsiread.data.DocStore.file(this@ObsiReadApp, a.meta.id)?.let { f -> rd.fingerprints(f).forEach { byPrint[it] = a.meta.id } }
                     byName.putIfAbsent(rd.key(a.meta.title, a.meta.author), a.meta.id)
-                    byName.putIfAbsent(rd.key(a.meta.title), a.meta.id)
+                    if (titleCount[rd.key(a.meta.title)] == 1) byName.putIfAbsent(rd.key(a.meta.title), a.meta.id)
                 }
                 val entries = zip.entries().asSequence().map { it.name }.toList()
-                var added = 0; var placed = 0; var finished = 0; var missing = 0
+                var added = 0; var placed = 0; var finished = 0; var missing = 0; var unreadable = 0
                 var marks = 0; var bookmarks = 0; var lost = 0; var notesAdded = 0; var found = 0; var already = 0; var failed = 0
                 val skipped = sortedMapOf<String, Int>()
                 books.forEachIndexed { n, b ->
                     bookWork.value = "Importing ${n + 1} of ${books.size} books…"
                     val ext = b.format
-                    if (ext !in setOf("epub", "pdf")) {
+                    if (ext !in readestTypes) {
                         val k = ext.ifBlank { "other" }
                         skipped[k] = (skipped[k] ?: 0) + 1
                         return@forEachIndexed
@@ -556,7 +631,11 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                             val target = app.obsiread.data.DocStore.target(this@ObsiReadApp, newId, ext)
                             zip.getInputStream(zip.getEntry(entry)).use { i -> target.outputStream().use { o -> i.copyTo(o) } }
                             val name = b.title.ifBlank { entry.substringAfterLast('/').substringBeforeLast('.') }
-                            if (runCatching { keepDoc(target, newId, ext, name, "") }.isFailure) { target.delete(); missing++; return@forEachIndexed }
+                            // A book from Readest is a book here too, whatever its type.
+                            if (runCatching { keepDoc(target, newId, ext, name, "", toBooks = true) }.isFailure) {
+                                target.delete(); app.obsiread.data.DocStore.pictureDir(this@ObsiReadApp, newId).deleteRecursively()
+                                unreadable++; return@forEachIndexed
+                            }
                             if (keepFolders && b.group.isNotBlank()) setShelf(newId, b.group)
                             added++
                         }
@@ -569,7 +648,9 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                     val config = text("${b.hash}/config.json")
                     val place = config?.let { rd.place(it) }
                     val at = place?.updatedAt?.takeIf { it > 0 } ?: b.updatedAt
-                    val word = file?.let { f -> wordForReadest(a, f, place, b.progress) }
+                    // The book's chapters are read once, for its place and its highlights both.
+                    val chapters = lazy { file?.let { readestChapters(a, it) } }
+                    val word = file?.let { f -> wordForReadest(a, f, place, b.progress) { chapters.value } }
                     // Readest's place wins unless you read on here after it.
                     if (word != null && word > 0 && (a.positionSec <= 0 || a.playedAt < at)) {
                         library.edit(id) { it.copy(positionSec = word.toDouble(), playedAt = maxOf(it.playedAt, at), startedAt = if (it.startedAt > 0) it.startedAt else at) }
@@ -579,7 +660,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                     if (notes.isNotEmpty() && file == null) { failed++; found += notes.count { !it.bookmark } }
                     if (notes.isNotEmpty() && file != null) {
                         // One book that cannot be read does not stop the others.
-                        val m = runCatching { readestMarks(id, file, notes, b.progress) }.getOrElse { failed++; ReadestMarks(found = notes.count { !it.bookmark }) }
+                        val m = runCatching { readestMarks(id, file, notes, b.progress) { chapters.value } }.getOrElse { failed++; ReadestMarks(found = notes.count { !it.bookmark }) }
                         marks += m.highlights; bookmarks += m.bookmarks; lost += m.lost; notesAdded += m.notes; found += m.found; already += m.already
                     }
                     if (b.finished && !a.done) {
@@ -587,7 +668,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                         finished++
                     }
                 }
-                ReadestResult(added, placed, finished, skipped, missing, books.size, marks, bookmarks, lost, notesAdded, found, already, failed)
+                ReadestResult(added, placed, finished, skipped, missing, books.size, marks, bookmarks, lost, notesAdded, found, already, failed, unreadable)
             }
         } finally {
             zipFile.delete()
@@ -604,6 +685,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
 
     private fun readestMarks(
         id: String, file: java.io.File, notes: List<app.obsiread.data.ReadestImport.Note>, libraryPages: Pair<Int, Int>?,
+        bookChapters: () -> List<Pair<Int, Int>>?,
     ): ReadestMarks {
         val a = library.get(id) ?: error("The book is gone.")
         val body = library.loadBody(id) ?: error("The book has no text.")
@@ -611,7 +693,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         val total = doc.words.size
         if (total == 0) error("The book has no words.")
         val finder = app.obsi.core.data.Highlights.Finder(doc.words.indices.map { doc.plainText(it, it) })
-        val chapters by lazy { readestChapters(a, file) }
+        val chapters by lazy { bookChapters() }
         fun near(cfi: String): Int? = readestWord(a, file, cfi, chapters, libraryPages, total)
         val have = a.bookmarks.map { it.id }.toHashSet()
         // A highlight already here, by its Readest id or by its words. Its Readest note is added to it.
@@ -686,23 +768,26 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             if (sum <= 0) return null
             return (app.obsiread.data.ReadestImport.word(chapters, p.first, p.second).toLong() * total / sum).toInt().coerceIn(0, total - 1)
         }
-        // A PDF: the step before "!" is the page.
+        // A PDF: the step before "!" is the page. Other types have no place this app can find.
+        if (a.meta.docExt != "pdf") return null
         val step = Regex("^(?:epubcfi\\()?/6/(\\d+)").find(cfi.trim())?.groupValues?.get(1)?.toIntOrNull() ?: return null
         val pages = libraryPages?.second?.takeIf { it > 0 } ?: return null
         return ((step / 2 - 1).toDouble() / pages * total).toInt().coerceIn(0, total - 1)
     }
 
     /** The word in this app's text that a Readest place falls on, or null when it cannot be worked out. */
-    private fun wordForReadest(a: Article, file: java.io.File, place: app.obsiread.data.ReadestImport.Place?, libraryPages: Pair<Int, Int>?): Int? {
+    private fun wordForReadest(
+        a: Article, file: java.io.File, place: app.obsiread.data.ReadestImport.Place?, libraryPages: Pair<Int, Int>?,
+        bookChapters: () -> List<Pair<Int, Int>>?,
+    ): Int? {
         val rd = app.obsiread.data.ReadestImport
         val total = a.meta.words
         if (total <= 0) return null
         val loc = place?.location.orEmpty()
         if (a.meta.docExt == "epub" && loc.isNotBlank()) {
             val cfi = app.obsi.core.data.Epub.cfiPlace(file, loc)
-            val book = cfi?.let { app.obsi.core.data.Epub.read(file, app.obsiread.data.DocStore.pictureDir(this, a.meta.id)) }
-            if (cfi != null && book != null) {
-                val chapters = book.chapters.map { it.spine to app.obsiread.data.Markdown.from(it.html).split(Regex("\\s+")).count { w -> w.isNotBlank() } }
+            val chapters = cfi?.let { bookChapters() }
+            if (cfi != null && chapters != null) {
                 val sum = chapters.sumOf { it.second }
                 if (sum > 0) return (rd.word(chapters, cfi.first, cfi.second).toLong() * total / sum).toInt().coerceIn(0, total - 1)
             }
@@ -717,7 +802,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
      */
     private suspend fun upgradeBooks() {
         library.articles.value.filter {
-            it.meta.isBook && it.meta.bookVer < app.obsiread.data.DocStore.BOOK_VER ||
+            it.meta.isBook && it.meta.docExt in setOf("epub", "fb2", "cbz") && it.meta.bookVer < app.obsiread.data.DocStore.BOOK_VER ||
                 it.highlights.isEmpty() && it.meta.doc && it.meta.docExt.lowercase() in setOf("md", "markdown") && it.meta.bookVer < app.obsiread.data.DocStore.NOTE_VER
         }.forEach { a ->
             runCatching {
@@ -734,7 +819,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                 forgetIndex(a.meta.id)
                 // A book read again keeps its place: every place moves by its share of the way through.
                 library.edit(a.meta.id) {
-                    val fresh = meta.copy(id = a.meta.id, shelf = a.meta.shelf, source = a.meta.source).keepEdits(a.meta)
+                    val fresh = meta.copy(id = a.meta.id, shelf = it.meta.shelf, source = it.meta.source, inBooks = it.meta.inBooks).keepEdits(it.meta)
                     app.obsiread.data.PlaceGuard.rescale(it, it.meta.words, fresh.words).copy(meta = fresh)
                 }
             }
@@ -773,7 +858,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         val before = library.get(id) ?: return@withContext
         library.saveBody(id, html)
         // Laid out as the reader lays it out, so the word numbers are the reader's.
-        val shown = meta.copy(id = id, shelf = before.meta.shelf, source = before.meta.source).keepEdits(before.meta)
+        val shown = meta.copy(id = id, shelf = before.meta.shelf, source = before.meta.source, inBooks = before.meta.inBooks).keepEdits(before.meta)
         val built = runCatching { ArticleDoc.cached(id, library.bodyVersion(id), shown.title, app.obsiread.ui.bylineOf(shown), shown.image) { html } }.getOrNull()
         val words = built?.doc?.words.orEmpty()
         val moved = if (built != null && before.highlights.any { it.w0 >= 0 }) {
@@ -781,7 +866,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             Highlights.reanchor(before.highlights, texts)
         } else null
         library.edit(id) { cur ->
-            val fresh = meta.copy(id = id, shelf = cur.meta.shelf, source = cur.meta.source).keepEdits(cur.meta)
+            val fresh = meta.copy(id = id, shelf = cur.meta.shelf, source = cur.meta.source, inBooks = cur.meta.inBooks).keepEdits(cur.meta)
             val placed = app.obsiread.data.PlaceGuard.rescale(cur, cur.meta.words, fresh.words)
             placed.copy(
                 meta = fresh,
@@ -880,8 +965,14 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     suspend fun bookOwnCover(id: String): String = withContext(Dispatchers.IO) {
         runCatching {
             val file = app.obsiread.data.DocStore.file(this@ObsiReadApp, id) ?: return@runCatching ""
-            app.obsi.core.data.Epub.read(file, app.obsiread.data.DocStore.pictureDir(this@ObsiReadApp, id))?.cover
-                ?.let { android.net.Uri.fromFile(it).toString() }.orEmpty()
+            val dir = app.obsiread.data.DocStore.pictureDir(this@ObsiReadApp, id)
+            // Only the cover is read, not the whole book.
+            val cover = when (library.get(id)?.meta?.docExt) {
+                "fb2" -> app.obsi.core.doc.Fb2.read(file, dir)?.cover
+                "cbz" -> dir.listFiles()?.filter { it.name.startsWith("cbz-") }?.minByOrNull { it.name }
+                else -> app.obsi.core.data.Epub.cover(file, dir)
+            }
+            cover?.let { android.net.Uri.fromFile(it).toString() }.orEmpty()
         }.getOrDefault("")
     }
 
@@ -966,6 +1057,25 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             if (queue.ids.value.any { it in set }) queue.replace(queue.ids.value - set)
             set.forEach { playlists.finished(it) }
         } else library.editMany(set) { it.copy(doneAt = 0L) }
+    }
+
+    /** Back to the start, as if never read: the place goes to the top and it is no longer done. */
+    fun startOver(id: String) {
+        library.edit(id) { it.copy(positionSec = 0.0, readingSpot = -1, doneAt = 0L, playedAt = System.currentTimeMillis()) }
+    }
+
+    /**
+     * Renames a folder of the Books tab, or moves it: every book in [from] or below goes to [to] with the
+     * same folders under it. An empty [to] puts them at the top.
+     */
+    fun moveBookFolder(from: String, to: String) {
+        val f = from.trim('/')
+        val t = to.trim('/').trim()
+        if (f.isEmpty() || f == t) return
+        library.articles.value.filter { it.meta.isBook }.forEach { a ->
+            val s = a.meta.shelf
+            app.obsiread.data.Shelves.moved(s, f, t)?.let { n -> library.edit(a.meta.id) { it.copy(meta = it.meta.copy(shelf = n)) } }
+        }
     }
 
     fun setDone(id: String, done: Boolean) {

@@ -49,6 +49,7 @@ import app.obsi.core.data.WATCH_LATER
 import app.obsiread.data.ArticleMeta
 import androidx.compose.material.icons.rounded.WatchLater
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -198,7 +199,8 @@ fun VideoActionsSheet(
                         listOfNotNull(
                             if (v.done) "Done" else if (p > 0.005f) "${(p * 100).toInt()}% read" else "Not started",
                             if (v.readMs > 60_000) readTimeLabel(v.readMs) + " spent" else null,
-                            "${minutesLabel((v.meta.words + 229) / 230)} to read",
+                            if (p > 0.005f && !v.done) "${minutesLabel(((v.meta.words * (1 - p)).toInt() + 229) / 230)} left"
+                            else "${minutesLabel((v.meta.words + 229) / 230)} to read",
                         ).joinToString("\n"),
                         style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                     )
@@ -269,6 +271,11 @@ fun VideoActionsSheet(
                 var any = !book
                 if (!book) ListRow(Icons.Rounded.CheckCircle, if (v.done) "Mark as not done" else "Mark as done", if (v.done) scheme.primary else scheme.onSurface) {
                     act { app.setDone(videoId, !v.done); onDismiss() }
+                }
+                // A book you finished or started can go back to the start, as if never read.
+                if (book && inLib && (v.done || v.positionSec > 30)) {
+                    any = true
+                    ListRow(Icons.Rounded.Replay, "Start over", subtitle = "Back to the first page, not done") { app.startOver(videoId); onDismiss() }
                 }
                 if (v.highlights.any { it.text.isNotBlank() } && HighlightContext.allowed(ctx)) {
                     if (any) RowDivider(); any = true
