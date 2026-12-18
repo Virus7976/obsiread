@@ -207,17 +207,24 @@ class WebReader(private val context: Context) {
         }
     }
 
-    /** Many pages add their text after loading. Wait until the amount of text stays the same. */
+    /**
+     * Many pages add their text after loading. Wait until the amount of text stays the same. A short page
+     * counts once it has finished loading, so it is not waited on for the whole 20 s. (A check page that
+     * passes by itself is waited for after this, in [readNow].)
+     */
     private suspend fun settle(view: WebView, failed: Array<Throwable?>) {
-        var last = -1
+        var last = -1L
         var same = 0
         repeat(40) {
             delay(500)
             failed[0]?.let { throw it }
-            val now = suspendCancellableCoroutine<String> { c ->
-                view.evaluateJavascript("document.body ? document.body.innerText.length : 0") { c.resume(it ?: "0") }
-            }.toIntOrNull() ?: 0
-            if (now > 400 && now == last) same++ else same = 0
+            // The length of the text, plus a billion once the page says it has finished loading.
+            val raw = suspendCancellableCoroutine<String> { c ->
+                view.evaluateJavascript("(document.readyState == 'complete' ? 1e9 : 0) + (document.body ? document.body.innerText.length : 0)") { c.resume(it ?: "0") }
+            }.toDoubleOrNull()?.toLong() ?: 0L
+            val done = raw >= 1_000_000_000L
+            val now = raw % 1_000_000_000L
+            if (now > 0 && now == last && (now > 400 || done)) same++ else same = 0
             last = now
             if (same >= 2) return
         }
