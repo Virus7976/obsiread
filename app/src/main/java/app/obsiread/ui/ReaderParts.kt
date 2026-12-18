@@ -549,7 +549,7 @@ internal fun footnoteAt(d: app.obsi.core.data.TranscriptDoc, heads: List<Heading
 /** A footnote over the page, so reading it never loses your place. "Go to note" goes to it in the text. */
 @Composable
 internal fun FootnoteSheet(note: Footnote, onGo: () -> Unit, onDismiss: () -> Unit) {
-    SmoothSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
             Text(
                 note.text,
@@ -587,7 +587,7 @@ internal fun foundLines(text: String, starts: List<Int>, length: Int, heads: Lis
 @Composable
 internal fun FoundSheet(lines: List<FoundLine>, total: Int, at: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    SmoothSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
         Text(
             if (total > lines.size) "First ${lines.size} of $total matches" else if (total == 1) "1 match" else "$total matches",
             Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp),

@@ -597,7 +597,7 @@ fun HomeScreen(
         lib.listFor.value?.let { path -> ListOptionsSheet(path, lib, onDismiss = { lib.listFor.value = null }) }
         lib.tagFor.value?.let { tag -> TagOptionsSheet(tag, lib, onDismiss = { lib.tagFor.value = null }) }
         addPickedToList?.let { ids ->
-            SmoothSheet(onDismissRequest = { addPickedToList = null }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            SmoothSheet(onDismissRequest = { addPickedToList = null }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
                 AddToListPanel(ids, onDone = { addPickedToList = null; lib.stopPicking() })
             }
         }

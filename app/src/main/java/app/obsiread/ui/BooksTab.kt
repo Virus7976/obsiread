@@ -629,7 +629,7 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
         askFolders = false
         readest.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
     }
-    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
       SheetPages(if (askFolders) "readest" else null, onBack = { askFolders = false }) { page ->
         if (page == "readest") ChoiceStep(
             "Keep your Readest folders?", "Books in a Readest group go into a folder with the same name.",
@@ -795,7 +795,7 @@ private fun FolderSheet(st: BooksState, path: String, books: List<Article>, snac
             if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) before.forEach { (id, shelf) -> app.setShelf(id, shelf) }
         }
     }
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         SheetPages(step, onBack = { step = null }) { page ->
             when (page) {

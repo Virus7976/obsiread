@@ -448,7 +448,7 @@ fun ListOptionsSheet(path: String, st: LibraryState, onDismiss: () -> Unit) {
         if (st.path.value == path || st.path.value.startsWith("$path/")) st.path.value = to + st.path.value.removePrefix(path)
         onDismiss()
     }
-    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
       SheetPages(step, onBack = back) { page -> when (page) {
         null -> Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
@@ -554,7 +554,7 @@ fun TagOptionsSheet(tag: String, st: LibraryState, onDismiss: () -> Unit) {
     val with = videos.filter { a -> a.tags.any { it.equals(tag, true) } }
     var step by remember { mutableStateOf<String?>(null) }
     val scheme = MaterialTheme.colorScheme
-    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
         SheetPages(step, onBack = { step = null }) { page -> when (page) {
             null -> Column(
                 Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
