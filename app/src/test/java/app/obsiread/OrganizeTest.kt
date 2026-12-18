@@ -29,7 +29,17 @@ class OrganizeTest {
         val list = listOf(v("1", "Zebra", added = 5), v("2", "apple", added = 9), v("3", "Mango", added = 1))
         assertEquals(listOf("2", "3", "1"), list.sortedBy("title").map { it.meta.id })
         assertEquals(listOf("2", "1", "3"), list.sortedBy("added").map { it.meta.id })
-        assertEquals(listOf("1", "2", "3"), list.sortedBy("recent").map { it.meta.id })
+        // Recently opened: the last one opened first, else by when it was added.
+        val opened = list.map { if (it.meta.id == "3") it.copy(playedAt = 20) else it }
+        assertEquals(listOf("3", "2", "1"), opened.sortedBy("recent").map { it.meta.id })
+    }
+
+    @Test fun sortsByLengthAndProgress() {
+        val a = Article(ArticleMeta("a", "A", "x", words = 1000), positionSec = 900.0)
+        val b = Article(ArticleMeta("b", "B", "x", words = 5000), positionSec = 500.0)
+        val c = Article(ArticleMeta("c", "C", "x", words = 100), doneAt = 1)
+        assertEquals(listOf("b", "a", "c"), listOf(a, b, c).sortedBy("length").map { it.meta.id })
+        assertEquals(listOf("c", "a", "b"), listOf(a, b, c).sortedBy("progress").map { it.meta.id })
     }
 
     @Test fun filtersByCategoryAndTagIgnoringCase() {

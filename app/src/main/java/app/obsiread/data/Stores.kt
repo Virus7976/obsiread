@@ -85,6 +85,13 @@ class Library(private val context: Context) :
         save()
     }
 
+    /** Changes several at once, in place, with one write: for picking many and acting on all of them. */
+    fun editMany(ids: Set<String>, block: (Article) -> Article) {
+        if (ids.isEmpty()) return
+        _state.update { list -> list.map { if (it.meta.id in ids) PlaceGuard.keep(it, block(it)) else it } }
+        save()
+    }
+
     fun remove(id: String) {
         _state.update { list -> list.filterNot { it.meta.id == id } }
         save()
