@@ -53,6 +53,10 @@ object Clipper {
      * The first web address in shared text. A browser often shares "Title https://…". A mark at the end that
      * closes the sentence goes, but a bracket the address opened itself stays: "…/The_Fall_Guy_(2024_film)".
      */
+    /** Every web address in [text], once each, in order, cleaned the way [findUrl] cleans one. */
+    fun findUrls(text: String): List<String> =
+        Regex("https?://[^\\s<>\"']+").findAll(text).mapNotNull { findUrl(it.value) }.distinct().toList()
+
     fun findUrl(text: String): String? {
         var u = Regex("https?://[^\\s<>\"']+").find(text)?.value ?: return null
         while (u.isNotEmpty()) {

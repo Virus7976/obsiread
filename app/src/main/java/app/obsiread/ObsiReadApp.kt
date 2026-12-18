@@ -240,11 +240,20 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
      * again. Returns the article id, or throws with a message that can be shown.
      */
     suspend fun addFromUrl(url: String): String {
+        val (id, isNew) = addLink(url)
+        if (!isNew) say("Already in your library.")
+        return id
+    }
+
+    /** Like [addFromUrl], quietly, and says whether it is new: false when it was in the library already. */
+    suspend fun addLink(url: String): Pair<String, Boolean> {
         val id = Clipper.idFor(url)
-        if (library.get(id) != null) return id
+        if (library.get(id) != null) return id to false
+        fun had(docId: String?) = docId != null && library.get(docId) != null
         // A link to a document is downloaded instead of read as a page.
         if (app.obsiread.data.DocStore.looksLikeDoc(url)) {
-            addDocFromUrl(url)?.let { return it }
+            val before = had(app.obsiread.data.DocStore.idForUrl(url))
+            addDocFromUrl(url)?.let { return it to !before }
             throw java.io.IOException("Could not download that file.")
         }
         clipping.update { it + (url to "Reading the page…") }
@@ -252,19 +261,51 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             val found = app.obsiread.web.WebReader(this).read(url)
             val clipped = withContext(Dispatchers.Default) { Clipper.fromDefuddle(found, url) }
             // The page may name another address as its real one, and that copy may be saved already.
-            library.get(clipped.meta.id)?.let { return it.meta.id }
-            library.saveBody(clipped.meta.id, clipped.html)
+            library.get(clipped.meta.id)?.let { return it.meta.id to false }
+            withContext(Dispatchers.IO) { library.saveBody(clipped.meta.id, clipped.html) }
             library.upsert(Article(meta = clipped.meta, addedAt = System.currentTimeMillis()))
             keepAudio(clipped.meta.id)
-            return clipped.meta.id
+            return clipped.meta.id to true
         } catch (e: Throwable) {
             // Some addresses answer with a file rather than a page: take it that way.
+            val before = had(app.obsiread.data.DocStore.idForUrl(url))
             val page = addDocFromUrl(url)
-            if (page != null) return page
+            if (page != null) return page to !before
             throw e
         } finally {
             clipping.update { it - url }
         }
+    }
+
+    /** A short line at the bottom of the screen, from anywhere. */
+    fun say(text: String) {
+        appScope.launch(Dispatchers.Main) { android.widget.Toast.makeText(this@ObsiReadApp, text, android.widget.Toast.LENGTH_SHORT).show() }
+    }
+
+    /**
+     * Saves shared or pasted words with no link as a note of their own, and returns its id. The first line,
+     * when it is short, is its name.
+     */
+    suspend fun addNote(text: String): String = withContext(Dispatchers.IO) {
+        val body = text.trim()
+        if (body.isEmpty()) throw java.io.IOException("There is nothing to save.")
+        val first = body.lineSequence().first().trim()
+        val title = (if (first.length in 1..90) first else body.take(60).substringBeforeLast(' ') + "…").ifBlank { "A note" }
+        val tmp = java.io.File(cacheDir, "note-" + System.nanoTime() + ".txt").apply { writeText(body) }
+        val id = app.obsiread.data.DocStore.contentId("$title.txt", tmp)
+        if (library.get(id) != null) { tmp.delete(); return@withContext id }
+        val file = app.obsiread.data.DocStore.target(this@ObsiReadApp, id, "txt")
+        tmp.copyTo(file, overwrite = true); tmp.delete()
+        try { keepDoc(file, id, "txt", title, "") } catch (e: Throwable) { file.delete(); throw e }
+    }
+
+    /** Several links at once, one after another. Returns how many were new, already there, and failed. */
+    suspend fun addLinks(urls: List<String>): Triple<Int, Int, Int> {
+        var added = 0; var had = 0; var failed = 0
+        for (u in urls.distinct()) runCatching { addLink(u) }
+            .onSuccess { if (it.second) added++ else had++ }
+            .onFailure { failed++ }
+        return Triple(added, had, failed)
     }
 
     /** Adds a document from its web address: downloads it, then reads it into the library. */
@@ -836,7 +877,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             saveReread(it.meta.id, clipped.meta, clipped.html)
             return it.meta.id
         }
-        library.saveBody(clipped.meta.id, clipped.html)
+        withContext(Dispatchers.IO) { library.saveBody(clipped.meta.id, clipped.html) }
         library.upsert(Article(meta = clipped.meta, addedAt = System.currentTimeMillis()))
         keepAudio(clipped.meta.id)
         return clipped.meta.id
@@ -872,10 +913,50 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         app.obsiread.data.DocStore.pictureDir(this, id).deleteRecursively()
     }
 
+    /** Articles removed a moment ago. They are hidden at once, and their files go only once Undo has timed out. */
+    val removing = MutableStateFlow<Set<String>>(emptySet())
+
+    /** What was just done that can be undone. Home shows it with an Undo button. */
+    class Undoable(val said: String, val undo: () -> Unit)
+    val undoable = MutableStateFlow<Undoable?>(null)
+
+    /**
+     * Removes [ids] the soft way: hidden now, gone for good after [UNDO_MS] unless [undo] runs first. Offers Undo on Home.
+     * A book or anything else asks first, so it is removed at once.
+     */
+    fun removeSoon(ids: Collection<String>) {
+        val set = ids.toSet().filter { library.get(it) != null }.toSet()
+        if (set.isEmpty()) return
+        removing.update { it + set }
+        val n = set.size
+        undoable.value = Undoable(if (n == 1) "Removed" else "Removed $n", undo = { removing.update { it - set } })
+        appScope.launch {
+            kotlinx.coroutines.delay(UNDO_MS)
+            val still = set.filter { it in removing.value }
+            withContext(Dispatchers.Main) { still.forEach { removeVideo(it) } }
+            removing.update { it - still.toSet() }
+        }
+    }
+
+    /** [setDone] for many at once, with one write. */
+    fun setDone(ids: Collection<String>, done: Boolean) {
+        val set = ids.toSet()
+        if (set.isEmpty()) return
+        if (done) {
+            val now = System.currentTimeMillis()
+            set.forEach { id -> if (library.get(id)?.done == false) app.obsi.core.data.Activity.log(this).finished() }
+            library.editMany(set) { if (it.done) it else it.copy(doneAt = now) }
+            if (queue.ids.value.any { it in set }) queue.replace(queue.ids.value - set)
+            set.forEach { playlists.finished(it) }
+        } else library.editMany(set) { it.copy(doneAt = 0L) }
+    }
+
     fun setDone(id: String, done: Boolean) {
         if (done) {
             if (library.get(id)?.done == false) app.obsi.core.data.Activity.log(this).finished()
             library.edit(id) { if (it.done) it else it.copy(doneAt = System.currentTimeMillis()) }; queue.remove(id)
+            // Lists set to "Remove articles as I finish them", like Read later, let it go.
+            playlists.finished(id)
         }
         else library.edit(id) { it.copy(doneAt = 0L) }
     }
@@ -1033,3 +1114,6 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
 
 /** The start of the file name of a cover you picked yourself. */
 private const val OWN_COVER = "own-cover-"
+
+/** How long Undo is offered before a removed article is gone for good. */
+const val UNDO_MS = 7_000L

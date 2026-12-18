@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val app = application as ObsiReadApp
         // A restart (like a turn of the phone) must not send the same link again.
-        if (savedInstanceState == null) incoming = linkFrom(intent)
+        if (savedInstanceState == null) { incoming = linkFrom(intent); textFrom(app, intent) }
         // Opened only to pass a link on: step out of the way.
         if (routedAway) { finish(); return }
         openFrom(intent)
@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (intent.getBooleanExtra(ReviewReminder.EXTRA_REVIEW, false)) (application as ObsiReadApp).openReview.value = true
         linkFrom(intent)?.let { incoming = it }
+        textFrom(application as ObsiReadApp, intent)
         openFrom(intent)
         WidgetActions.take(intent)
         fileFrom(intent)?.let { addDoc(application as ObsiReadApp, it) }
@@ -76,12 +77,15 @@ class MainActivity : ComponentActivity() {
         app.appScope.launch {
             app.clipping.update { it + (key to "Reading the file…") }
             if (book) app.bookWork.value = "Reading the book…"
-            runCatching { app.addDocFromUri(uri, name) }
+            runCatching { app.addDocFrom(uri, name) }
                 .also {
                     app.clipping.update { it - key }
                     if (book) app.bookWork.value = null
                 }
-                .onSuccess { id -> app.openItem.value = id to -1.0 }
+                .onSuccess { (id, isNew) ->
+                    if (!isNew) app.say("Already in your library.")
+                    app.openItem.value = id to -1.0
+                }
                 .onFailure { e ->
                     val said = HttpWords.error(e, "Could not read that file.")
                     withContext(Dispatchers.Main) {
@@ -125,7 +129,39 @@ class MainActivity : ComponentActivity() {
             routedAway = true
             return null
         }
+        // Several links shared at once are each saved, by [textFrom].
+        if (Clipper.findUrls(text).size > 1) return null
         return Clipper.findUrl(text)
+    }
+
+    /**
+     * Shared words that are not one link: several links are each saved, and words with no link at all are
+     * saved as a note. Either way it says what it did.
+     */
+    private fun textFrom(app: ObsiReadApp, intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND || routedAway) return
+        @Suppress("DEPRECATION")
+        if (intent.getParcelableExtra<android.os.Parcelable>(Intent.EXTRA_STREAM) != null) return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+        if (text.isEmpty()) return
+        val links = Clipper.findUrls(text)
+        when {
+            links.size > 1 -> app.appScope.launch {
+                app.say("Saving ${links.size} links…")
+                val (added, had, failed) = app.addLinks(links)
+                app.say(listOfNotNull(
+                    if (added > 0) "Saved $added." else null,
+                    if (had > 0) "$had already in your library." else null,
+                    if (failed > 0) "$failed could not be read." else null,
+                ).joinToString(" "))
+            }
+            links.isEmpty() -> app.appScope.launch {
+                val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
+                runCatching { app.addNote(if (subject.isNotEmpty() && !text.startsWith(subject)) subject + "\n\n" + text else text) }
+                    .onSuccess { id -> app.say("Saved as a note."); app.openItem.value = id to -1.0 }
+                    .onFailure { e -> app.say(HttpWords.error(e, "Could not save that text.")) }
+            }
+        }
     }
 
     /** Another Obsi app asked to open one of our articles, at a highlight. */
