@@ -1,5 +1,9 @@
 package app.obsiread
 
+import app.obsi.core.widget.ContinueText
+import app.obsi.core.widget.WidgetSource
+import app.obsi.core.widget.widgetDeck
+
 import app.obsi.core.*
 import app.obsi.core.data.*
 import app.obsi.core.obsidian.*
@@ -28,7 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 
-class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.core.ObsiHost {
+class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.core.ObsiHost, WidgetSource {
     /**
      * Pictures are downloaded with the app's own name. Some sites, such as Wikipedia, refuse a download
      * that does not say who is asking.
@@ -872,6 +876,22 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         }
         else library.edit(id) { it.copy(doneAt = 0L) }
     }
+
+    // ---------- the home-screen widgets (the work is in obsi-core) ----------
+
+    /** What Home lists under "Reading now": articles and books you started, the newest first. */
+    override suspend fun recent(context: android.content.Context, n: Int) = library.articles.value
+        .filter { a ->
+            !a.done && if (a.meta.isBook) a.positionSec > 30 else a.playlistId.isEmpty() && a.positionSec > 5 && a.resumeSec > 0.0
+        }
+        .sortedByDescending { maxOf(it.playedAt, it.updatedAt) }.take(n)
+        .map { a ->
+            val extra = if (a.meta.isBook) "Book" else ""
+            if (a.meta.words > 0) ContinueText.read(a.meta.id, a.meta.title, a.positionSec.toInt(), a.meta.words, extra)
+            else ContinueText.timed(a.meta.id, a.meta.title, a.positionSec, a.meta.durationSec.toDouble(), extra)
+        }
+
+    override fun reviewDeck() = reviews.widgetDeck(library.articles.value) { it.meta.title }
 
     override fun sampleVariables(s: app.obsi.core.data.AppSettings): Map<String, String> {
         val v = library.articles.value.maxByOrNull { maxOf(it.playedAt, it.updatedAt) } ?: return emptyMap()
