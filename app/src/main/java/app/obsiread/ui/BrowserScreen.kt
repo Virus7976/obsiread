@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.obsiread.web.Defuddle
+import app.obsiread.data.DocStore
 import app.obsiread.web.WebReader
 import kotlinx.coroutines.launch
 
@@ -81,9 +83,40 @@ fun BrowserScreen(startUrl: String, note: String?, onBack: () -> Unit, onRead: (
     var canBack by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
 
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // Each page load, so the check-page watch below runs only for a while after a page opens.
+    var loads by remember { mutableIntStateOf(0) }
+    var menu by remember { mutableStateOf(false) }
+
     BackHandler(enabled = canBack) { web?.goBack() }
     LaunchedEffect(note) { if (!note.isNullOrBlank() && note != CHECK_NOTE) snackbar.showSnackbar(note) }
-    DisposableEffect(Unit) { onDispose { web?.destroy() } }
+    // Sign-ins stay: cookies are written to disk now, not some seconds later.
+    DisposableEffect(Unit) { onDispose { android.webkit.CookieManager.getInstance().flush(); web?.destroy() } }
+
+    /** Hands a link this browser cannot open (mail, a phone number, another app) to the phone. */
+    fun openOutside(link: String): Boolean {
+        val intent: android.content.Intent = runCatching {
+            if (link.startsWith("intent:")) android.content.Intent.parseUri(link, android.content.Intent.URI_INTENT_SCHEME).apply {
+                // Only what a browser may open: no named component inside this or another app.
+                addCategory(android.content.Intent.CATEGORY_BROWSABLE); component = null; selector = null
+            }
+            else android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))
+        }.getOrNull() ?: return false
+        val opened = runCatching { ctx.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        if (!opened) intent.getStringExtra("browser_fallback_url")?.takeIf { it.startsWith("http") }?.let { web?.loadUrl(it); return true }
+        if (!opened) scope.launch { snackbar.showSnackbar("No app on this phone opens that link.") }
+        return true
+    }
+
+    /** A tapped link to a file: a PDF or a book goes into the library; anything else opens outside. */
+    fun download(link: String) {
+        if (DocStore.looksLikeDoc(link)) scope.launch {
+            snackbar.showSnackbar("Adding it to your library…", duration = androidx.compose.material3.SnackbarDuration.Short)
+            runCatching { app.addFromUrl(link) }
+                .onSuccess { id -> onRead(id) }
+                .onFailure { snackbar.showSnackbar(HttpWords.error(it, "Could not download that file.")) }
+        } else openOutside(link)
+    }
 
     // A "check you are a person" page: a card says what to do, and once the check is passed the page
     // is saved by itself. The app never does the check for you.
@@ -104,9 +137,12 @@ fun BrowserScreen(startUrl: String, note: String?, onBack: () -> Unit, onRead: (
         }
     }
 
-    LaunchedEffect(web) {
+    // Watch for a check page only for 20 seconds after each page opens, or while one is showing:
+    // the check runs a script in the page, so it does not run all the time.
+    LaunchedEffect(web, loads) {
         val v = web ?: return@LaunchedEffect
-        while (true) {
+        val until = System.currentTimeMillis() + 20_000
+        while (System.currentTimeMillis() < until || checking || sawCheck) {
             kotlinx.coroutines.delay(1200)
             if (reading) continue
             val now = runCatching { Defuddle.isCheck(v) }.getOrDefault(false)
@@ -135,6 +171,19 @@ fun BrowserScreen(startUrl: String, note: String?, onBack: () -> Unit, onRead: (
                 }
                 if (canBack) IconButton(onClick = { web?.goBack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back a page") }
                 IconButton(onClick = { web?.reload() }) { Icon(Icons.Rounded.Refresh, "Load again") }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                    DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        val link = web?.url ?: url
+                        MenuItem(text = { Text("Open in browser") }, onClick = { menu = false; openOutside(link) })
+                        MenuItem(text = { Text("Copy link") }, onClick = {
+                            menu = false
+                            ctx.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("link", link))
+                            scope.launch { snackbar.showSnackbar("Link copied.") }
+                        })
+                        MenuItem(text = { Text("Share") }, onClick = { menu = false; shareText(ctx, link, title) })
+                    }
+                }
             }
             if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
             else Spacer(Modifier.height(4.dp))
@@ -159,13 +208,23 @@ fun BrowserScreen(startUrl: String, note: String?, onBack: () -> Unit, onRead: (
                             override fun onPageStarted(view: WebView, u: String?, favicon: Bitmap?) {
                                 u?.let { url = it }
                                 canBack = view.canGoBack()
+                                loads++
                             }
                             override fun onPageFinished(view: WebView, u: String?) {
                                 u?.let { url = it }
                                 title = view.title.orEmpty()
                                 canBack = view.canGoBack()
+                                android.webkit.CookieManager.getInstance().flush()
+                            }
+                            // Mail, phone, app and store links go to the phone; web links stay here.
+                            override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
+                                val link = request.url.toString()
+                                val scheme = request.url.scheme?.lowercase().orEmpty()
+                                if (scheme == "http" || scheme == "https" || scheme == "about" || scheme == "data" || scheme == "blob" || scheme == "javascript") return false
+                                return openOutside(link)
                             }
                         }
+                        v.setDownloadListener { link, _, _, _, _ -> download(link) }
                         v.webChromeClient = object : android.webkit.WebChromeClient() {
                             override fun onProgressChanged(view: WebView, p: Int) { progress = p }
                             override fun onReceivedTitle(view: WebView, t: String?) { title = t.orEmpty() }
