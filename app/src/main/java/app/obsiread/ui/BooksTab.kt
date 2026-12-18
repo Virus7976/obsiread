@@ -1,5 +1,9 @@
 package app.obsiread.ui
 
+import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material.icons.rounded.Info
+import app.obsi.core.ui.SelectAction
+import app.obsi.core.ui.SelectBar
 import app.obsi.core.data.readTimes
 import app.obsi.core.data.HttpWords
 import app.obsi.core.ui.ListRow
@@ -52,7 +56,6 @@ import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.LibraryBooks
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Person
@@ -96,8 +99,6 @@ import app.obsi.core.ui.PickItem
 import app.obsi.core.ui.QuickPick
 import app.obsi.core.ui.SmoothSheet
 import app.obsi.core.ui.awaitOpen
-import app.obsi.core.ui.PickAction
-import app.obsi.core.ui.PickActionsBar
 import app.obsi.core.ui.QuickPickPanel
 import app.obsi.core.ui.TextStep
 import app.obsi.core.ui.RowDivider
@@ -708,26 +709,28 @@ fun BooksOverlays(st: BooksState, books: List<Article>, query: String, snackbar:
 
     val n = picked?.size ?: 0
     Box(Modifier.fillMaxSize()) {
-        PickActionsBar(
+        SelectBar(
             picking = picked != null && st.bookFor.value == null && !moving,
             count = n,
             onCancel = { st.picked.value = null },
-            onSelectAll = { st.picked.value = st.shelf(books, query).shown.map { it.meta.id }.toSet() },
             actions = listOfNotNull(
-                if (n == 1) PickAction("Book details", Icons.Rounded.MoreHoriz) {
+                if (n == 1) SelectAction(Icons.Rounded.Info, "Book details", main = true) {
                     st.bookFor.value = picked?.firstOrNull(); st.picked.value = null
                 } else null,
-                PickAction("Move to a folder", Icons.Rounded.DriveFileMove) { moving = true },
-                PickAction("Mark as done", Icons.Rounded.CheckCircle) {
+                SelectAction(Icons.Rounded.DriveFileMove, "Move to a folder", main = true) { moving = true },
+                SelectAction(Icons.Rounded.CheckCircle, "Mark as done", main = true) {
                     bulk("Marked ${count(n)} as done") { app.setDone(it, true) }
                 },
-                PickAction("Mark as not done", Icons.Rounded.RemoveDone) {
+                SelectAction(Icons.Rounded.RemoveDone, "Mark as not done") {
                     bulk("Marked ${count(n)} as not done") { app.setDone(it, false) }
                 },
-                PickAction("Start over", Icons.Rounded.Replay) {
+                SelectAction(Icons.Rounded.Replay, "Start over") {
                     bulk("Started ${count(n)} over") { app.startOver(it) }
                 },
-                PickAction("Remove", Icons.Rounded.Delete, danger = true) {
+                SelectAction(Icons.Rounded.SelectAll, "Select all") {
+                    st.picked.value = st.shelf(books, query).shown.map { it.meta.id }.toSet()
+                },
+                SelectAction(Icons.Rounded.Delete, "Remove") {
                     val ids = st.picked.value.orEmpty()
                     st.picked.value = null
                     removeWithUndo(st, ids, snackbar, scope, app)

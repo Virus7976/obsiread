@@ -382,6 +382,8 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         if (tv == null) { matchCount = 0; matchAt = -1; return }
         tv.search(q) { n -> matchCount = n; matchAt = if (n > 0) 0 else -1 }
     }
+    // A search typed while the book was still opening is run again once its text is there.
+    LaunchedEffect(measuring, built, tview) { if (!measuring && built != null && tview != null && searching && query.trim().length >= 2) find(query) }
     var editingId by remember(videoId) { mutableStateOf<String?>(null) }
     var noteFocused by remember(videoId) { mutableStateOf(false) }
     // The highlight just made, so its note can open with the keyboard up (Settings > Highlights).

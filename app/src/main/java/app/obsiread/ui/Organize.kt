@@ -880,7 +880,7 @@ fun LazyListScope.queueTab(
     val rows = queue.filter { it != nowId }.distinct().mapNotNull { videos[it] }
     // What is left to hear, at reading pace: the part you read already is not counted.
     val left = rows.sumOf { v -> if (v.meta.words > 0) ((1f - v.progress()) * v.meta.words).toInt() else 0 }
-    item("q-label") {
+    if (rows.isNotEmpty() || now != null) item("q-label") {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Up next", style = MaterialTheme.typography.titleSmall)
