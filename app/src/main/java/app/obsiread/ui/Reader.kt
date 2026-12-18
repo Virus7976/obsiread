@@ -1117,7 +1117,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
             onDismiss = { showSave = false },
             onDone = { message, ok ->
                 showSave = false
-                if (ok) app.library.edit(videoId) { it.copy(clippedAt = System.currentTimeMillis()) }
+                // Only a save to the vault marks it clipped (ArticleSubject.savedTo), not Copy or Share.
                 scope.launch { snackbar.showSnackbar(message) }
             },
         )

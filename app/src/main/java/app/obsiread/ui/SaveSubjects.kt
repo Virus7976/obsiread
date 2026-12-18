@@ -40,10 +40,10 @@ class ArticleSubject(private val app: ObsiReadApp, private val article: Article,
     override fun readValues(text: String) = Updater.readValues(text)
 
     override fun merge(existing: String, note: BuiltNote, settings: AppSettings, replace: Set<String>): MergeResult =
-        Updater.merge(existing, note, article, settings, replace).let { MergeResult(it.text, it.addedHighlights, it.addedProps) }
+        Updater.merge(existing, note, article, settings, replace).let { MergeResult(it.text, it.addedHighlights, it.addedProps, notes = it.notes, fixes = it.fixes) }
 
     override fun saveMemo(memo: ClipMemo) = app.library.edit(article.meta.id) { it.copy(lastClip = memo) }
-    override fun savedTo(vault: String, path: String) = app.library.edit(article.meta.id) { it.copy(noteVault = vault, notePath = path) }
+    override fun savedTo(vault: String, path: String) = app.library.edit(article.meta.id) { it.copy(noteVault = vault, notePath = path, clippedAt = System.currentTimeMillis()) }
 
     @Composable
     override fun Thumb(modifier: Modifier) = ArticleThumb(article.meta, null, contentScale = ContentScale.Crop, modifier = modifier)
