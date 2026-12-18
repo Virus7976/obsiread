@@ -412,7 +412,7 @@ internal fun SaveWhenIdle(text: String, saved: String, onSave: (String) -> Unit)
 
 /** Search box for the transcript in front of you. Shows how many matches and steps between them. */
 @Composable
-internal fun FindBar(query: String, count: Int, at: Int, onQuery: (String) -> Unit, onStep: (Int) -> Unit, onClose: () -> Unit) {
+internal fun FindBar(query: String, count: Int, at: Int, onQuery: (String) -> Unit, onStep: (Int) -> Unit, onClose: () -> Unit, noun: String = "article", onList: (() -> Unit)? = null) {
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Row(
@@ -424,14 +424,17 @@ internal fun FindBar(query: String, count: Int, at: Int, onQuery: (String) -> Un
             onValueChange = onQuery,
             modifier = Modifier.weight(1f).focusRequester(focus),
             singleLine = true,
-            placeholder = { Text("Find in this article") },
+            placeholder = { Text("Find in this $noun") },
             shape = RoundedCornerShape(50),
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onStep(1) }),
         )
+        // A tap on the count lists every match, with the words around it.
         Text(
             if (query.trim().length < 2) "" else if (count == 0) "None" else "${at + 1}/$count",
-            Modifier.padding(horizontal = 8.dp),
+            Modifier.clip(RoundedCornerShape(8.dp))
+                .then(if (count > 0 && onList != null) Modifier.clickable(onClickLabel = "Show all matches", onClick = onList) else Modifier)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -448,35 +451,170 @@ internal fun FindBar(query: String, count: Int, at: Int, onQuery: (String) -> Un
  * With [inPart], a book whose headings have more than one level counts to the end of the part it is in, the
  * top level, and names it: "40 min left in Genesis".
  */
-internal fun chapterLeft(heads: List<Heading>, here: Int, word: Int, total: Int, inPart: Boolean = false): String? {
+internal fun chapterLeft(heads: List<Heading>, here: Int, word: Int, total: Int, inPart: Boolean = false, wpm: Int = 230): String? {
     if (heads.size < 3 || here < 0 || word < 0) return null
     val top = heads.minOf { it.level }
     if (inPart && heads.any { it.level > top }) {
         val start = (here downTo 0).firstOrNull { heads[it].level == top }
         if (start != null) {
             val end = heads.drop(start + 1).firstOrNull { it.level <= top }?.word ?: total
-            val left = ((end - word).coerceAtLeast(0) + 229) / 230
+            val left = ((end - word).coerceAtLeast(0) + wpm - 1) / wpm
             val name = heads[start].text.replace(Regex("\\s+"), " ").take(28)
-            return if (left <= 0) null else "$left min left in $name"
+            return if (left <= 0) null else "${minutesLabel(left)} left in $name"
         }
     }
     val end = heads.getOrNull(here + 1)?.word ?: total
-    val left = ((end - word).coerceAtLeast(0) + 229) / 230
-    return if (left <= 0) null else "$left min left in chapter"
+    val left = ((end - word).coerceAtLeast(0) + wpm - 1) / wpm
+    return if (left <= 0) null else "${minutesLabel(left)} left in chapter"
 }
 
 /** About two screens of words. A move this short is reading on; a longer one is a jump away. */
 
 /** One line for the top of Contents: how far you are, the time left, and what you marked. */
-internal fun contentsSummary(spot: Int, words: Int, highlights: Int, bookmarks: Int): String {
+internal fun contentsSummary(spot: Int, words: Int, highlights: Int, bookmarks: Int, wpm: Int = 230): String {
     val parts = ArrayList<String>()
     if (words > 0) {
         val at = spot.coerceIn(0, words)
         parts += "${at * 100 / words}% read"
-        val min = (words - at + 229) / 230
-        if (min > 0) parts += if (min >= 60) "${min / 60} h ${min % 60} min left" else "$min min left"
+        val min = (words - at + wpm - 1) / wpm
+        if (min > 0) parts += "${minutesLabel(min)} left"
     }
     if (highlights > 0) parts += if (highlights == 1) "1 highlight" else "$highlights highlights"
     if (bookmarks > 0) parts += if (bookmarks == 1) "1 bookmark" else "$bookmarks bookmarks"
     return parts.joinToString(" · ")
+}
+
+/**
+ * Your own reading speed in words a minute, once there is enough of it to go on (ten minutes read), kept
+ * between 120 and 600. Else the usual 230.
+ */
+internal fun readingWpm(readMs: Long, wordsRead: Int): Int {
+    if (readMs < 10 * 60_000L || wordsRead <= 0) return 230
+    val wpm = (wordsRead / (readMs / 60_000.0)).toInt()
+    // Far outside a reading speed means a jump, not reading (opened in the middle, or left open a day).
+    return if (wpm in 120..600) wpm else 230
+}
+
+/** A quote to share: the words in quote marks, then where they are from, then the link when there is one. */
+internal fun quoteText(text: String, title: String, author: String, url: String): String {
+    val from = listOf(title.trim(), author.trim()).filter { it.isNotEmpty() }.joinToString(", ")
+    return buildString {
+        append('\u201C').append(text.trim()).append('\u201D')
+        if (from.isNotEmpty()) append("\n\n").append(from)
+        if (url.isNotBlank() && url.startsWith("http")) append("\n").append(url.trim())
+    }
+}
+
+/** The bookmark on the screen now, the same for the top bar and the Bookmarks sheet: from the top line to the line a third down. */
+internal fun bookmarkHere(marks: List<Bookmark>, top: Int, look: Int): Bookmark? =
+    if (top < 0) null else marks.firstOrNull { it.word in (top - 3)..(look.coerceAtLeast(top) + 40) }
+
+/** The link in the word from [wordStart] to [wordEnd], the one under [tap] first. Null when there is none. */
+internal fun pickLink(styles: List<app.obsi.core.data.Styled>, wordStart: Int, wordEnd: Int, tap: Int): app.obsi.core.data.Styled? {
+    var any: app.obsi.core.data.Styled? = null
+    for (st in styles) {
+        if (st.kind != "link" || st.range.first >= wordEnd || st.range.last < wordStart) continue
+        if (tap in st.range || (tap - 1) in st.range) return st
+        if (any == null) any = st
+    }
+    return any
+}
+
+internal fun linkAt(b: app.obsi.core.data.ArticleDoc.Built, d: app.obsi.core.data.TranscriptDoc, w: Int, tap: Int): app.obsi.core.data.Styled? {
+    val wd = d.words.getOrNull(w) ?: return null
+    return pickLink(b.styles, wd.charStart, wd.charEnd, tap)
+}
+
+/** A footnote shown over the page: its words, and the word where it sits in the text. */
+internal data class Footnote(val text: String, val word: Int)
+
+/**
+ * The note a link from word [from] points to at word [target], to show over the page. Null when it is
+ * better to go there: it is close by, it is a heading (a chapter, not a note), or it is long.
+ */
+internal fun footnoteAt(d: app.obsi.core.data.TranscriptDoc, heads: List<Heading>, target: Int, from: Int): Footnote? {
+    if (kotlin.math.abs(target - from) < 300) return null
+    val pi = d.paras.indexOfLast { it.firstWord in 0..target }
+    val p = d.paras.getOrNull(pi) ?: return null
+    fun isHead(q: app.obsi.core.data.Para) = heads.any { it.word in q.firstWord..q.lastWord }
+    fun textOf(q: app.obsi.core.data.Para) = d.text.substring(q.charStart.coerceIn(0, d.text.length), q.charEnd.coerceIn(0, d.text.length)).trim()
+    if (isHead(p)) return null
+    var text = textOf(p)
+    // Only the note's number on its own line: its words are in the next paragraph.
+    if (text.length < 12) d.paras.getOrNull(pi + 1)?.takeIf { !isHead(it) }?.let { text = "$text ${textOf(it)}".trim() }
+    if (text.isBlank() || text.length > 1200) return null
+    return Footnote(text, target)
+}
+
+/** A footnote over the page, so reading it never loses your place. "Go to note" goes to it in the text. */
+@Composable
+internal fun FootnoteSheet(note: Footnote, onGo: () -> Unit, onDismiss: () -> Unit) {
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
+            Text(
+                note.text,
+                Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Spacer(Modifier.height(12.dp))
+            TextButton(onClick = onGo, modifier = Modifier.align(Alignment.End)) { Text("Go to note") }
+        }
+    }
+}
+
+/** One match of Find, with the words around it and the chapter it is in. */
+internal data class FoundLine(val index: Int, val before: String, val match: String, val after: String, val chapter: String?)
+
+/** Up to [max] matches as lines to list: about [room] letters each side of the match. */
+internal fun foundLines(text: String, starts: List<Int>, length: Int, heads: List<Heading>, wordAt: (Int) -> Int, max: Int = 500, room: Int = 40): List<FoundLine> =
+    starts.take(max).mapIndexed { i, a ->
+        val b = (a + length).coerceAtMost(text.length)
+        // Cut at a space on each side, so no word shows half.
+        val from = (a - room).coerceAtLeast(0).let { f -> if (f > 0 && !text[f - 1].isWhitespace()) text.indexOf(' ', f).takeIf { it in f until a }?.plus(1) ?: f else f }
+        val to = (b + room).coerceAtMost(text.length).let { t -> if (t < text.length && !text[t].isWhitespace()) text.lastIndexOf(' ', t).takeIf { it > b } ?: t else t }
+        fun clean(x: String) = x.replace(Regex("\\s+"), " ")
+        val w = wordAt(a)
+        FoundLine(
+            i,
+            (if (from > 0) "\u2026" else "") + clean(text.substring(from, a)).trimStart(),
+            text.substring(a, b),
+            clean(text.substring(b, to)).trimEnd() + if (to < text.length) "\u2026" else "",
+            heads.lastOrNull { it.word <= w }?.text,
+        )
+    }
+
+/** Every match of Find in a list. A tap goes to that one. */
+@Composable
+internal fun FoundSheet(lines: List<FoundLine>, total: Int, at: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Text(
+            if (total > lines.size) "First ${lines.size} of $total matches" else if (total == 1) "1 match" else "$total matches",
+            Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = at.coerceIn(0, (lines.size - 1).coerceAtLeast(0)))
+        androidx.compose.foundation.lazy.LazyColumn(state = list, modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+            items(lines.size) { i ->
+                val l = lines[i]
+                Column(
+                    Modifier.fillMaxWidth().clickable { onPick(l.index) }
+                        .background(if (l.index == at) scheme.secondaryContainer.copy(alpha = 0.5f) else androidx.compose.ui.graphics.Color.Transparent)
+                        .padding(horizontal = 24.dp, vertical = 10.dp),
+                ) {
+                    l.chapter?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = scheme.primary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                    Text(
+                        androidx.compose.ui.text.buildAnnotatedString {
+                            append(l.before)
+                            pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, background = scheme.primary.copy(alpha = 0.16f)))
+                            append(l.match)
+                            pop()
+                            append(l.after)
+                        },
+                        style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
 }
