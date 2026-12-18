@@ -9,6 +9,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.rounded.RssFeed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,5 +74,18 @@ fun FollowedRow(feed: Feed, onUnfollow: () -> Unit) {
             )
         }
         androidx.compose.material3.TextButton(onClick = onUnfollow) { Text("Stop", color = scheme.onSurfaceVariant) }
+    }
+}
+
+/** The Feeds page's ⋮: hide every post that is new now, or follow the feeds in an OPML file. */
+@Composable
+fun FeedsMenu(canHide: Boolean, onHideAll: () -> Unit, onImport: () -> Unit) {
+    var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.foundation.layout.Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+        app.obsi.core.ui.DrawerMenu(open, { open = false }) {
+            if (canHide) app.obsi.core.ui.MenuItem(text = { Text("Hide all") }, onClick = { open = false; onHideAll() }, leadingIcon = { Icon(Icons.Rounded.DoneAll, null) })
+            app.obsi.core.ui.MenuItem(text = { Text("Import feeds (OPML)") }, onClick = { open = false; onImport() }, leadingIcon = { Icon(Icons.Rounded.FileOpen, null) })
+        }
     }
 }

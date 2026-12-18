@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import org.w3c.dom.Element
 import org.w3c.dom.Node
@@ -37,6 +38,8 @@ data class Feed(
     val items: List<FeedItem> = emptyList(),
     val checkedAt: Long = 0,
     val addedAt: Long = 0,
+    /** Posts that are not new any more: the old ones when you followed, and all of them after Hide all. */
+    val seen: List<String> = emptyList(),
 )
 
 @Serializable
@@ -49,8 +52,50 @@ data class FreshItem(val item: FeedItem, val feed: Feed)
 object FeedParser {
     data class Parsed(val title: String, val site: String, val items: List<FeedItem>)
 
-    /** The feed in [xml], or null when it is not a feed. */
-    fun parse(xml: String, base: String): Parsed? = runCatching {
+    /**
+     * The feed in [xml], or null when it is not a feed. A strict XML reader goes first; a feed it refuses, such
+     * as one with a DOCTYPE or an HTML entity like &nbsp;, is read again by a forgiving one.
+     */
+    fun parse(xml: String, base: String): Parsed? = parseStrict(xml, base) ?: parseLenient(xml, base)
+
+    /** The forgiving reader: Jsoup in XML mode. */
+    fun parseLenient(xml: String, base: String): Parsed? = runCatching {
+        val doc = org.jsoup.Jsoup.parse(xml.trimStart('\uFEFF', ' ', '\n', '\r', '\t'), base, org.jsoup.parser.Parser.xmlParser())
+        fun local(e: org.jsoup.nodes.Element) = e.tagName().substringAfter(':').lowercase()
+        fun kids(e: org.jsoup.nodes.Element, n: String) = e.children().filter { local(it) == n }
+        fun kid(e: org.jsoup.nodes.Element, n: String) = kids(e, n).firstOrNull()
+        fun txt(e: org.jsoup.nodes.Element, n: String) = kid(e, n)?.let { k -> k.wholeText().ifBlank { k.text() } }?.trim().orEmpty()
+        fun link(e: org.jsoup.nodes.Element): String {
+            val links = kids(e, "link")
+            val pick = links.firstOrNull { it.attr("rel").let { r -> r.isEmpty() || r == "alternate" } && it.hasAttr("href") } ?: links.firstOrNull { it.hasAttr("href") }
+            return pick?.attr("href")?.trim() ?: links.firstOrNull()?.text()?.trim().orEmpty()
+        }
+        fun rss(e: org.jsoup.nodes.Element): FeedItem? {
+            val l = txt(e, "link").ifBlank { link(e) }.ifBlank { kid(e, "guid")?.takeIf { it.attr("isPermaLink") != "false" }?.text()?.trim().orEmpty() }
+            if (l.isBlank()) return null
+            val title = txt(e, "title").ifBlank { plain(txt(e, "description"), 80) }
+            return FeedItem(plain(title, 300), abs(l, base), date(txt(e, "pubDate".lowercase()).ifBlank { txt(e, "date") }), plain(txt(e, "description")))
+        }
+        fun atom(e: org.jsoup.nodes.Element): FeedItem? {
+            val l = link(e).ifBlank { return null }
+            return FeedItem(plain(txt(e, "title"), 300), abs(l, base), date(txt(e, "published").ifBlank { txt(e, "updated") }), plain(txt(e, "summary").ifBlank { txt(e, "content") }))
+        }
+        val root = doc.children().firstOrNull { local(it) in setOf("rss", "rdf", "feed") } ?: return null
+        when (local(root)) {
+            "rss" -> {
+                val ch = kid(root, "channel") ?: return null
+                Parsed(txt(ch, "title"), abs(txt(ch, "link"), base), kids(ch, "item").mapNotNull(::rss))
+            }
+            "rdf" -> {
+                val ch = kid(root, "channel")
+                Parsed(ch?.let { txt(it, "title") }.orEmpty(), abs(ch?.let { txt(it, "link") }.orEmpty(), base), kids(root, "item").mapNotNull(::rss))
+            }
+            else -> Parsed(txt(root, "title"), abs(link(root), base), kids(root, "entry").mapNotNull(::atom))
+        }
+    }.getOrNull()
+
+    /** The strict reader: the platform's XML parser, with DOCTYPEs refused. */
+    private fun parseStrict(xml: String, base: String): Parsed? = runCatching {
         val f = DocumentBuilderFactory.newInstance()
         f.isNamespaceAware = true
         f.isExpandEntityReferences = false
@@ -70,6 +115,12 @@ object FeedParser {
             else -> null
         }
     }.getOrNull()
+
+    /** Where sites often keep a feed without naming it: /feed, /rss and the like, at the site's root. */
+    fun usualPlaces(page: String): List<String> {
+        val root = runCatching { URI(page).let { u -> URI(u.scheme, u.authority, "/", null, null) } }.getOrNull() ?: return emptyList()
+        return listOf("feed", "rss", "feed.xml", "rss.xml", "atom.xml", "index.xml").map { root.resolve(it).toString() }
+    }
 
     /** The address of the feed a web page names in its head, or null. */
     fun discover(html: String, base: String): String? {
@@ -94,6 +145,11 @@ object FeedParser {
             { ZonedDateTime.parse(t, DateTimeFormatter.ofPattern("EEE, d MMM yyyy HH:mm zzz", Locale.ENGLISH)).toInstant().toEpochMilli() },
             { OffsetDateTime.parse(t).toInstant().toEpochMilli() },
             { Instant.parse(t).toEpochMilli() },
+            // No zone given: read as UTC, so the post still sorts by its day.
+            { java.time.LocalDateTime.parse(t).toInstant(java.time.ZoneOffset.UTC).toEpochMilli() },
+            { java.time.LocalDateTime.parse(t, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm[:ss]", Locale.ENGLISH)).toInstant(java.time.ZoneOffset.UTC).toEpochMilli() },
+            { java.time.LocalDateTime.parse(t, DateTimeFormatter.ofPattern("EEE, d MMM yyyy HH:mm[:ss]", Locale.ENGLISH)).toInstant(java.time.ZoneOffset.UTC).toEpochMilli() },
+            { java.time.LocalDate.parse(t.take(10)).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli() },
         )
         for (f in tries) runCatching { return f() }
         return 0
@@ -168,30 +224,72 @@ class FeedStore(context: Context) : JsonFileStore<FeedState>(File(context.filesD
         }
     }
 
-    /** Follows the feed at [url], or the feed that the page at [url] names. Returns it, or throws with a message. */
+    /**
+     * Follows the feed at [url], or the feed that the page at [url] names, or one at a usual place like /feed.
+     * Only its newest few posts show as new. Returns it, or throws with a message.
+     */
     suspend fun follow(url: String): Feed {
         val (at, body) = get(url)
         var feedUrl = at
         var parsed = FeedParser.parse(body, at)
         if (parsed == null) {
-            val found = FeedParser.discover(body, at) ?: throw IOException("That page has no feed.")
-            val (at2, body2) = get(found)
-            feedUrl = at2
-            parsed = FeedParser.parse(body2, at2) ?: throw IOException("That page has no feed.")
+            val tries = listOfNotNull(FeedParser.discover(body, at)) + FeedParser.usualPlaces(at)
+            for (t in tries.distinct()) {
+                val got = runCatching { get(t) }.getOrNull() ?: continue
+                parsed = FeedParser.parse(got.second, got.first) ?: continue
+                feedUrl = got.first
+                break
+            }
+            if (parsed == null) throw IOException("That page has no feed.")
         }
         val now = System.currentTimeMillis()
         val old = _state.value.feeds.firstOrNull { it.url == feedUrl }
+        val items = parsed.items.take(MAX_ITEMS)
         val feed = Feed(
             url = feedUrl, title = parsed.title.ifBlank { URI(feedUrl).host.orEmpty().removePrefix("www.") },
-            site = parsed.site, items = parsed.items.take(MAX_ITEMS), checkedAt = now, addedAt = old?.addedAt ?: now,
+            site = parsed.site, items = items, checkedAt = now, addedAt = old?.addedAt ?: now,
+            seen = old?.seen ?: oldPosts(items),
         )
         _state.update { s -> s.copy(feeds = s.feeds.filterNot { it.url == feedUrl } + feed) }
         persist(_state.value)
         return feed
     }
 
-    fun unfollow(url: String) {
+    /** Follows every feed in [urls], one after another. Returns how many could not be followed. */
+    suspend fun followAll(urls: List<String>, onEach: (done: Int) -> Unit = {}): Int {
+        var failed = 0
+        urls.distinct().forEachIndexed { i, u ->
+            if (_state.value.feeds.none { it.url == u }) runCatching { follow(u) }.onFailure { failed++ }
+            onEach(i + 1)
+        }
+        return failed
+    }
+
+    /** Stops following. Returns the feed, so [restore] can bring it back. */
+    fun unfollow(url: String): Feed? {
+        val was = _state.value.feeds.firstOrNull { it.url == url }
         _state.update { s -> s.copy(feeds = s.feeds.filterNot { it.url == url }) }
+        persist(_state.value)
+        return was
+    }
+
+    /** Follows [feed] again just as it was, for Undo. */
+    fun restore(feed: Feed) {
+        _state.update { s -> s.copy(feeds = s.feeds.filterNot { it.url == feed.url } + feed) }
+        persist(_state.value)
+    }
+
+    /** Every post in every feed is not new any more. Returns what was seen before, for Undo. */
+    fun hideAll(): Map<String, List<String>> {
+        val before = _state.value.feeds.associate { it.url to it.seen }
+        _state.update { s -> s.copy(feeds = s.feeds.map { f -> f.copy(seen = f.items.map { it.link }) }) }
+        persist(_state.value)
+        return before
+    }
+
+    /** Puts back what [hideAll] changed. */
+    fun unhideAll(before: Map<String, List<String>>) {
+        _state.update { s -> s.copy(feeds = s.feeds.map { f -> before[f.url]?.let { f.copy(seen = it) } ?: f }) }
         persist(_state.value)
     }
 
@@ -205,7 +303,7 @@ class FeedStore(context: Context) : JsonFileStore<FeedState>(File(context.filesD
      * Reads each feed again, when it was last read more than [olderThanMs] ago. A feed that fails keeps its
      * old posts. Returns how many feeds could not be read.
      */
-    suspend fun check(olderThanMs: Long = 30 * 60_000L): Int {
+    suspend fun check(olderThanMs: Long = 30 * 60_000L): Int = checking.withLock {
         val now = System.currentTimeMillis()
         var failed = 0
         for (f in _state.value.feeds) {
@@ -214,19 +312,33 @@ class FeedStore(context: Context) : JsonFileStore<FeedState>(File(context.filesD
             if (parsed == null) { failed++; continue }
             val known = parsed.items.map { it.link }.toSet()
             val items = (parsed.items + f.items.filterNot { it.link in known }).take(MAX_ITEMS)
-            _state.update { s -> s.copy(feeds = s.feeds.map { if (it.url == f.url) it.copy(items = items, checkedAt = now) else it }) }
+            val links = items.map { it.link }.toSet()
+            _state.update { s ->
+                s.copy(feeds = s.feeds.map { if (it.url == f.url) it.copy(items = items, checkedAt = now, seen = it.seen.filter { l -> l in links }) else it })
+            }
         }
         persist(_state.value)
-        return failed
+        failed
     }
+
+    /** One check at a time: a pull to refresh while Home checks waits, then finds the feeds fresh. */
+    private val checking = kotlinx.coroutines.sync.Mutex()
 
     companion object {
         const val MAX_ITEMS = 50
+        /** How many posts of a site you just followed show as new. */
+        const val NEW_ON_FOLLOW = 3
+
+        /** The links of every post but the newest few: they were there before you followed. */
+        fun oldPosts(items: List<FeedItem>): List<String> {
+            val newest = if (items.any { it.published > 0 }) items.sortedByDescending { it.published } else items
+            return newest.drop(NEW_ON_FOLLOW).map { it.link }
+        }
 
         /** New posts from every feed: not hidden, and not in the library yet. Newest first. */
         fun fresh(s: FeedState, inLibrary: Set<String>): List<FreshItem> {
             val hidden = s.hidden.toSet()
-            return s.feeds.flatMap { f -> f.items.map { FreshItem(it, f) } }
+            return s.feeds.flatMap { f -> val seen = f.seen.toSet(); f.items.filter { it.link !in seen }.map { FreshItem(it, f) } }
                 .filter { it.item.link !in hidden && Clipper.idFor(it.item.link) !in inLibrary }
                 .distinctBy { it.item.link }
                 .sortedByDescending { it.item.published }
