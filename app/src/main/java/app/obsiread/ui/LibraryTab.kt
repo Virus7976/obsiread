@@ -78,6 +78,7 @@ import app.obsi.core.ui.SortChip
 import app.obsi.core.ui.SortChoice
 import app.obsi.core.ui.sortedFor
 import app.obsiread.data.Article
+import app.obsiread.ObsiReadApp
 
 /**
  * What the Library tab shows, like the Books tab: its view (all, lists, sites, tags, categories), the list
@@ -94,9 +95,35 @@ class LibraryState(
     val listFor: MutableState<String?>,
     /** Where a new list goes, while its name is asked for. */
     val newListIn: MutableState<String?>,
+    /** True while you pick several articles to act on them at once. */
+    val picking: MutableState<Boolean> = mutableStateOf(false),
+    /** The articles picked, by id. */
+    val picked: MutableState<Set<String>> = mutableStateOf(emptySet()),
+    /** The tag whose options are open. */
+    val tagFor: MutableState<String?> = mutableStateOf(null),
 ) {
     /** True when something is opened inside the tab, so Back closes it first. */
     val deep: Boolean get() = group.value != null || (view.value == "lists" && path.value.isNotEmpty())
+
+    /** Every article the tab shows now, for Select all. Set while the list is laid out. */
+    var shownIds: Set<String> = emptySet()
+
+    /** Starts picking, with [id] picked. */
+    fun startPicking(id: String) {
+        picking.value = true
+        picked.value = picked.value + id
+    }
+
+    /** Picks or unpicks [id]. Unpicking the last one ends picking. */
+    fun toggle(id: String) {
+        picked.value = if (id in picked.value) picked.value - id else picked.value + id
+        if (picked.value.isEmpty()) picking.value = false
+    }
+
+    fun stopPicking() {
+        picking.value = false
+        picked.value = emptySet()
+    }
 
     fun back() {
         when {
@@ -113,20 +140,24 @@ class LibraryState(
     }
 }
 
+/** [status] is the state filter you used last; blank follows the older "hide done" setting. */
 @Composable
-fun rememberLibraryState(hideDone: Boolean) = LibraryState(
+fun rememberLibraryState(status: String, hideDone: Boolean) = LibraryState(
     rememberSaveable { mutableStateOf("all") },
     rememberSaveable { mutableStateOf("") },
     rememberSaveable { mutableStateOf<String?>(null) },
-    rememberSaveable { mutableStateOf(if (hideDone) "notdone" else "all") },
+    rememberSaveable { mutableStateOf(status.ifBlank { if (hideDone) "notdone" else "all" }) },
     remember { mutableStateOf<String?>(null) },
+    remember { mutableStateOf<String?>(null) },
+    remember { mutableStateOf(false) },
+    remember { mutableStateOf(emptySet<String>()) },
     remember { mutableStateOf<String?>(null) },
 )
 
 /** Started and not finished. */
 fun Article.reading() = !done && positionSec > 5
 
-private fun Article.inStatus(status: String) = when (status) {
+internal fun Article.inStatus(status: String) = when (status) {
     "notdone" -> !done
     "unread" -> !done && !reading()
     "reading" -> reading()
@@ -135,14 +166,19 @@ private fun Article.inStatus(status: String) = when (status) {
 }
 
 val LibrarySortChoices = listOf(
-    SortChoice("recent", "Recent"),
+    SortChoice("recent", "Last opened"),
     SortChoice("added", "Date added"),
     SortChoice("title", "Title", firstDown = false),
     SortChoice("author", "Author", firstDown = false),
+    SortChoice("length", "Length"),
+    SortChoice("progress", "Progress"),
     SortChoice("highlights", "Most highlights"),
 )
 
-private fun Article.site() = meta.siteName.ifBlank { android.net.Uri.parse(meta.url).host?.removePrefix("www.").orEmpty() }.ifBlank { "Other" }
+/** Where an article is from, for the Sites view. A file is grouped by its type, like "PDF", not by its page count. */
+internal fun Article.site(): String =
+    if (meta.doc) meta.docExt.uppercase().ifBlank { "Files" }
+    else meta.siteName.ifBlank { android.net.Uri.parse(meta.url).host?.removePrefix("www.").orEmpty() }.ifBlank { "Other" }
 
 /** Everything the Library tab needs from the screen around it. */
 class LibraryInput(
@@ -182,13 +218,26 @@ fun LazyListScope.libraryTab(
     if (!searching) item("lib-views") { LibraryViews(st, input, onLayout, onSort, onStatus) }
 
     fun sorted(list: List<Article>) = list.sortedFor(LibrarySortChoices.firstOrNull { it.id == input.sort }, input.down) { it.sortedBy(input.sort) }
-    fun shown(list: List<Article>, tag: String) {
+    // While picking, a tap picks. A long press starts picking.
+    val picking = st.picking.value
+    val picked = st.picked.value
+    val tap: (String) -> Unit = { id -> if (st.picking.value) st.toggle(id) else onOpen(id) }
+    val hold: (String) -> Unit = { id -> if (st.picking.value) st.toggle(id) else st.startPicking(id) }
+    st.shownIds = emptySet()
+    fun shown(all: List<Article>, tag: String, more: (String) -> Unit = onMore) {
+        // An article can be in a list twice after a sync merge; each shows once, so no two rows share a key.
+        val list = all.distinctBy { it.meta.id }
+        st.shownIds = st.shownIds + list.map { it.meta.id }
         if (list.isEmpty()) return
         when (input.layout) {
-            "grid" -> items(list.chunked(2), key = { "lg$tag" + it.first().meta.id }) { pair -> VideoGridRow(pair, onOpen, onMore) }
-            "compact" -> items(list, key = { "lc$tag" + it.meta.id }) { v -> VideoCompactRow(v, onOpen, onMore) }
+            "grid" -> items(list.chunked(2), key = { "lg$tag" + it.first().meta.id }) { pair -> VideoGridRow(pair, tap, more, onLongPress = hold, picked = picked) }
+            "compact" -> items(list, key = { "lc$tag" + it.meta.id }) { v -> VideoCompactRow(v, tap, more, onLongPress = hold, picked = v.meta.id in picked) }
             else -> items(list, key = { "lv$tag" + it.meta.id }) { v ->
-                Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { SwipeDone(v.done, { onToggleDone(v.meta.id) }) { VideoRow(v, onMore) { onOpen(v.meta.id) } } }
+                Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) {
+                    SwipeDone(v.done, { onToggleDone(v.meta.id) }, enabled = !picking) {
+                        VideoRow(v, more, onLongPress = hold, picked = if (picking) v.meta.id in picked else null) { tap(v.meta.id) }
+                    }
+                }
             }
         }
     }
@@ -203,22 +252,32 @@ fun LazyListScope.libraryTab(
     }
 
     when (st.view.value) {
-        "lists" -> listsView(st, input, onOpen, onMoreInList)
+        "lists" -> listsView(st, input) { list -> shown(sorted(list), "l", onMoreInList) }
         "sites", "tags", "categories" -> {
             val v = st.view.value
             val groups: Map<String, List<Article>> = when (v) {
                 "sites" -> inStatus.groupBy { it.site() }
-                "tags" -> inStatus.flatMap { a -> a.tags.map { it.lowercase() to a } }.groupBy({ it.first }, { it.second })
+                // "AI" and "ai" are one tag, and an article with both shows in it once.
+                "tags" -> inStatus.flatMap { a -> a.tags.map { it.lowercase() to a } }.groupBy({ it.first }, { it.second }).mapValues { (_, l) -> l.distinctBy { it.meta.id } }
                 else -> inStatus.filter { it.category.isNotBlank() }.groupBy { it.category.trim() }
             }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
             val open = st.group.value
             if (open == null) {
                 if (groups.isEmpty()) item("lib-g-none") {
-                    Hint(when (v) { "tags" -> "No article has a tag yet. Hold an article to add tags."; "categories" -> "No article has a category yet."; else -> "Nothing matches this filter." })
+                    val anyAtAll = when (v) { "tags" -> articles.any { it.tags.isNotEmpty() }; "categories" -> articles.any { it.category.isNotBlank() }; else -> articles.isNotEmpty() }
+                    Hint(when {
+                        anyAtAll -> "Nothing matches this filter."
+                        v == "tags" -> "No article has a tag yet. Hold an article to add tags."
+                        v == "categories" -> "No article has a category yet."
+                        else -> "Nothing matches this filter."
+                    })
                 }
                 groups.forEach { (name, list) ->
                     val icon = when (v) { "sites" -> Icons.Rounded.Public; "tags" -> Icons.Rounded.Tag; else -> Icons.Rounded.Category }
-                    item("lib-g-$v-$name") { GroupRow(icon, if (v == "tags") "#$name" else name, articleCount(list.size)) { st.group.value = name } }
+                    item("lib-g-$v-$name") {
+                        // Hold a tag to rename it or take it off every article.
+                        HoldGroupRow(icon, if (v == "tags") "#$name" else name, articleCount(list.size), onLongClick = if (v == "tags") ({ st.tagFor.value = name }) else null) { st.group.value = name }
+                    }
                 }
             } else {
                 val list = groups[open].orEmpty()
@@ -237,16 +296,18 @@ fun LazyListScope.libraryTab(
     }
 }
 
-/** One list folder: the lists inside it, then the articles in the list of the same name. */
-private fun LazyListScope.listsView(st: LibraryState, input: LibraryInput, onOpen: (String) -> Unit, onMore: (String) -> Unit) {
+/** One list folder: the lists inside it, then the articles in the list of the same name, shown by [articlesOf]. */
+private fun LazyListScope.listsView(st: LibraryState, input: LibraryInput, articlesOf: (List<Article>) -> Unit) {
     val here = st.path.value
     val names = input.playlists.map { it.title }
     val list = input.playlists.firstOrNull { ListTree.clean(it.title) == here && here.isNotEmpty() }
     val kids = ListTree.children(names, here)
+    val byId = input.everything.associateBy { it.meta.id }
     if (here.isNotEmpty()) {
-        val inside = list?.videoIds?.size ?: 0
+        val inside = list?.videoIds?.distinct()?.size ?: 0
         item("ls-head") {
-            BackRow(ListTree.leaf(here), { st.back() }, ListTree.parent(here).ifEmpty { null } ?: countsLabel(inside, kids.size))
+            // The path above it is in the title, so the line under it can say what it holds, like every other list.
+            BackRow(ListTree.leaf(here), { st.back() }, listOfNotNull(ListTree.parent(here).ifEmpty { null }, countsLabel(inside, kids.size)).joinToString(" · "))
         }
         item("ls-actions") {
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -267,16 +328,14 @@ private fun LazyListScope.listsView(st: LibraryState, input: LibraryInput, onOpe
         val node = input.playlists.firstOrNull { ListTree.clean(it.title) == path }
         val subLists = below.count { it != path }
         item("ls-k-$path") {
-            ListNodeRow(node, input.everything, ListTree.leaf(path), countsLabel(node?.videoIds?.size ?: 0, subLists), subLists > 0,
+            ListNodeRow(node, byId, ListTree.leaf(path), countsLabel(node?.videoIds?.distinct()?.size ?: 0, subLists), subLists > 0,
                 onClick = { st.path.value = path }, onLongClick = { st.listFor.value = path })
         }
     }
-    val inList = list?.videoIds.orEmpty().mapNotNull { id -> input.everything.firstOrNull { it.meta.id == id } }.filter { it.inStatus(st.status.value) }
+    val inList = list?.videoIds.orEmpty().distinct().mapNotNull { byId[it] }.filter { it.inStatus(st.status.value) }
     if (inList.isNotEmpty()) {
         if (kids.isNotEmpty()) item("ls-gap") { Spacer(Modifier.padding(top = 8.dp)) }
-        items(inList, key = { "ls-a" + it.meta.id }) { v ->
-            QueueRow(v, onClick = { onOpen(v.meta.id) }, onLongClick = { onMore(v.meta.id) }, trailing = { MoreButton { onMore(v.meta.id) } })
-        }
+        articlesOf(inList)
     }
     if (kids.isEmpty() && inList.isEmpty()) item("ls-none") {
         Hint(
@@ -298,7 +357,7 @@ private fun countsLabel(articles: Int, lists: Int): String = listOfNotNull(
 
 /** A list in the lists view: its first article's picture, or a folder when it holds other lists. */
 @Composable
-private fun ListNodeRow(node: Playlist?, videos: List<Article>, title: String, subtitle: String, folder: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun ListNodeRow(node: Playlist?, videos: Map<String, Article>, title: String, subtitle: String, folder: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
     Row(
@@ -376,10 +435,19 @@ fun ListOptionsSheet(path: String, st: LibraryState, onDismiss: () -> Unit) {
     val videos by app.library.articles.collectAsState()
     val list = playlists.firstOrNull { ListTree.clean(it.title) == path }
     val below = playlists.filter { ListTree.clean(it.title).let { t -> t == path || t.startsWith("$path/") } }
-    // Rename, move, export and delete slide in inside this sheet. Back slides back to the list's rows.
+    // Rename, move and export slide in inside this sheet. Back slides back to the list's rows.
     var step by remember { mutableStateOf<String?>(null) }
     val back = { step = null }
     val scheme = MaterialTheme.colorScheme
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    /** Renames or moves the list, and says so when it joined a list that already had the name. */
+    fun moveTo(to: String) {
+        val merges = app.playlists.wouldMerge(path, to)
+        app.playlists.renamePath(path, to)
+        if (merges) android.widget.Toast.makeText(ctx, "Joined with ${ListTree.leaf(to)}", android.widget.Toast.LENGTH_SHORT).show()
+        if (st.path.value == path || st.path.value.startsWith("$path/")) st.path.value = to + st.path.value.removePrefix(path)
+        onDismiss()
+    }
     SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
       SheetPages(step, onBack = back) { page -> when (page) {
         null -> Column(
@@ -389,7 +457,7 @@ fun ListOptionsSheet(path: String, st: LibraryState, onDismiss: () -> Unit) {
             SheetHeader(ListTree.leaf(path), ListTree.parent(path).ifEmpty { "Lists" })
             val all = below.flatMap { it.videoIds }.distinct()
             GroupCard {
-                ListRow(Icons.Rounded.Folder, "Open", subtitle = countsLabel(list?.videoIds?.size ?: 0, below.count { it.id != list?.id })) { st.openList(path); onDismiss() }
+                ListRow(Icons.Rounded.Folder, "Open", subtitle = countsLabel(list?.videoIds?.distinct()?.size ?: 0, below.count { it.id != list?.id })) { st.openList(path); onDismiss() }
                 if (all.isNotEmpty()) ListRow(Icons.Rounded.QueueMusic, "Add all to Up next", subtitle = "${articleCount(all.size)}, lists inside it too") { app.queue.add(*all.toTypedArray()); onDismiss() }
                 if (list != null) ListRow(
                     Icons.Rounded.CheckCircle,
@@ -403,12 +471,27 @@ fun ListOptionsSheet(path: String, st: LibraryState, onDismiss: () -> Unit) {
                 ListRow(Icons.Rounded.DriveFileMove, "Move into a list", subtitle = ListTree.parent(path).ifEmpty { "Now at the top" }) { step = "move" }
                 if (all.isNotEmpty()) ListRow(Icons.Rounded.IosShare, "Export this list", subtitle = "As a file: its articles, or their highlights") { step = "export" }
             }
-            if (list != null) GroupCard {
-                ListRow(Icons.Rounded.Delete, "Delete this list", scheme.error, if (below.size > 1) "The lists inside it stay" else "Articles with highlights stay") { step = "delete" }
+            // A folder that only holds lists can go too. The articles always stay in your library, and Undo brings the lists back.
+            if (below.isNotEmpty()) GroupCard {
+                val inside = below.count { it.id != list?.id }
+                ListRow(
+                    Icons.Rounded.Delete, if (inside > 0) "Delete with the lists inside" else "Delete this list", scheme.error,
+                    "The articles stay in your library",
+                ) {
+                    val gone = below
+                    app.playlists.removePath(path)
+                    val n = gone.size
+                    app.undoable.value = ObsiReadApp.Undoable(if (n == 1) "Deleted ${ListTree.leaf(path)}" else "Deleted $n lists") {
+                        app.playlists.editAll { now -> now + gone.filter { g -> now.none { it.id == g.id } } }
+                    }
+                    if (st.path.value == path || st.path.value.startsWith("$path/")) st.path.value = ListTree.parent(path)
+                    onDismiss()
+                }
             }
         }
         "export" -> {
-            val items = below.flatMap { it.videoIds }.distinct().mapNotNull { id -> videos.firstOrNull { it.meta.id == id } }
+            val byId = videos.associateBy { it.meta.id }
+            val items = below.flatMap { it.videoIds }.distinct().mapNotNull { byId[it] }
             val name = ListTree.leaf(path)
             ExportPanel(
                 "Export $name",
@@ -421,10 +504,7 @@ fun ListOptionsSheet(path: String, st: LibraryState, onDismiss: () -> Unit) {
             )
         }
         "rename" -> TextStep("Rename", ListTree.leaf(path), "A name you will know", onBack = back) { name ->
-            val to = ListTree.clean(ListTree.parent(path).let { if (it.isEmpty()) name.replace('/', ' ') else "$it/${name.replace('/', ' ')}" })
-            app.playlists.renamePath(path, to)
-            if (st.path.value == path || st.path.value.startsWith("$path/")) st.path.value = to + st.path.value.removePrefix(path)
-            onDismiss()
+            moveTo(ListTree.clean(ListTree.parent(path).let { if (it.isEmpty()) name.replace('/', ' ') else "$it/${name.replace('/', ' ')}" }))
         }
         "move" -> {
             val targets = ListTree.allPaths(playlists.map { it.title }).filter { it != path && !it.startsWith("$path/") && it != ListTree.parent(path) }
@@ -433,33 +513,120 @@ fun ListOptionsSheet(path: String, st: LibraryState, onDismiss: () -> Unit) {
                 items = (if (ListTree.parent(path).isNotEmpty()) listOf(PickItem("", "The top", "Not inside a list")) else emptyList()) +
                     targets.map { PickItem(it, ListTree.leaf(it), ListTree.parent(it)) },
                 selected = ListTree.parent(path),
-                onPick = { pick ->
-                    val to = ListTree.clean(if (pick.id.isEmpty()) ListTree.leaf(path) else "${ListTree.clean(pick.id)}/${ListTree.leaf(path)}")
-                    app.playlists.renamePath(path, to)
-                    if (st.path.value == path || st.path.value.startsWith("$path/")) st.path.value = to + st.path.value.removePrefix(path)
-                    onDismiss()
-                },
+                onPick = { pick -> moveTo(ListTree.clean(if (pick.id.isEmpty()) ListTree.leaf(path) else "${ListTree.clean(pick.id)}/${ListTree.leaf(path)}")) },
                 placeholder = "Type a list, like Work/Research",
                 allowTyped = true,
                 onBack = back,
             )
         }
-        "delete" -> if (list != null) ConfirmStep(
-            "Delete this list?", "Articles with highlights stay in your library. The others are removed. Lists inside it stay.", "Delete", "Keep",
-            onBack = back,
-        ) {
-            list.videoIds.forEach { id ->
-                val v = videos.firstOrNull { it.meta.id == id } ?: return@forEach
-                if (v.playlistId == list.id) {
-                    if (v.highlights.isNotEmpty() || v.clippedAt > 0) app.library.edit(id) { it.copy(playlistId = "") }
-                    else app.removeVideo(id)
-                }
-            }
-            app.playlists.remove(list.id)
-            if (st.path.value == path) st.path.value = ListTree.parent(path)
-            onDismiss()
-        }
         else -> androidx.compose.runtime.LaunchedEffect(page) { step = null }
       } }
     }
+}
+
+/** A site, tag or category row. [onLongClick], when given, opens its options. */
+@Composable
+private fun HoldGroupRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onLongClick: (() -> Unit)?, onClick: () -> Unit) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))
+            .combinedClickable(onLongClick = onLongClick?.let { go -> { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); go() } }, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** A tag's options, from holding it in the Tags view: rename it, or take it off every article. */
+@Composable
+fun TagOptionsSheet(tag: String, st: LibraryState, onDismiss: () -> Unit) {
+    val app = LocalApp.current
+    val videos by app.library.articles.collectAsState()
+    val with = videos.filter { a -> a.tags.any { it.equals(tag, true) } }
+    var step by remember { mutableStateOf<String?>(null) }
+    val scheme = MaterialTheme.colorScheme
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        SheetPages(step, onBack = { step = null }) { page -> when (page) {
+            null -> Column(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SheetHeader("#$tag", articleCount(with.size))
+                GroupCard {
+                    ListRow(Icons.Rounded.Edit, "Rename", subtitle = "A name another tag has joins the two") { step = "rename" }
+                    ListRow(Icons.Rounded.Delete, "Delete this tag", scheme.error, "The articles stay") {
+                        val before = with.associate { it.meta.id to it.tags }
+                        app.library.editMany(before.keys) { a -> a.copy(tags = a.tags.filterNot { it.equals(tag, true) }) }
+                        app.undoable.value = ObsiReadApp.Undoable("Deleted #$tag") {
+                            app.library.editMany(before.keys) { a -> a.copy(tags = before[a.meta.id] ?: a.tags) }
+                        }
+                        if (st.group.value.equals(tag, true)) st.group.value = null
+                        onDismiss()
+                    }
+                }
+            }
+            "rename" -> TextStep("Rename #$tag", tag, "A tag, like reading", onBack = { step = null }) { raw ->
+                val to = raw.trim().removePrefix("#").replace(' ', '-')
+                if (to.isNotEmpty()) {
+                    app.library.editMany(with.map { it.meta.id }.toSet()) { a ->
+                        a.copy(tags = a.tags.map { if (it.equals(tag, true)) to else it }.distinctBy { it.lowercase() })
+                    }
+                    if (st.group.value.equals(tag, true)) st.group.value = to.lowercase()
+                }
+                onDismiss()
+            }
+            else -> androidx.compose.runtime.LaunchedEffect(page) { step = null }
+        } }
+    }
+}
+
+/**
+ * Puts [ids] on a list, picked like Obsidian's quick switcher: a few letters find it, and typing a new name,
+ * like "Work/New", makes that list. With one article a list it is already on is marked, and picking it takes it off.
+ */
+@Composable
+fun AddToListPanel(ids: Set<String>, onDone: () -> Unit, onBack: (() -> Unit)? = null) {
+    val app = LocalApp.current
+    val playlists by app.playlists.all.collectAsState()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val items = remember(playlists, ids) {
+        ListTree.allPaths(playlists.map { it.title }).map { p ->
+            val node = playlists.firstOrNull { ListTree.clean(it.title) == p }
+            val inIt = node != null && ids.all { it in node.videoIds }
+            PickItem(p, ListTree.leaf(p), ListTree.parent(p), tag = if (inIt) "Added" else "")
+        }
+    }
+    QuickPickPanel(
+        title = if (ids.size == 1) "Add to a list" else "Add ${ids.size} to a list",
+        items = items,
+        selected = null,
+        onPick = { pick ->
+            val path = ListTree.clean(pick.id)
+            if (path.isNotEmpty()) {
+                val node = ListTree.find(playlists, path)
+                if (node != null && ids.size == 1 && ids.first() in node.videoIds) {
+                    app.playlists.removeVideo(node.id, ids.first())
+                    android.widget.Toast.makeText(ctx, "Taken off ${ListTree.leaf(path)}", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    val p = node ?: app.playlists.create(path)
+                    app.playlists.addVideos(p.id, ids.toList())
+                    android.widget.Toast.makeText(ctx, "Added to ${ListTree.leaf(p.title)}", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            onDone()
+        },
+        placeholder = "Find a list, or type a new one like Work/New",
+        empty = "No lists yet. Type a name to make one.",
+        allowTyped = true,
+        onBack = onBack,
+    )
 }

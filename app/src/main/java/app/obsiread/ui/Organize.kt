@@ -53,6 +53,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.VerticalAlignTop
+import androidx.compose.material.icons.rounded.VerticalAlignBottom
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Person
@@ -107,19 +109,33 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.rounded.Search
 
 val LibrarySorts = listOf(
-    "recent" to "Recent",
+    "recent" to "Recently opened",
     "added" to "Date added",
     "title" to "Title",
-    "author" to "Channel",
+    "author" to "Author",
+    "length" to "Length",
+    "progress" to "Progress",
     "highlights" to "Most highlights",
 )
 
+/** How far through an article you are, 0 to 1. Done counts as the whole way. */
+fun Article.progress(): Float = when {
+    done -> 1f
+    meta.words > 0 -> (positionSec / meta.words).toFloat().coerceIn(0f, 1f)
+    meta.durationSec > 0 -> (positionSec / meta.durationSec).toFloat().coerceIn(0f, 1f)
+    else -> 0f
+}
+
 fun List<Article>.sortedBy(sort: String, reversed: Boolean = false): List<Article> = when (sort) {
     "title" -> sortedBy { it.meta.title.lowercase() }
-    "author" -> sortedWith(compareBy({ it.meta.author.lowercase() }, { it.meta.title.lowercase() }))
+    "author" -> sortedWith(compareBy({ it.meta.author.ifBlank { it.meta.siteName }.lowercase() }, { it.meta.title.lowercase() }))
     "highlights" -> sortedByDescending { it.highlights.size }
     "added" -> sortedByDescending { it.addedAt }
-    else -> this
+    // Longest first, the way a "Date added" sort puts the newest first.
+    "length" -> sortedByDescending { it.meta.words }
+    "progress" -> sortedByDescending { it.progress() }
+    // The one you opened last first; one never opened counts from when it was added.
+    else -> sortedByDescending { maxOf(it.playedAt, it.addedAt) }
 }.let { if (reversed) it.reversed() else it }
 
 /** A filter picked in the library: a category or a tag. */
@@ -227,20 +243,21 @@ fun VideoActionsSheet(
             }
 
             // Most used first: put it on a playlist. Everything below opens with a swipe up.
+            // The lists it is on, as chips a tap takes it off. Any other list is found by typing, like a quick switcher.
             if (inLib) GroupCard {
-                FieldBlock("Add to a list") {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        playlists.forEach { p ->
-                            val inIt = videoId in p.videoIds
+                FieldBlock("Lists") {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        playlists.filter { videoId in it.videoIds }.forEach { p ->
                             FilterChip(
-                                selected = inIt,
-                                onClick = { if (inIt) app.playlists.removeVideo(p.id, videoId) else app.playlists.addVideo(p.id, videoId) },
-                                label = { Text(p.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                selected = true,
+                                onClick = { app.playlists.removeVideo(p.id, videoId) },
+                                label = { Text(ListTree.leaf(p.title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                trailingIcon = { Icon(Icons.Rounded.Close, "Take off ${p.title}", Modifier.size(16.dp)) },
                             )
                         }
                         androidx.compose.material3.AssistChip(
-                            onClick = { step = "playlist" },
-                            label = { Text("New list") },
+                            onClick = { step = "lists" },
+                            label = { Text("Add to a list") },
                             leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) },
                         )
                     }
@@ -367,22 +384,18 @@ fun VideoActionsSheet(
                     ListRow(Icons.Rounded.Add, "Move to library") { app.library.edit(videoId) { it.copy(playlistId = "") }; onDismiss() }
                 }
                 RowDivider()
-                ListRow(Icons.Rounded.Delete, if (book) "Remove the book" else "Remove from ObsiRead", scheme.error) { step = "remove" }
+                // An article goes at once, with Undo on Home. A book still asks first.
+                ListRow(Icons.Rounded.Delete, if (book) "Remove the book" else "Remove from ObsiRead", scheme.error) {
+                    if (book) step = "remove" else { onDismiss(); app.removeSoon(listOf(videoId)) }
+                }
             }
         }
-        "playlist" -> TextStep("New list", placeholder = "For example: Read this week", saveLabel = "Create", onBack = { step = null }) { name ->
-            val p = app.playlists.create(name)
-            app.playlists.addVideo(p.id, videoId)
-            step = null
-        }
+        "lists" -> AddToListPanel(setOf(videoId), onDone = { step = null }, onBack = { step = null })
         "remove" -> if (book) ConfirmStep(
             "Remove this book?", "The book, its highlights and its notes leave this phone. Notes already in Obsidian stay.", "Remove",
             onBack = { step = null },
         ) { onDismiss(); app.removeVideo(videoId) }
-        else ConfirmStep(
-            "Remove this article?", "Its highlights and saved audio are removed from this phone. Your Obsidian note stays.", "Remove", "Keep",
-            onBack = { step = null },
-        ) { app.removeVideo(videoId); onDismiss() }
+        else androidx.compose.runtime.LaunchedEffect(page) { step = null }
         // A book: the book itself, and its highlights when it has some.
         "export", "export-file" -> if (page == "export" && !book) ExportPanel(
             "Export highlights",
@@ -817,14 +830,13 @@ fun MoreButton(onClick: () -> Unit) {
 
 // ---------- playlists tab ----------
 
-/** The first video's picture, even when that video is not in the library. An empty playlist gets a plain tile. */
+/** The first article's own picture, or its site's letter. A list with none of its articles here gets a plain tile. */
 @Composable
-fun PlaylistThumb(p: Playlist, videos: List<Article>, modifier: Modifier = Modifier) {
-    val thumb = p.videoIds.firstNotNullOfOrNull { id -> videos.firstOrNull { it.meta.id == id } }?.meta?.thumb
-        ?: p.videoIds.firstOrNull()?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+fun PlaylistThumb(p: Playlist, videos: Map<String, Article>, modifier: Modifier = Modifier) {
+    val first = p.videoIds.firstNotNullOfOrNull { videos[it] }
     val shape = RoundedCornerShape(16.dp)
-    if (thumb != null) AsyncImage(
-        model = thumb, contentDescription = null, contentScale = ContentScale.Crop,
+    if (first != null) ArticleThumb(
+        first.meta, contentDescription = null, contentScale = ContentScale.Crop,
         modifier = modifier.androidxAspect().clip(shape),
     ) else androidx.compose.foundation.layout.Box(
         modifier.androidxAspect().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -840,13 +852,14 @@ internal fun Modifier.androidxAspect(): Modifier = this.aspectRatio(16 / 9f)
 
 /**
  * Up next: articles read aloud one after another. When one ends it leaves the list and the next starts.
- * [nowId] is the article being read aloud now.
+ * [nowId] is the article being read aloud now. [onMove] puts one just before another, or at the end for null.
  */
 fun LazyListScope.queueTab(
-    queue: List<String>, videos: List<Article>, nowId: String?, playing: Boolean, onOpenVideo: (String) -> Unit,
+    queue: List<String>, videos: Map<String, Article>, nowId: String?, playing: Boolean, onOpenVideo: (String) -> Unit,
     onPlay: (String) -> Unit, onToggle: () -> Unit, onClear: () -> Unit, onRemove: (String) -> Unit, onMore: (String) -> Unit,
+    onMove: (id: String, before: String?) -> Unit = { _, _ -> },
 ) {
-    val now = nowId?.let { id -> videos.firstOrNull { it.meta.id == id } }
+    val now = nowId?.let { videos[it] }
     if (now != null) {
         item("q-now") { Text("Listening now", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall) }
         item("q-now-row") {
@@ -857,10 +870,18 @@ fun LazyListScope.queueTab(
             })
         }
     }
-    val rows = queue.filter { it != nowId }.mapNotNull { id -> videos.firstOrNull { it.meta.id == id } }
+    val rows = queue.filter { it != nowId }.distinct().mapNotNull { videos[it] }
+    // What is left to hear, at reading pace: the part you read already is not counted.
+    val left = rows.sumOf { v -> if (v.meta.words > 0) ((1f - v.progress()) * v.meta.words).toInt() else 0 }
     item("q-label") {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Up next", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Column(Modifier.weight(1f)) {
+                Text("Up next", style = MaterialTheme.typography.titleSmall)
+                if (rows.isNotEmpty()) Text(
+                    listOfNotNull("${rows.size} article${if (rows.size == 1) "" else "s"}", if (left > 0) minutesLabel((left + 229) / 230) else null).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (rows.isNotEmpty() && now == null) TextButton(onClick = { onPlay(rows.first().meta.id) }) {
                 Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Play all")
             }
@@ -878,14 +899,34 @@ fun LazyListScope.queueTab(
     items(rows, key = { "q" + it.meta.id }) { v ->
         androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { QueueRow(v, onClick = { onOpenVideo(v.meta.id) }, onLongClick = { onMore(v.meta.id) }, trailing = {
             IconButton(onClick = { onPlay(v.meta.id) }) { Icon(Icons.Rounded.PlayArrow, "Listen now") }
-            IconButton(onClick = { onRemove(v.meta.id) }) { Icon(Icons.Rounded.Close, "Remove from queue", tint = MaterialTheme.colorScheme.outline) }
+            QueueRowMenu(
+                first = rows.firstOrNull()?.meta?.id == v.meta.id, last = rows.lastOrNull()?.meta?.id == v.meta.id,
+                onTop = { rows.firstOrNull()?.let { onMove(v.meta.id, it.meta.id) } },
+                onUp = { rows.getOrNull(rows.indexOfFirst { it.meta.id == v.meta.id } - 1)?.let { onMove(v.meta.id, it.meta.id) } },
+                onBottom = { onMove(v.meta.id, null) },
+                onRemove = { onRemove(v.meta.id) },
+            )
         }) }
+    }
+}
+
+/** A queued article's ⋮: move it, or take it out. The menu unrolls from the button. */
+@Composable
+private fun QueueRowMenu(first: Boolean, last: Boolean, onTop: () -> Unit, onUp: () -> Unit, onBottom: () -> Unit, onRemove: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = MaterialTheme.colorScheme.outline) }
+        DrawerMenu(open, { open = false }) {
+            if (!first) MenuItem(text = { Text("Move to top") }, onClick = { open = false; onTop() }, leadingIcon = { Icon(Icons.Rounded.VerticalAlignTop, null) })
+            if (!first) MenuItem(text = { Text("Move up") }, onClick = { open = false; onUp() }, leadingIcon = { Icon(Icons.Rounded.ArrowUpward, null) })
+            if (!last) MenuItem(text = { Text("Move to bottom") }, onClick = { open = false; onBottom() }, leadingIcon = { Icon(Icons.Rounded.VerticalAlignBottom, null) })
+            MenuItem(text = { Text("Remove from Up next") }, onClick = { open = false; onRemove() }, leadingIcon = { Icon(Icons.Rounded.Close, null) })
+        }
     }
 }
 
 @Composable
 fun QueueRow(v: Article, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
-    val app = LocalApp.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
         Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongClick?.let { go ->
@@ -899,7 +940,7 @@ fun QueueRow(v: Article, onClick: () -> Unit, onLongClick: (() -> Unit)? = null,
         )
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            Text(v.meta.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(byLine(v), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OfflineBadge(v.meta.id)
         }
         trailing()
@@ -907,7 +948,7 @@ fun QueueRow(v: Article, onClick: () -> Unit, onLongClick: (() -> Unit)? = null,
 }
 
 /** Used by the settings search and the home screen to describe the sort in words. */
-fun AppSettings.sortLabel() = LibrarySorts.firstOrNull { it.first == librarySort }?.second ?: "Recent"
+fun AppSettings.sortLabel() = LibrarySorts.firstOrNull { it.first == librarySort }?.second ?: "Recently opened"
 
 /** A small, plain mark on a video you finished. */
 @Composable

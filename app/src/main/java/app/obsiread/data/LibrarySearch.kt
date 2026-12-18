@@ -32,7 +32,7 @@ data class Hit(
 
 /**
  * Search over everything you saved, in the spirit of Obsidian's Omnisearch.
- * Type a few letters of a title, a channel, a tag, or a phrase you highlighted or wrote.
+ * Type a few letters of a title, an author, a site, a tag, or a phrase you highlighted or wrote.
  * Skipped letters are forgiven in names. Several words must all match. `#word` looks only at tags and categories.
  */
 object LibrarySearch {
@@ -66,6 +66,11 @@ object LibrarySearch {
                     inTitle != null -> { if (tokens.size == 1) at = inTitle.at; inTitle.score * 3 }
                     inAuthor != null -> inAuthor.score * 1.5
                     inTag -> 90.0
+                    // Where it is from ("nytimes"), its address, its file type ("pdf"), then the words that describe it.
+                    // Whole letters only here: a skipped-letter match on an address would find nearly everything.
+                    v.meta.siteName.contains(tk, true) -> 80.0
+                    v.meta.url.contains(tk, true) || (v.meta.doc && v.meta.docExt.equals(tk, true)) -> 60.0
+                    tk.length >= 3 && v.meta.description.contains(tk, true) -> 40.0
                     else -> -1.0
                 }
                 if (best < 0) { ok = false; break }
@@ -76,7 +81,7 @@ object LibrarySearch {
             if (v.pinned) total += 6
             out += Hit(
                 HitKind.Video, v.meta.title,
-                listOf(v.meta.author, v.category).filter { it.isNotBlank() }.joinToString(" · "),
+                listOf(v.meta.author.ifBlank { v.meta.siteName }, v.category).filter { it.isNotBlank() }.joinToString(" · "),
                 at, score = total, videoId = v.meta.id,
             )
         }

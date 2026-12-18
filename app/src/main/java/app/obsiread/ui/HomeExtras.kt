@@ -16,6 +16,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -110,18 +111,23 @@ fun BoxScope.PixelIndicator(state: PullToRefreshState, refreshing: Boolean, char
 /** Two cards per row. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun VideoGridRow(pair: List<Article>, onOpen: (String) -> Unit, onMore: (String) -> Unit) {
+fun VideoGridRow(pair: List<Article>, onOpen: (String) -> Unit, onMore: (String) -> Unit, onLongPress: (String) -> Unit = onMore, picked: Set<String>? = null) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         pair.forEach { v ->
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).combinedClickable(onLongClick = { onMore(v.meta.id) }) { onOpen(v.meta.id) },
+                Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
+                    .then(if (picked != null && v.meta.id in picked) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
+                    .combinedClickable(onLongClick = { onLongPress(v.meta.id) }) { onOpen(v.meta.id) },
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                ArticleThumb(
-                    model = v.meta, contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(RoundedCornerShape(18.dp)),
-                    alpha = if (v.done) 0.5f else 1f,
-                )
+                Box {
+                    ArticleThumb(
+                        model = v.meta, contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(RoundedCornerShape(18.dp)),
+                        alpha = if (v.done) 0.5f else 1f,
+                    )
+                    if (!picked.isNullOrEmpty()) PickMark(v.meta.id in picked, Modifier.align(Alignment.TopStart).padding(8.dp))
+                }
                 Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                 Text(byLine(v), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (v.done) DoneBadge()
@@ -134,9 +140,11 @@ fun VideoGridRow(pair: List<Article>, onOpen: (String) -> Unit, onMore: (String)
 /** One line per video, for long libraries. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun VideoCompactRow(v: Article, onOpen: (String) -> Unit, onMore: (String) -> Unit) {
+fun VideoCompactRow(v: Article, onOpen: (String) -> Unit, onMore: (String) -> Unit, onLongPress: (String) -> Unit = onMore, picked: Boolean = false) {
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onLongClick = { onMore(v.meta.id) }) { onOpen(v.meta.id) }.padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth()
+            .then(if (picked) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
+            .combinedClickable(onLongClick = { onLongPress(v.meta.id) }) { onOpen(v.meta.id) }.padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

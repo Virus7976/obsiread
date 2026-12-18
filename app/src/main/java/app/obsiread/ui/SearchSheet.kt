@@ -92,7 +92,10 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
     val app = LocalApp.current
     val nav = LocalNav.current
     val settings by app.settings.state.collectAsState()
-    val videos by app.library.articles.collectAsState()
+    val allVideos by app.library.articles.collectAsState()
+    val removing by app.removing.collectAsState()
+    val videos = remember(allVideos, removing) { allVideos.filter { it.meta.id !in removing } }
+    val byId = remember(videos) { videos.associateBy { it.meta.id } }
     val playlists by app.playlists.all.collectAsState()
     val scheme = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
@@ -103,9 +106,12 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
     // Read the text in while the sheet opens, so the first letters you type do not wait for it.
     LaunchedEffect(Unit) { withContext(Dispatchers.Default) { val job = coroutineContext[kotlinx.coroutines.Job]; app.textIndex.warm(videos.map { TextIndex.Item(it.meta.id, true) }, alive = { job?.isActive != false }) } }
 
-    val all by produceState(emptyList<Hit>(), query, videos, playlists) {
+    // The library changes every few seconds while you listen; that alone does not start a new search.
+    val latestVideos by androidx.compose.runtime.rememberUpdatedState(videos)
+    val all by produceState(emptyList<Hit>(), query, playlists) {
         // Wait for a pause in typing, so each letter does not start its own search.
         delay(200)
+        val videos = latestVideos
         value = withContext(Dispatchers.Default) {
             val titled = videos.associateBy { it.meta.id }
             // Inside the full text: the phrase as you typed it.
@@ -189,7 +195,7 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
                     // One row looks the words up in the dictionary, spelled however.
                     lookUpWord(query)
                     items(shown, key = { it.kind.name + "|" + it.videoId + "|" + it.sec + "|" + it.ref + "|" + it.title }) { h ->
-                        HitRow(h) { open(h) }
+                        HitRow(h, byId[h.videoId]?.meta) { open(h) }
                     }
                     otherAppsResults(others, query)
                 }
@@ -252,7 +258,7 @@ private fun EmptyState(
         } else if (recent.isEmpty()) {
             item("none") {
                 Text(
-                    "Type a few letters of a title, a channel, or a phrase you highlighted. Use # to look only at tags.",
+                    "Type a few letters of a title, a site, or a phrase you highlighted. Use # to look only at tags.",
                     Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
                 )
             }
@@ -261,17 +267,18 @@ private fun EmptyState(
 }
 
 @Composable
-private fun HitRow(h: Hit, onClick: () -> Unit) {
+private fun HitRow(h: Hit, meta: app.obsiread.data.ArticleMeta? = null, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 9.dp),
         verticalAlignment = Alignment.Top,
     ) {
         when (h.kind) {
-            HitKind.Video -> AsyncImage(
-                "https://i.ytimg.com/vi/${h.videoId}/mqdefault.jpg", null, contentScale = ContentScale.Crop,
-                modifier = Modifier.size(width = 64.dp, height = 38.dp).clip(RoundedCornerShape(10.dp)).background(scheme.surfaceContainerHigh),
-            )
+            // The article's own picture, or its site's letter.
+            HitKind.Video -> if (meta != null) ArticleThumb(
+                meta, null, contentScale = ContentScale.Crop,
+                modifier = Modifier.size(width = 64.dp, height = 38.dp).clip(RoundedCornerShape(10.dp)),
+            ) else Box(Modifier.size(width = 64.dp, height = 38.dp).clip(RoundedCornerShape(10.dp)).background(scheme.surfaceContainerHigh))
             HitKind.Highlight -> {
                 val c = HighlightColors.getOrNull(h.color)?.ui?.let { Color(it) } ?: scheme.primary
                 // The colour you marked it in, the same bar as on the highlights page.
