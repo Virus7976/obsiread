@@ -214,7 +214,7 @@ object DocStore {
     const val NOTE_VER = 1
 
     /** The version of the book reader. Raise it when [book] makes different text, so old books are read again. */
-    const val BOOK_VER = 5
+    const val BOOK_VER = 6
 
     /** An EPUB: its own name, author, cover and series, and its chapters in order. */
     private fun book(file: File, dir: File, id: String, title: String, url: String): Pair<ArticleMeta, String>? {
