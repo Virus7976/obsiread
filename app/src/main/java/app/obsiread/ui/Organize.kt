@@ -22,6 +22,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.background
@@ -883,7 +884,7 @@ fun LazyListScope.queueTab(
     if (rows.isNotEmpty() || now != null) item("q-label") {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Up next", style = MaterialTheme.typography.titleSmall)
+                GroupLabel("Up next")
                 if (rows.isNotEmpty()) Text(
                     listOfNotNull("${rows.size} article${if (rows.size == 1) "" else "s"}", if (left > 0) minutesLabel((left + 229) / 230) else null).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -892,15 +893,12 @@ fun LazyListScope.queueTab(
             if (rows.isNotEmpty() && now == null) TextButton(onClick = { onPlay(rows.first().meta.id) }) {
                 Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Play all")
             }
-            if (rows.isNotEmpty()) TextButton(onClick = onClear) { Text("Clear") }
+            if (rows.isNotEmpty()) TextButton(onClick = onClear) { Text("Clear", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
     if (rows.isEmpty()) {
         item("q-empty") {
-            Text(
-                "Nothing is waiting. Tap Queue in an article's ⋮ menu. Up next is read aloud one article after another.",
-                Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            EmptyState(androidx.compose.material.icons.Icons.Rounded.Headphones, "Nothing is waiting", "Tap Queue in an article's ⋮ menu. Up next is read aloud one article after another.")
         }
     }
     items(rows, key = { "q" + it.meta.id }) { v ->
@@ -938,16 +936,16 @@ fun QueueRow(v: Article, onClick: () -> Unit, onLongClick: (() -> Unit)? = null,
     Row(
         Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongClick?.let { go ->
             { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); go() }
-        }, onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
+        }, onClick = onClick).padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ArticleThumb(
             model = v.meta, contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = Modifier.width(96.dp).androidxAspect().clip(RoundedCornerShape(14.dp)),
+            modifier = Modifier.width(104.dp).androidxAspect().clip(RoundedCornerShape(Radius.thumb)),
         )
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            Text(byLine(v), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            Text(byLine(v), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OfflineBadge(v.meta.id)
         }
         trailing()

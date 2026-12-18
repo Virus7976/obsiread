@@ -49,10 +49,10 @@ fun FeedRow(f: FreshItem, onOpen: () -> Unit, onHide: () -> Unit, loading: Boole
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(f.item.title.ifBlank { f.item.link }, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(f.item.title.ifBlank { f.item.link }, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 listOf(f.feed.title, ago(f.item.published)).filter { it.isNotBlank() }.joinToString(" · "),
-                style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
         if (loading) androidx.compose.material3.LoadingIndicator(Modifier.padding(horizontal = 6.dp).size(36.dp))
