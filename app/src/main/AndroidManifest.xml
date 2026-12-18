@@ -57,9 +57,9 @@
                 <data android:mimeType="multipart/related" />
                 <data android:mimeType="message/rfc822" />
                 <data android:mimeType="text/*" />
-                <!-- Many apps call .md, .epub and .fb2 files just "octet-stream". -->
+                <!-- Any document type, but not photos, music or video. Many apps call .md, .epub and .fb2 files just "octet-stream". -->
                 <data android:mimeType="application/octet-stream" />
-                <data android:mimeType="*/*" />
+                <data android:mimeType="application/*" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -86,7 +86,7 @@
                 <data android:mimeType="multipart/related" />
                 <data android:mimeType="message/rfc822" />
                 <data android:mimeType="application/octet-stream" />
-                <data android:mimeType="*/*" />
+                <data android:mimeType="application/*" />
             </intent-filter>
         </activity>
 
