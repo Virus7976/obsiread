@@ -1,5 +1,7 @@
 package app.obsiread.ui
 
+import app.obsi.core.data.ReviewCards
+import app.obsi.core.ReviewCount
 import app.obsi.core.widget.WidgetActions
 
 import app.obsi.core.data.ListTree
@@ -166,9 +168,15 @@ fun HomeScreen(
     val playlists by app.playlists.all.collectAsState()
     val queue by app.queue.ids.collectAsState()
     val reviewCards by app.reviews.cards.collectAsState()
-    val othersDue = rememberOthersDue()
     val vocabWords by remember { Vocabulary.get(app) }.words.collectAsState()
-    val dueCount = remember(videos, reviewCards, vocabWords, settings.reviewNewPerDay, settings.reviewMaxPerDay) { app.reviews.todayCount(videos, vocabWords, settings.reviewNewPerDay, settings.reviewMaxPerDay) } + othersDue
+    // The one Review count (the reminder and widgets show the same), worked out again as the day turns over.
+    val dueCount by androidx.compose.runtime.produceState(0, videos, reviewCards, vocabWords, settings.reviewNewPerDay, settings.reviewMaxPerDay) {
+        while (true) {
+            value = ReviewCount.today(app)
+            val now = System.currentTimeMillis()
+            kotlinx.coroutines.delay((ReviewCards.nextDayStart(now) - now).coerceIn(60_000L, 15 * 60_000L))
+        }
+    }
 
     // The Continue widget's Add and Search buttons.
     val widgetAsk by WidgetActions.asked.collectAsState()

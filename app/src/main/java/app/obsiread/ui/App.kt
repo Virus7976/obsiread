@@ -96,6 +96,11 @@ fun AppRoot(app: ObsiReadApp, incomingLink: String?, onLinkConsumed: () -> Unit)
                 if (top is Screen.Reader) { if (top.id != id) stack[stack.lastIndex] = Screen.Reader(id) }
                 else stack.add(Screen.Reader(id))
             }
+            // Review's place in its session, held here so opening a card's source and coming back keeps it.
+            // A new session starts once Review is closed.
+            var reviewSession by remember { androidx.compose.runtime.mutableStateOf(ReviewSessionState()) }
+            val inReview = Screen.Review in stack
+            androidx.compose.runtime.LaunchedEffect(inReview) { if (!inReview) reviewSession = ReviewSessionState() }
             val nav = remember {
                 Nav(
                     openVideo = { id -> if (app.library.get(id) != null) pushReader(id) },
@@ -218,7 +223,7 @@ fun AppRoot(app: ObsiReadApp, incomingLink: String?, onLinkConsumed: () -> Unit)
                         is Screen.Browser -> BrowserScreen(screen.url, screen.note, onBack = { pop() }, onRead = { id ->
                             if (stack.last() == screen) stack[stack.lastIndex] = Screen.Reader(id)
                         })
-                        Screen.Review -> ReviewScreen(onBack = { pop() })
+                        Screen.Review -> ReviewScreen(onBack = { pop() }, session = reviewSession)
                         Screen.Highlights -> HighlightsScreen(onBack = { pop() })
                         Screen.Stats -> StatsScreen(onBack = { pop() })
                     }
