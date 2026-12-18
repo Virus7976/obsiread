@@ -1,5 +1,7 @@
 package app.obsiread
 
+import app.obsi.core.widget.WidgetActions
+
 import app.obsi.core.*
 import app.obsi.core.data.*
 import app.obsi.core.obsidian.*
@@ -36,6 +38,7 @@ class MainActivity : ComponentActivity() {
         // Opened only to pass a link on: step out of the way.
         if (routedAway) { finish(); return }
         openFrom(intent)
+        WidgetActions.take(intent)
         // A PDF shared from Files or any other app: read it, then open it.
         if (savedInstanceState == null) fileFrom(intent)?.let { addDoc(app, it) }
         if (intent?.getBooleanExtra(ReviewReminder.EXTRA_REVIEW, false) == true) app.openReview.value = true
@@ -60,6 +63,7 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(ReviewReminder.EXTRA_REVIEW, false)) (application as ObsiReadApp).openReview.value = true
         linkFrom(intent)?.let { incoming = it }
         openFrom(intent)
+        WidgetActions.take(intent)
         fileFrom(intent)?.let { addDoc(application as ObsiReadApp, it) }
     }
 

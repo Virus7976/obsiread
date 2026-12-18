@@ -1,5 +1,7 @@
 package app.obsiread.ui
 
+import app.obsi.core.widget.WidgetActions
+
 import app.obsiread.web.WebReader
 import app.obsiread.web.WebWords
 import app.obsi.core.ui.WhatsNewAfterUpdate
@@ -131,6 +133,11 @@ fun AppRoot(app: ObsiReadApp, incomingLink: String?, onLinkConsumed: () -> Unit)
                             }
                         }
                 }
+            }
+            // The Continue widget's Add or Search: Home opens the sheet, so go back to Home first.
+            val widgetAsk by WidgetActions.asked.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(widgetAsk) {
+                if (widgetAsk != null) while (stack.size > 1 && stack.last() != Screen.Welcome) stack.removeAt(stack.lastIndex)
             }
             CompositionLocalProvider(LocalNav provides nav) {
             // The daily reminder opens Review.
