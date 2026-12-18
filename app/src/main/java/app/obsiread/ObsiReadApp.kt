@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 
-class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.core.ObsiHost {
+class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.core.ObsiHost, app.obsi.core.widget.WidgetPlayerApp {
     /**
      * Pictures are downloaded with the app's own name. Some sites, such as Wikipedia, refuse a download
      * that does not say who is asking.
@@ -204,6 +204,9 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             app.obsi.core.speech.ReadAloud.get(this).resumeKeeps { listenDoc(it) }
         }
     }
+
+    /** The "Now playing" home-screen widget drives Listen: play or pause, a sentence back or on. */
+    override val widgetPlayer by lazy { app.obsi.core.widget.ListenWidgetPlayer(this) { id -> listenFrom(id) } }
 
     /** An article as read aloud: the same paragraphs the reader shows, title and byline first. */
     suspend fun listenDoc(id: String): app.obsi.core.speech.ListenDoc? = withContext(Dispatchers.Default) {
