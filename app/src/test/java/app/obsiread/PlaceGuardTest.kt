@@ -48,6 +48,45 @@ class PlaceGuardTest {
         assertEquals(5000, m.earlierPlaces.first().word)
     }
 
+    private fun mark(id: String, note: String = "") = app.obsi.core.data.Highlight(id, 1.0, 2.0, "words", note = note)
+
+    @Test fun highlightsFromBothDevicesStay() {
+        val base = book(100)
+        val mine = PlaceGuard.keep(base, base.copy(highlights = listOf(mark("a"))), 10)
+        val theirs = PlaceGuard.keep(base, base.copy(highlights = listOf(mark("b"))), 20)
+        val m = PlaceGuard.merge(mine, theirs, 30)
+        assertEquals(setOf("a", "b"), m.highlights.map { it.id }.toSet())
+    }
+
+    @Test fun theNewerNoteWins() {
+        val base = PlaceGuard.keep(null, book(100).copy(highlights = listOf(mark("a"))), 1)
+        val mine = PlaceGuard.keep(base, base.copy(highlights = listOf(mark("a", "mine"))), 50)
+        val theirs = PlaceGuard.keep(base, base.copy(highlights = listOf(mark("a", "theirs"))), 20)
+        assertEquals("mine", PlaceGuard.merge(mine, theirs, 60).highlights.single().note)
+        assertEquals("mine", PlaceGuard.merge(theirs, mine, 60).highlights.single().note)
+    }
+
+    @Test fun aRemovalWinsOverAnOlderCopy() {
+        val base = PlaceGuard.keep(null, book(100).copy(highlights = listOf(mark("a"), mark("b"))), 1)
+        val mine = PlaceGuard.keep(base, base.copy(highlights = listOf(mark("b"))), 50)
+        assertEquals(listOf("b"), PlaceGuard.merge(mine, base, 60).highlights.map { it.id })
+        assertEquals(listOf("b"), PlaceGuard.merge(base, mine, 60).highlights.map { it.id })
+    }
+
+    @Test fun aHighlightMadeAgainAfterItsRemovalStays() {
+        val base = PlaceGuard.keep(null, book(100).copy(highlights = listOf(mark("a"))), 1)
+        val gone = PlaceGuard.keep(base, base.copy(highlights = emptyList()), 10)
+        val again = PlaceGuard.keep(base, base.copy(highlights = listOf(mark("a", "new"))), 20)
+        assertEquals("new", PlaceGuard.merge(gone, again, 30).highlights.single().note)
+    }
+
+    @Test fun bookmarksMergeToo() {
+        val base = book(100)
+        val mine = PlaceGuard.keep(base, base.copy(bookmarks = listOf(app.obsi.core.data.Bookmark("x", 10))), 10)
+        val theirs = PlaceGuard.keep(base, base.copy(bookmarks = listOf(app.obsi.core.data.Bookmark("y", 20))), 20)
+        assertEquals(listOf("x", "y"), PlaceGuard.merge(mine, theirs, 30).bookmarks.map { it.id })
+    }
+
     @Test fun aBookReadAgainKeepsItsSpot() {
         val a = PlaceGuard.rescale(book(5000, words = 10_000), 10_000, 12_000)
         assertEquals(6000, a.readingSpot)

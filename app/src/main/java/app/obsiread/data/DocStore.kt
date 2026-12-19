@@ -73,10 +73,21 @@ object DocStore {
             if (!tmp.renameTo(target)) tmp.copyTo(target, overwrite = true)
             target.takeIf { it.length() > 0 }
         } catch (e: Exception) {
+            // A full phone is said so; any other failure is "could not be read" by the caller.
+            fullPhone(tmp, e)
             null
         } finally {
             tmp.delete()
         }
+    }
+
+    /** Throws with "Your phone is full" when [e] is a full disk, after telling the app. Otherwise does nothing. */
+    private fun fullPhone(file: File, e: Throwable) {
+        val words = SaveWords.of(e)
+        if (words == SaveWords.of(null)) return
+        android.util.Log.w("ObsiRead", "Could not save ${file.name}", e)
+        runCatching { app.obsi.core.data.StoreFiles.onFail?.invoke(file.name) }
+        throw IOException(words, e)
     }
 
     /**
@@ -102,7 +113,13 @@ object DocStore {
         // Copied first, then named by what is in it, so the same file picked twice (or from two places) is one book.
         val tmp = File(dir(context), ".incoming-" + System.nanoTime())
         try {
-            runCatching { context.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { input.copyTo(it) } } }
+            // A copy that stops half way is never kept as the file: a full phone says so, anything else is unreadable.
+            try {
+                context.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            } catch (e: Exception) {
+                fullPhone(tmp, e)
+                return null
+            }
             if (tmp.length() <= 0) return null
             // Typed by what is in it: a file with no type in its name, or the wrong one, still reads.
             val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
@@ -111,8 +128,10 @@ object DocStore {
             val target = target(context, id, ext)
             if (target.length() == tmp.length()) return Triple(id, name, ext)
             target.delete()
-            if (!tmp.renameTo(target)) { tmp.copyTo(target, overwrite = true) }
-            return Triple(id, name, ext).takeIf { target.length() > 0 }
+            if (!tmp.renameTo(target)) {
+                try { tmp.copyTo(target, overwrite = true) } catch (e: Exception) { target.delete(); fullPhone(target, e); return null }
+            }
+            return Triple(id, name, ext).takeIf { target.length() == tmp.length() || (target.length() > 0 && !tmp.exists()) }
         } finally {
             tmp.delete()
         }
@@ -140,25 +159,59 @@ object DocStore {
     private const val HEAD_BYTES = 64 * 1024
 
     /**
-     * Downloads a document from the web. Returns the file, or null when the server did not send it.
-     * [onType] hears the type the server said it sent, like "application/pdf".
+     * Downloads a document from the web. Returns the file, or null when the server answered with a web page
+     * instead (read it as a page then). Throws with plain words on any other failure: no internet, the
+     * site's own error, a full phone. [onType] hears the type the server said it sent, like "application/pdf".
      */
-    fun download(url: String, into: File, client: okhttp3.OkHttpClient, onType: (String) -> Unit = {}): File? = runCatching {
-        val request = okhttp3.Request.Builder()
-            .url(url)
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) ObsiRead")
-            .build()
-        client.newCall(request).execute().use { res ->
-            if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
-            val body = res.body ?: throw IOException("The server sent nothing.")
-            // A page that answers with a web page is not a document, even when its address said so.
-            val type = body.contentType()?.toString().orEmpty()
-            if (type.contains("text/html", true) && into.name.substringAfterLast('.').lowercase() !in setOf("html", "htm")) return@runCatching null
-            onType(type)
-            into.outputStream().use { out -> body.byteStream().copyTo(out) }
+    fun download(url: String, into: File, client: okhttp3.OkHttpClient, onType: (String) -> Unit = {}): File? {
+        try {
+            val request = okhttp3.Request.Builder()
+                .url(url)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) ObsiRead")
+                .build()
+            client.newCall(request).execute().use { res ->
+                if (!res.isSuccessful) throw IOException(app.obsi.core.data.HttpWords.say(res.code, "The site"))
+                val body = res.body ?: throw IOException("The site sent nothing.")
+                // A page that answers with a web page is not a document, even when its address said so.
+                val type = body.contentType()?.toString().orEmpty()
+                if (type.contains("text/html", true) && into.name.substringAfterLast('.').lowercase() !in setOf("html", "htm")) return null
+                onType(type)
+                try {
+                    into.outputStream().use { out -> body.byteStream().copyTo(out) }
+                } catch (e: IOException) {
+                    fullPhone(into, e)
+                    throw e
+                }
+            }
+            if (into.length() <= 4) throw IOException("The site sent an empty file.")
+            return into
+        } catch (e: Throwable) {
+            into.delete()
+            if (e is IOException && e.message == SaveWords.of(e)) throw e
+            throw IOException(app.obsi.core.data.HttpWords.error(e, "Could not download that file."), e)
         }
-        into.takeIf { it.length() > 4 }
-    }.onFailure { into.delete() }.getOrNull()
+    }
+
+    /**
+     * The type a web address says it sends, like "application/pdf", from a quick HEAD request. Null when the
+     * server does not answer one. Lets a document link with no ".pdf" in it (arXiv's /pdf/…) be downloaded
+     * as a file instead of read as a page first.
+     */
+    fun headType(url: String, client: okhttp3.OkHttpClient): String? = runCatching {
+        val quick = client.newBuilder()
+            .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        val request = okhttp3.Request.Builder().url(url).head().header("User-Agent", "Mozilla/5.0 (Linux; Android 14) ObsiRead").build()
+        quick.newCall(request).execute().use { res -> if (res.isSuccessful) res.header("Content-Type") else null }
+    }.getOrNull()
+
+    /** True when the server's [mime] type is a document this app downloads, not a web page. */
+    fun isDocType(mime: String?): Boolean {
+        val k = FileKind.fromMime(mime) ?: return false
+        return k != "html" && (isWebDoc(k) || FileKind.refusal(k) != null)
+    }
 
     /** The library id for a document from the web: the same address always gets the same name. */
     fun idForUrl(url: String): String = Clipper.idFor(Clipper.canonical(url))

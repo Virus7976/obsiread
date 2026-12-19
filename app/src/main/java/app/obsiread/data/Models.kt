@@ -112,6 +112,13 @@ data class Article(
     val showPictures: Boolean? = null,
     /** How many times you read it to the end. */
     val reads: Int = 0,
+    /**
+     * When each highlight and bookmark here last changed, by its id. Sync uses it so a highlight made or
+     * changed on one device is never lost to another device's older copy of the same article.
+     */
+    val markAt: Map<String, Long> = emptyMap(),
+    /** Highlights and bookmarks removed, by id, and when. A removal wins over an older copy from another device. */
+    val marksGone: Map<String, Long> = emptyMap(),
 ) {
     /** Pictures on or off here: this one's own choice, else the one in Settings. */
     fun picturesOn(settings: app.obsi.core.data.AppSettings): Boolean = showPictures ?: settings.showPictures

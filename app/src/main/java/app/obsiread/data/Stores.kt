@@ -15,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -25,8 +26,49 @@ import java.io.File
 
 class Library(private val context: Context) :
     JsonFileStore<List<Article>>(File(context.filesDir, "library.json")) {
-    private val _state = MutableStateFlow(readOrNull().orEmpty())
+    /**
+     * Empty at first, then filled once the file is read off the main thread, so a big library never
+     * holds up the app's start. Nothing is written until the file has been read, so an empty list can
+     * never land over it.
+     */
+    private val _state = MutableStateFlow<List<Article>>(emptyList())
     val articles: StateFlow<List<Article>> = _state.asStateFlow()
+
+    private val _loaded = MutableStateFlow(false)
+    /** True once the library file has been read. Screens wait for it, so nothing opens on an empty list. */
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+    private val loadLatch = java.util.concurrent.CountDownLatch(1)
+    /** A save was asked for before the file was read: it is written once it has been. */
+    @Volatile private var saveWaiting = false
+
+    init {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val read = readOrNull().orEmpty()
+                // Anything added before the file was read (a page shared in at a cold start) stays, first.
+                _state.update { now ->
+                    if (now.isEmpty()) read
+                    else {
+                        val ids = now.mapTo(HashSet()) { it.meta.id }
+                        now + read.filter { it.meta.id !in ids }
+                    }
+                }
+            } finally {
+                _loaded.value = true
+                loadLatch.countDown()
+                if (saveWaiting) save()
+            }
+        }
+    }
+
+    /** The whole list, once the file has been read. Waits for it: call off the main thread only. */
+    fun loadedArticles(): List<Article> {
+        loadLatch.await()
+        return _state.value
+    }
+
+    /** Waits until the file has been read. */
+    suspend fun awaitLoaded() { _loaded.first { it } }
 
     override fun encode(value: List<Article>) = storeJson.encodeToString(ListSerializer(Article.serializer()), value)
     override fun decode(text: String) = storeJson.decodeFromString(ListSerializer(Article.serializer()), text)
@@ -35,9 +77,22 @@ class Library(private val context: Context) :
 
     /** Puts in the whole list at once (another device's changes). */
     fun replaceAll(list: List<Article>) {
-        val mine = _state.value.associateBy { it.meta.id }
-        val merged = list.map { theirs -> mine[theirs.meta.id]?.let { PlaceGuard.merge(it, theirs) } ?: theirs }
-        _state.value = merged
+        syncEdit { list }
+    }
+
+    /**
+     * Sync's change, made on the list as it is at this moment. Each article sync brings in is merged with
+     * the copy here ([PlaceGuard.merge]): the newer place wins, and highlights and bookmarks merge one by one.
+     */
+    fun syncEdit(step: (List<Article>) -> List<Article>) {
+        loadLatch.await()
+        _state.update { now ->
+            val mine = now.associateBy { it.meta.id }
+            step(now).map { theirs ->
+                val m = mine[theirs.meta.id]
+                if (m == null || m === theirs) theirs else PlaceGuard.merge(m, theirs)
+            }
+        }
         save()
     }
 
@@ -48,6 +103,8 @@ class Library(private val context: Context) :
     private var soonJob: kotlinx.coroutines.Job? = null
 
     private fun save() {
+        if (!_loaded.value) { saveWaiting = true; return }
+        saveWaiting = false
         dirty = false
         persist(_state.value)
     }
@@ -104,9 +161,20 @@ class Library(private val context: Context) :
     /** When an article's text was last saved, so search reads it again. */
     fun bodyStamp(id: String): Long = bodyDir().listFiles { f -> f.name.startsWith("$id.") }?.maxOfOrNull { it.lastModified() } ?: 0L
 
-    /** The cleaned article, as HTML. It is kept apart from the list so the list stays small. */
+    /**
+     * The cleaned article, as HTML. It is kept apart from the list so the list stays small. A save that
+     * fails (the phone is full) is told to the app, which shows it, and throws, so nothing is added
+     * without its text.
+     */
     fun saveBody(id: String, html: String) {
-        runCatching { StoreFiles.write(File(bodyDir(), "$id.html"), File(bodyDir(), "$id.html.bak"), html) }
+        val file = File(bodyDir(), "$id.html")
+        try {
+            StoreFiles.write(file, File(bodyDir(), "$id.html.bak"), html)
+        } catch (e: Throwable) {
+            android.util.Log.w("ObsiRead", "Could not save ${file.name}", e)
+            runCatching { StoreFiles.onFail?.invoke(file.name) }
+            throw java.io.IOException(app.obsiread.data.SaveWords.of(e), e)
+        }
     }
 
     /** The body file's size and time, which change when the body does. Null when there is none. Cheap: reads nothing. */
@@ -120,4 +188,17 @@ class Library(private val context: Context) :
     fun loadBody(id: String): String? = runCatching {
         StoreFiles.read(File(bodyDir(), "$id.html"), File(bodyDir(), "$id.html.bak")) { it }
     }.getOrNull()
+}
+
+/** Why a file could not be saved on the phone, in plain words. */
+object SaveWords {
+    fun of(e: Throwable?): String {
+        var c: Throwable? = e
+        while (c != null) {
+            val m = c.message.orEmpty()
+            if ("ENOSPC" in m || "No space left" in m) return "Your phone is full. Free some space, then try again."
+            c = c.cause
+        }
+        return "Could not save it on this phone."
+    }
 }

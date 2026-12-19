@@ -46,12 +46,12 @@ object NoteBuilder : NoteShape<Article> {
         return when {
             // A picture alone: the picture stands where the quote's words go.
             h.picture && h.pictures.isNotEmpty() ->
-                NoteKit.entry(h, video.highlights, settings, place, commentLink(video.meta.id, "") ?: video.meta.url, chapter = chapter())
+                NoteKit.entry(h, video.highlights, settings, place, pageComment(video, "") ?: video.meta.url, chapter = chapter())
             // A note with no highlighted words has no place of its own in a page.
             h.text.isBlank() -> NoteKit.entry(h, video.highlights, settings, place, "", timedNote = false)
             // Highlights made before pictures were kept look them up in the page, when the reader shows pictures.
             else -> NoteKit.entry(
-                h, video.highlights, settings, place, commentLink(video.meta.id, h.text) ?: quoteLink(video.meta.url, h.text),
+                h, video.highlights, settings, place, pageComment(video, h.text) ?: quoteLink(video.meta.url, h.text),
                 pictures = h.pictures.ifEmpty { if (video.picturesOn(settings)) picturesOf(video, h) else emptyList() },
                 chapter = chapter(),
             )
@@ -67,12 +67,21 @@ object NoteBuilder : NoteShape<Article> {
     /** The chapters of each book, by id and size, so a note with many quotes reads the book once. */
     private val chapterCache = java.util.concurrent.ConcurrentHashMap<String, List<app.obsi.core.ui.Heading>>()
 
+    /**
+     * The article as the reader built it: the same cache key (title, byline, picture), so a big book is never
+     * built a second time for its note, and word numbers are the reader's.
+     */
+    private fun built(video: Article): ArticleDoc.Built? = runCatching {
+        val m = video.meta
+        ArticleDoc.cached(m.id, versionOf(m.id), m.title, app.obsiread.ui.bylineOf(m), m.image) { bodyOf(m.id) }
+    }.getOrNull()
+
     /** The heading of the part of a book that [word] is in, or null for a web article or a book with no headings. */
     fun chapterOf(video: Article, word: Double): String? {
         if (!video.meta.doc) return null
-        val heads = chapterCache.getOrPut("${video.meta.id}|${video.meta.words}") {
-            val html = bodyOf(video.meta.id) ?: return null
-            runCatching { app.obsi.core.ui.headingsOf(ArticleDoc.cached(video.meta.id, html)) }.getOrDefault(emptyList())
+        val heads = chapterCache.getOrPut("${video.meta.id}|${video.meta.words}|${versionOf(video.meta.id)}") {
+            val b = built(video) ?: return null
+            runCatching { app.obsi.core.ui.headingsOf(b) }.getOrDefault(emptyList())
         }
         val h = heads.lastOrNull { it.word <= word.toInt() } ?: return null
         // Only what a link label can hold: one line, no brackets.
@@ -82,13 +91,18 @@ object NoteBuilder : NoteShape<Article> {
     /** The pictures between the highlight's first and last word. */
     fun picturesOf(video: Article, h: app.obsi.core.data.Highlight): List<String> {
         if (h.w0 < 0 || h.w1 <= h.w0) return emptyList()
-        val html = bodyOf(video.meta.id) ?: return emptyList()
-        if (!html.contains("<img", true)) return emptyList()
-        return runCatching { ArticleDoc.picturesIn(ArticleDoc.cached(video.meta.id, html), h.w0, h.w1) }.getOrDefault(emptyList())
+        val b = built(video) ?: return emptyList()
+        return runCatching { ArticleDoc.picturesIn(b, h.w0, h.w1) }.getOrDefault(emptyList())
     }
 
     /** The saved page of an article, by id. The app sets it when it starts. */
     @Volatile var bodyOf: (String) -> String? = { null }
+
+    /** The saved page's size and time, which change when it does (Library.bodyVersion). The app sets it when it starts. */
+    @Volatile var versionOf: (String) -> String? = { null }
+
+    /** The comment link for a web page. Books and files have no comments, so their (big) text is never parsed for them. */
+    private fun pageComment(video: Article, text: String): String? = if (video.meta.doc) null else commentLink(video.meta.id, text)
 
     /** For each saved page: the text of each comment and its own link. */
     private val commentCache = java.util.concurrent.ConcurrentHashMap<String, List<Pair<String, String>>>()

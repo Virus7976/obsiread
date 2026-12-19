@@ -101,14 +101,16 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         // Notes list the words saved from each article, under its highlights.
         app.obsiread.obsidian.NoteBuilder.vocab = { app.obsi.core.data.Vocabulary.get(this).everything() }
         app.obsiread.obsidian.NoteBuilder.bodyOf = { id -> library.loadBody(id) }
+        app.obsiread.obsidian.NoteBuilder.versionOf = { id -> library.bodyVersion(id) }
         app.obsi.core.share.SharedHighlights.source = ::sharedHighlights
         app.obsi.core.share.SharedSetup.source = { app.obsi.core.share.SharedSetup.of(settings.value) }
         app.obsi.core.share.SharedStyle.source = { app.obsi.core.share.ObsiStyle.of(settings.value) }
         app.obsi.core.share.SharedSettings.source = { settings.value }
-        app.obsi.core.share.SharedReview.due = { settings.state.value.let { st -> reviews.today(library.articles.value, st.reviewNewPerDay, st.reviewMaxPerDay) }.map { shared(it.item, it.highlight) } }
+        // Asked by the other Obsi apps, off the main thread: they wait for the library file to be read.
+        app.obsi.core.share.SharedReview.due = { settings.state.value.let { st -> reviews.today(library.loadedArticles(), st.reviewNewPerDay, st.reviewMaxPerDay) }.map { shared(it.item, it.highlight) } }
         app.obsi.core.share.SharedReview.act = { key, action -> reviews.act(key, action) }
         app.obsi.core.share.SharedSearch.source = { q ->
-            app.obsiread.data.LibrarySearch.search(q, library.articles.value, playlists.all.value).mapNotNull { h ->
+            app.obsiread.data.LibrarySearch.search(q, library.loadedArticles(), playlists.all.value).mapNotNull { h ->
                 when (h.kind) { app.obsiread.data.HitKind.Video -> hitFor(h, "item"); app.obsiread.data.HitKind.Highlight -> hitFor(h, "highlight"); else -> null }
             } + runCatching { textIndex.search(q, library.articles.value.map { app.obsi.core.data.TextIndex.Item(it.meta.id, true) }, perItem = 2, limit = 20) }.getOrDefault(emptyList()).mapNotNull { f ->
                 val v = library.get(f.id) ?: return@mapNotNull null
@@ -127,7 +129,12 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         // The same library on every device, through files in the vault.
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("playlists", app.obsi.core.data.Playlist.serializer(), { it.id }, { playlists.all.value }, { playlists.replaceAll(it) }, playlists.all))
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("review", app.obsi.core.data.ReviewCard.serializer(), { it.id }, { reviews.cards.value.values.toList() }, { reviews.replaceAll(it) }, reviews.cards))
-        app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("library", app.obsiread.data.Article.serializer(), { it.meta.id }, { library.articles.value }, { library.replaceAll(it) }, library.articles))
+        // Sync waits for the library file to be read, so an empty list is never taken for "everything removed".
+        // Each article is merged with the copy here: highlights and bookmarks one by one (PlaceGuard.merge).
+        app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection(
+            "library", app.obsiread.data.Article.serializer(), { it.meta.id }, { library.loadedArticles() }, { library.replaceAll(it) }, library.articles,
+            edit = { step -> library.syncEdit(step) },
+        ))
         app.obsi.core.share.DeviceSync.start(this)
         // Picked highlights go to the vault for the Spaced Writing plugin.
         app.obsi.core.share.ReviewShare.start(this, reviews)
@@ -267,11 +274,17 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         val id = Clipper.idFor(url)
         if (library.get(id) != null) return id to false
         fun had(docId: String?) = docId != null && library.get(docId) != null
-        // A link to a document is downloaded instead of read as a page.
-        if (app.obsiread.data.DocStore.looksLikeDoc(url)) {
-            val before = had(app.obsiread.data.DocStore.idForUrl(url))
+        // A link to a document is downloaded instead of read as a page: by its name, or, for an address with
+        // no type in it (arXiv's /pdf/2401.12345), by what a quick HEAD request says it sends.
+        val store = app.obsiread.data.DocStore
+        val isDoc = store.looksLikeDoc(url) || run {
+            clipping.update { it + (url to "Reading the page…") }
+            try { store.isDocType(withContext(Dispatchers.IO) { store.headType(url, client) }) } finally { clipping.update { it - url } }
+        }
+        if (isDoc) {
+            val before = had(store.idForUrl(url))
+            // Null: the site answered with a web page after all, so it is read as one below.
             addDocFromUrl(url)?.let { return it to !before }
-            throw java.io.IOException("Could not download that file.")
         }
         clipping.update { it + (url to "Reading the page…") }
         try {
@@ -284,9 +297,12 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             keepAudio(clipped.meta.id)
             return clipped.meta.id to true
         } catch (e: Throwable) {
-            // Some addresses answer with a file rather than a page: take it that way.
+            // Some addresses answer with a file rather than a page: take it that way. A page that could not be
+            // saved (a full phone) is not tried again as a file.
+            if (e is kotlinx.coroutines.CancellationException || isDoc) throw e
+            if (e is java.io.IOException && e.message == app.obsiread.data.SaveWords.of(e)) throw e
             val before = had(app.obsiread.data.DocStore.idForUrl(url))
-            val page = addDocFromUrl(url)
+            val page = runCatching { addDocFromUrl(url) }.getOrNull()
             if (page != null) return page to !before
             throw e
         } finally {
@@ -454,6 +470,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     private val scanLock = kotlinx.coroutines.sync.Mutex()
 
     private suspend fun scanBookFolder(tree: android.net.Uri): app.obsiread.data.FolderScan = scanLock.withLock {
+        library.awaitLoaded()
         withContext(Dispatchers.IO) {
             val root = androidx.documentfile.provider.DocumentFile.fromTreeUri(this@ObsiReadApp, tree)
                 ?: return@withContext app.obsiread.data.FolderScan(unreadFolders = 1)
@@ -590,6 +607,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
      */
     suspend fun importReadest(uri: android.net.Uri, keepFolders: Boolean = true): ReadestResult = withContext(Dispatchers.IO) {
         val rd = app.obsiread.data.ReadestImport
+        library.awaitLoaded()
         bookWork.value = "Reading the Readest backup…"
         val zipFile = java.io.File(cacheDir, "readest-import.zip")
         try {
@@ -801,6 +819,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
      * changed when its words come out the same, so no highlight moves.
      */
     private suspend fun upgradeBooks() {
+        library.awaitLoaded()
         library.articles.value.filter {
             it.meta.isBook && it.meta.docExt in setOf("epub", "fb2", "cbz") && it.meta.bookVer < app.obsiread.data.DocStore.BOOK_VER ||
                 it.highlights.isEmpty() && it.meta.doc && it.meta.docExt.lowercase() in setOf("md", "markdown") && it.meta.bookVer < app.obsiread.data.DocStore.NOTE_VER
@@ -810,7 +829,12 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                     app.obsiread.data.DocStore.entry(this@ObsiReadApp, a.meta.id, a.meta.docExt, a.meta.title, a.meta.url)
                 } ?: return@runCatching
                 val (meta, html) = entry
-                if (a.highlights.isNotEmpty() && meta.words != a.meta.words) {
+                // Counted as the reader counts, which is the count the book keeps once it has been opened.
+                val shown = meta.copy(id = a.meta.id).keepEdits(a.meta)
+                val readerWords = withContext(Dispatchers.Default) {
+                    runCatching { ArticleDoc.cached(a.meta.id, html, shown.title, app.obsiread.ui.bylineOf(shown), shown.image).doc.words.size }.getOrDefault(0)
+                }.takeIf { it > 0 } ?: meta.words
+                if (a.highlights.isNotEmpty() && meta.words != a.meta.words && readerWords != a.meta.words) {
                     // Different words: keep the old text, and do not try again.
                     library.edit(a.meta.id) { it.copy(meta = it.meta.copy(bookVer = meta.bookVer)) }
                     return@runCatching
@@ -819,7 +843,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                 forgetIndex(a.meta.id)
                 // A book read again keeps its place: every place moves by its share of the way through.
                 library.edit(a.meta.id) {
-                    val fresh = meta.copy(id = a.meta.id, shelf = it.meta.shelf, source = it.meta.source, inBooks = it.meta.inBooks).keepEdits(it.meta)
+                    val fresh = meta.copy(id = a.meta.id, shelf = it.meta.shelf, source = it.meta.source, inBooks = it.meta.inBooks, words = readerWords).keepEdits(it.meta)
                     app.obsiread.data.PlaceGuard.rescale(it, it.meta.words, fresh.words).copy(meta = fresh)
                 }
             }
@@ -866,7 +890,9 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             Highlights.reanchor(before.highlights, texts)
         } else null
         library.edit(id) { cur ->
-            val fresh = meta.copy(id = id, shelf = cur.meta.shelf, source = cur.meta.source, inBooks = cur.meta.inBooks).keepEdits(cur.meta)
+            // The reader's own word count, so progress matches what you read.
+            val counted = words.size.takeIf { it > 0 } ?: meta.words
+            val fresh = meta.copy(id = id, shelf = cur.meta.shelf, source = cur.meta.source, inBooks = cur.meta.inBooks, words = counted).keepEdits(cur.meta)
             val placed = app.obsiread.data.PlaceGuard.rescale(cur, cur.meta.words, fresh.words)
             placed.copy(
                 meta = fresh,
@@ -1001,35 +1027,45 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         saveReread(id, clipped.meta, clipped.html)
     }
 
-    /** Takes an article off this phone: queue, playlists and library. */
+    /**
+     * Takes an article off this phone: queue, playlists and library. Safe from any thread: the voice is
+     * stopped on the main thread (the player lives there), and files are deleted off it.
+     */
     fun removeVideo(id: String) {
         // Read before it is gone: a book from an added folder is not added back the next time the folder is checked.
         val source = library.get(id)?.meta?.source.orEmpty()
         queue.remove(id)
         playlists.all.value.filter { id in it.videoIds }.forEach { playlists.removeVideo(it.id, id) }
         library.remove(id)
-        forgetIndex(id)
-        // Its saved audio goes too.
-        val listen = app.obsi.core.speech.ReadAloud.peek()
-        if (listen != null) { if (listen.ui.value.docId == id) listen.stop(); listen.removeKept(id) }
-        else appScope.launch { app.obsi.core.speech.KeptAudio.delete(this@ObsiReadApp, id) }
         if (source.isNotEmpty()) {
             bookPrefs.edit().putStringSet("skipped", bookPrefs.getStringSet("skipped", emptySet()).orEmpty() + source).apply()
         }
-        // A PDF's own file and its pictures go too.
-        app.obsiread.data.DocStore.file(this, id)?.delete()
-        app.obsiread.data.DocStore.pictureDir(this, id).deleteRecursively()
+        // Its saved audio goes too. The player may only be touched on the main thread.
+        appScope.launch(Dispatchers.Main) {
+            val listen = app.obsi.core.speech.ReadAloud.peek()
+            if (listen != null) {
+                if (listen.ui.value.docId == id) listen.stop()
+                withContext(Dispatchers.IO) { listen.removeKept(id) }
+            } else withContext(Dispatchers.IO) { app.obsi.core.speech.KeptAudio.delete(this@ObsiReadApp, id) }
+        }
+        // Search's words, a PDF's own file and its pictures go too, off the main thread.
+        appScope.launch(Dispatchers.IO) {
+            forgetIndex(id)
+            app.obsiread.data.DocStore.file(this@ObsiReadApp, id)?.delete()
+            app.obsiread.data.DocStore.pictureDir(this@ObsiReadApp, id).deleteRecursively()
+        }
     }
 
     /** Articles removed a moment ago. They are hidden at once, and their files go only once Undo has timed out. */
     val removing = MutableStateFlow<Set<String>>(emptySet())
 
-    /** What was just done that can be undone. Home shows it with an Undo button. */
+    /** What was just done that can be undone. The app shows it with an Undo button, over every screen. */
     class Undoable(val said: String, val undo: () -> Unit) { val at = System.currentTimeMillis() }
     val undoable = MutableStateFlow<Undoable?>(null)
 
     /**
-     * Removes [ids] the soft way: hidden now, gone for good after [UNDO_MS] unless [undo] runs first. Offers Undo on Home.
+     * Removes [ids] the soft way: hidden now, gone for good after [UNDO_MS] unless [undo] runs first. Offers Undo
+     * over every screen. A reader open on one of them closes at once.
      * A book or anything else asks first, so it is removed at once.
      */
     fun removeSoon(ids: Collection<String>) {
@@ -1041,7 +1077,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         appScope.launch {
             kotlinx.coroutines.delay(UNDO_MS)
             val still = set.filter { it in removing.value }
-            withContext(Dispatchers.Main) { still.forEach { removeVideo(it) } }
+            still.forEach { removeVideo(it) }
             removing.update { it - still.toSet() }
         }
     }
@@ -1091,7 +1127,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     // ---------- the home-screen widgets (the work is in obsi-core) ----------
 
     /** What Home lists under "Reading now": articles and books you started, the newest first. */
-    override suspend fun recent(context: android.content.Context, n: Int) = library.articles.value
+    override suspend fun recent(context: android.content.Context, n: Int) = library.also { it.awaitLoaded() }.articles.value
         .filter { a ->
             !a.done && if (a.meta.isBook) a.positionSec > 30 else a.playlistId.isEmpty() && a.positionSec > 5 && a.resumeSec > 0.0
         }
@@ -1183,7 +1219,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     )
 
     private fun sharedHighlights(): List<app.obsi.core.share.SharedHighlight> =
-        library.articles.value.flatMap { a -> a.highlights.map { h -> shared(a, h) } }
+        library.loadedArticles().flatMap { a -> a.highlights.map { h -> shared(a, h) } }
 
     private fun shared(a: Article, h: app.obsi.core.data.Highlight) = app.obsi.core.share.SharedHighlight(
         app = app.obsi.core.ObsiApp.Read, itemId = a.meta.id, itemTitle = a.meta.title, text = h.text, note = h.note,

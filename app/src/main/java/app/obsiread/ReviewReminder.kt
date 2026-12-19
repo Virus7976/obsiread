@@ -19,7 +19,7 @@ object ReviewReminder {
         ReviewReminders.schedule(context, ReviewReceiver::class.java, "app.obsiread.REVIEW", on, hour, repeat = false)
 
     fun post(app: ObsiReadApp, others: Int = 0) =
-        ReviewReminders.post(app, app.reviews, app.library.articles.value, { it.meta.title }, MainActivity::class.java, R.drawable.ic_highlight, others)
+        ReviewReminders.post(app, app.reviews, app.library.loadedArticles(), { it.meta.title }, MainActivity::class.java, R.drawable.ic_highlight, others)
 }
 
 class ReviewReceiver : BroadcastReceiver() {
