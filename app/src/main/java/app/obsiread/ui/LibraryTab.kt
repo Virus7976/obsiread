@@ -469,8 +469,10 @@ fun LibraryFolderSheet(path: String, st: LibraryState, view: FolderView, onDismi
             if (inside.isNotEmpty()) {
                 ListRow(Icons.AutoMirrored.Rounded.PlaylistPlay, "Listen to all next", subtitle = articleCount(inside.size)) { app.queue.playNext(inside); close() }
                 ListRow(Icons.Rounded.QueueMusic, "Add all to Up next") { app.queue.addToEnd(inside); close() }
-                ListRow(Icons.Rounded.IosShare, "Export this folder", subtitle = "Its articles, or their highlights") { exporting = path }
             }
+        },
+        more = { _, _ ->
+            if (inside.isNotEmpty()) ListRow(Icons.Rounded.IosShare, "Export this folder") { exporting = path }
         },
     ) else {
         // The options sheet steps aside for the export sheet, which closes both when done.

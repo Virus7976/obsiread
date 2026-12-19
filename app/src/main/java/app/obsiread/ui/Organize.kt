@@ -81,6 +81,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -188,13 +190,17 @@ fun VideoActionsSheet(
     // Looking costs nothing. A choice that needs the video in the library puts it there first.
     fun act(block: () -> Unit) { if (inLib) block() }
     var step by remember(videoId) { mutableStateOf<String?>(null) }
+    // A step opened from More goes back to More; one opened from the first page goes back there.
+    var parent by remember(videoId) { mutableStateOf<String?>(null) }
+    fun go(to: String) { parent = step; step = to }
+    fun back() { step = if (step == "export-hl") "export" else if (step == "more") null else parent.takeIf { it != step } }
     val book = v.meta.isBook
 
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
     // A deeper step slides in inside this sheet, and gets the whole height.
     androidx.compose.runtime.LaunchedEffect(step) { if (step != null) runCatching { sheet.expand() } }
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-      SheetPages(step, onBack = { step = null }) { page -> when (page) {
+      SheetPages(step, onBack = { back() }, depth = { when (it) { null -> 0; "more" -> 1; "export-hl" -> 3; else -> 2 } }) { page -> when (page) {
         null -> Column(
             Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -229,9 +235,6 @@ fun VideoActionsSheet(
                     Text(v.meta.author, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (onSelect != null && inLib) GroupCard {
-                ListRow(Icons.Rounded.SelectAll, "Select") { onDismiss(); onSelect() }
-            }
             if (onOpen != null && inLib) {
                 val p = if (book) v.bookProgress() else 0f
                 PillButton(if (p > 0.005f && !v.done) "Go on reading" else "Read", { onDismiss(); onOpen(videoId) })
@@ -241,8 +244,8 @@ fun VideoActionsSheet(
             val inQueue = videoId in queue
             if (book && inLib) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionTile(Icons.Rounded.CheckCircle, if (v.done) "Done" else "Mark done", v.done, Modifier.weight(1f)) { app.setDone(videoId, !v.done) }
-                ActionTile(Icons.Rounded.DriveFileMove, v.meta.shelf.substringAfterLast('/').ifBlank { "Folder" }, v.meta.shelf.isNotBlank(), Modifier.weight(1f)) { step = "move" }
-                ActionTile(Icons.Rounded.IosShare, "Export", false, Modifier.weight(1f)) { step = "export" }
+                ActionTile(Icons.Rounded.DriveFileMove, v.meta.shelf.substringAfterLast('/').ifBlank { "Folder" }, v.meta.shelf.isNotBlank(), Modifier.weight(1f)) { go("move") }
+                ActionTile(Icons.Rounded.IosShare, "Export", false, Modifier.weight(1f)) { go("export") }
             } else Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Up next is read aloud, one after another. Listen next and Add to Up next side by side, like a
                 // music app; each says so in a small notice with Undo.
@@ -263,57 +266,83 @@ fun VideoActionsSheet(
                 }
             }
 
-            // In Up next and not last: move it to the end without dragging. Listen next and Remove are the tiles above.
-            val qAt = queue.indexOf(videoId)
-            if (qAt >= 0 && qAt < queue.size - 1 && !book) GroupCard {
-                ListRow(Icons.Rounded.ArrowDownward, "Move to end") { app.queue.moveToEnd(videoId) }
-            }
-
-            // Most used first: where it lives. Each article is in one folder, like a file; a tap moves it.
-            if (inLib && !book) GroupCard {
-                ListRow(Icons.Rounded.DriveFileMove, "Move to a folder", subtitle = FolderTree.where(v.meta.shelf).ifEmpty { "Not in a folder" }) { step = "move" }
-            }
-
-            val nav = LocalNav.current
+            // The few things done most. Everything else is one tap away under More, so this page reads at a glance.
             GroupCard {
-                var any = !book
-                if (!book) ListRow(Icons.Rounded.CheckCircle, if (v.done) "Mark as not done" else "Mark as done", if (v.done) scheme.primary else scheme.onSurface) {
-                    act { app.setDone(videoId, !v.done); onDismiss() }
+                if (inLib && !book) {
+                    ListRow(Icons.Rounded.DriveFileMove, "Move to a folder", subtitle = FolderTree.where(v.meta.shelf).ifEmpty { "Not in a folder" }) { go("move") }
+                    RowDivider()
+                    ListRow(Icons.Rounded.CheckCircle, if (v.done) "Mark as not done" else "Mark as done", if (v.done) scheme.primary else scheme.onSurface) {
+                        act { app.setDone(videoId, !v.done); onDismiss() }
+                    }
+                    RowDivider()
+                }
+                if (!book && v.meta.url.startsWith("http")) {
+                    ListRow(Icons.Rounded.Share, "Share") {
+                        runCatching {
+                            ctx.startActivity(android.content.Intent.createChooser(
+                                android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                                    .putExtra(android.content.Intent.EXTRA_SUBJECT, v.meta.title)
+                                    .putExtra(android.content.Intent.EXTRA_TEXT, v.meta.url),
+                                null,
+                            ))
+                        }
+                        onDismiss()
+                    }
+                    RowDivider()
+                }
+                ListRow(Icons.Rounded.MoreHoriz, "More") { go("more") }
+            }
+            // An article goes at once, with Undo on Home. A book still asks first.
+            if (inLib) GroupCard {
+                ListRow(Icons.Rounded.Delete, if (book) "Remove the book" else "Remove from ObsiRead", scheme.error) {
+                    if (book) go("remove") else { onDismiss(); app.removeSoon(listOf(videoId)) }
+                }
+            }
+        }
+        // Everything else, in the same order in every Obsi app.
+        "more" -> Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 8.dp, end = 20.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SheetHeader("More", onBack = { step = null })
+            GroupCard(Modifier.padding(start = 12.dp)) {
+                var any = false
+                if (onSelect != null && inLib) {
+                    ListRow(Icons.Rounded.SelectAll, "Select") { onDismiss(); onSelect() }; any = true
+                }
+                val qAt = queue.indexOf(videoId)
+                if (qAt >= 0 && qAt < queue.size - 1 && !book) {
+                    if (any) RowDivider(); ListRow(Icons.Rounded.ArrowDownward, "Move to end of Up next") { app.queue.moveToEnd(videoId); onDismiss() }; any = true
                 }
                 // A book you finished or started can go back to the start, as if never read.
                 if (book && inLib && (v.done || v.positionSec > 30)) {
-                    any = true
-                    ListRow(Icons.Rounded.Replay, "Start over", subtitle = "Back to the first page, not done") { app.startOver(videoId); onDismiss() }
+                    if (any) RowDivider(); ListRow(Icons.Rounded.Replay, "Start over") { app.startOver(videoId); onDismiss() }; any = true
                 }
                 if (v.highlights.any { it.text.isNotBlank() } && HighlightContext.allowed(ctx)) {
-                    if (any) RowDivider(); any = true
+                    if (any) RowDivider()
                     val cr = contextRow(v.meta.id)
                     ListRow(
-                        cr.label, cr.note, cr.icon,
+                        cr.label, cr.note.takeIf { !cr.enabled || cr.label != "Make context" }, cr.icon,
                         titleColor = if (cr.enabled) androidx.compose.ui.graphics.Color.Unspecified else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
                         subtitleColor = if (cr.enabled) androidx.compose.ui.graphics.Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                         onClick = if (cr.enabled) ({ HighlightContext.makeNow(ctx, v.meta.id); onDismiss() }) else null,
                     )
+                    any = true
                 }
                 // A row you can only fail with is not offered. It shows up once there is a note to open.
                 if (videoNote(app, v) != null) {
-                    if (any) RowDivider(); any = true
-                    ListRow(Icons.Rounded.Description, "Open note") { if (openVideoNote(ctx, app, v)) onDismiss() }
+                    if (any) RowDivider(); ListRow(Icons.Rounded.Description, "Open note") { if (openVideoNote(ctx, app, v)) onDismiss() }; any = true
                 }
-                // A saved page or file can come back with a name that makes no sense. This fixes it.
+                // Name, picture, category and tags: all the typing lives here, never on the first page.
                 if (inLib) {
-                    if (any) RowDivider(); any = true
-                    if (book) ListRow(Icons.Rounded.Edit, "Edit the book", subtitle = "Name, author, series and cover") { step = "edit" }
-                    else ListRow(Icons.Rounded.Edit, "Edit the article", subtitle = "Name and picture") { step = "edit-article" }
+                    if (any) RowDivider(); ListRow(Icons.Rounded.Edit, "Edit details") { go(if (book) "edit" else "edit-article") }; any = true
                 }
                 if (inLib && !book && v.highlights.isNotEmpty()) {
-                    if (any) RowDivider(); any = true
-                    ListRow(Icons.Rounded.IosShare, "Export highlights") { step = "export" }
+                    if (any) RowDivider(); ListRow(Icons.Rounded.IosShare, "Export highlights") { go("export") }; any = true
                 }
                 // A PDF or other file kept on this phone can go out as it came in.
                 if (inLib && !book && v.meta.doc) {
-                    if (any) RowDivider(); any = true
-                    ListRow(Icons.Rounded.IosShare, "Export the file", subtitle = "Save it or send it to another app") { step = "export-file" }
+                    if (any) RowDivider(); ListRow(Icons.Rounded.IosShare, "Export the file") { go("export-file") }; any = true
                 }
                 // Audio to listen with no internet. Only for a voice that needs the internet.
                 val listen = remember { ReadAloud.get(ctx) }
@@ -325,7 +354,7 @@ fun VideoActionsSheet(
                 // Some audio is there but how much is not known yet: count it, so the row can say saved or finish.
                 androidx.compose.runtime.LaunchedEffect(saved) { if (saved && keeps[videoId] == null) app.listenDoc(videoId)?.let { listen.refreshKeep(it) } }
                 if (inLib && listen.keepVoice("en-US")?.online == true) {
-                    if (any) RowDivider(); any = true
+                    if (any) RowDivider()
                     when {
                         k?.running == true -> ListRow(Icons.Rounded.Download, "Stop saving audio (${k.done} of ${k.total})") { listen.stopKeep(videoId) }
                         saved && k?.complete == true -> ListRow(Icons.Rounded.DownloadDone, "Delete saved audio") { listen.removeKept(videoId) }
@@ -333,104 +362,50 @@ fun VideoActionsSheet(
                             scope.launch { app.listenDoc(videoId)?.let { listen.keep(it) } }
                         }
                     }
+                    any = true
                 }
                 // A book is a file on this phone: it has no web page to open.
                 if (!book && v.meta.url.startsWith("http")) {
-                    if (any) RowDivider(); any = true
+                    if (any) RowDivider()
                     ListRow(Icons.Rounded.OpenInNew, "Open the web page") {
                         runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(v.meta.url))) }
                         onDismiss()
                     }
+                    any = true
                 }
-            }
-
-            if (inLib) GroupCard {
-                val everyCategory = remember(videos) { videos.map { it.category }.filter { it.isNotBlank() }.distinctBy { it.lowercase() } }
-                var cat by remember(videoId) { mutableStateOf(v.category) }
-                FieldBlock("Category") {
-                    PillField(cat, { cat = it; app.library.edit(videoId) { x -> x.copy(category = it.trim()) } }, "For example: Learning")
-                    val catSuggestions = suggestFor(everyCategory, cat)
-                    if (catSuggestions.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(catSuggestions, key = { "sc$it" }) { c ->
-                                FilterChip(selected = false, onClick = { cat = c; app.library.edit(videoId) { x -> x.copy(category = c) } }, label = { Text(c) })
-                            }
-                        }
-                    }
+                if (inLib) {
+                    if (any) RowDivider(); ListRow(Icons.Rounded.PushPin, if (v.pinned) "Unpin" else "Pin to the top") { app.library.edit(videoId) { it.copy(pinned = !it.pinned) } }; any = true
                 }
-                RowDivider(16.dp)
-
-                var newTag by remember(videoId) { mutableStateOf("") }
-                fun addTag(raw: String) {
-                    val t = raw.trim().removePrefix("#").replace(' ', '-')
-                    if (t.isNotEmpty()) app.library.edit(videoId) { x -> x.copy(tags = (x.tags + t).distinctBy { it.lowercase() }) }
-                    newTag = ""
+                if (inLib && inPlaylist) {
+                    if (any) RowDivider(); ListRow(Icons.Rounded.Add, "Move to library") { app.library.edit(videoId) { it.copy(playlistId = "") }; onDismiss() }; any = true
                 }
-                FieldBlock("Tags") {
-                    if (v.tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        v.tags.forEach { t ->
-                            InputChip(
-                                selected = true, onClick = { app.library.edit(videoId) { x -> x.copy(tags = x.tags - t) } },
-                                label = { Text("#$t") }, trailingIcon = { Icon(Icons.Rounded.Close, "Remove $t", Modifier.size(16.dp)) },
-                            )
-                        }
-                    }
-                    PillField(
-                        newTag, { newTag = it }, "Add a tag", onDone = { addTag(newTag) },
-                        trailing = { if (newTag.isNotBlank()) IconButton(onClick = { addTag(newTag) }) { Icon(Icons.Rounded.Add, "Add tag") } },
-                    )
-                    val everyTag = remember(videos) { videos.flatMap { it.tags }.distinctBy { it.lowercase() } }
-                    val tagSuggestions = suggestFor(everyTag.filter { t -> v.tags.none { it.equals(t, true) } }, newTag.removePrefix("#"))
-                    if (tagSuggestions.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(tagSuggestions, key = { "st$it" }) { t ->
-                                FilterChip(selected = false, onClick = { addTag(t) }, label = { Text("#$t") })
-                            }
-                        }
-                    }
-                    TagIdeasRow(v.meta.title, everyTag, v.tags, { addTag(it) })
-                }
-            }
-
-            if (inLib) GroupCard {
-                ListRow(Icons.Rounded.PushPin, if (v.pinned) "Unpin" else "Pin to the top") { app.library.edit(videoId) { it.copy(pinned = !it.pinned) } }
-                if (inPlaylist) {
-                    RowDivider()
-                    ListRow(Icons.Rounded.Add, "Move to library") { app.library.edit(videoId) { it.copy(playlistId = "") }; onDismiss() }
-                }
-                if (!PrivateMarks.isPrivate("article", videoId)) {
-                    RowDivider()
-                    PrivateListRow("article", videoId) { onDismiss() }
-                }
-                RowDivider()
-                // An article goes at once, with Undo on Home. A book still asks first.
-                ListRow(Icons.Rounded.Delete, if (book) "Remove the book" else "Remove from ObsiRead", scheme.error) {
-                    if (book) step = "remove" else { onDismiss(); app.removeSoon(listOf(videoId)) }
+                if (inLib && !PrivateMarks.isPrivate("article", videoId)) {
+                    if (any) RowDivider(); PrivateListRow("article", videoId) { onDismiss() }; any = true
                 }
             }
         }
         "remove" -> if (book) ConfirmStep(
             "Remove this book?", "The book, its highlights and its notes leave this phone. Notes already in Obsidian stay.", "Remove",
-            onBack = { step = null },
+            onBack = { back() },
         ) { onDismiss(); app.removeVideo(videoId) }
         else androidx.compose.runtime.LaunchedEffect(page) { step = null }
         // A book: the book itself, and its highlights when it has some.
         "export", "export-file" -> if (page == "export" && !book) ExportPanel(
             "Export highlights",
             listOf(ExportChoice("one", v.meta.title, v.meta.title, count = v.highlights.size, highlights = { listOf(app.exportSource(v)) })),
-            onDone = { step = null }, onBack = { step = null },
+            onDone = { back() }, onBack = { back() },
         ) else {
             val file = remember(videoId) { DocStore.file(ctx, videoId) }
             val ext = v.meta.docExt.ifBlank { file?.extension.orEmpty() }
             FileExportPanel(
                 if (book) "Export the book" else "Export the file",
                 file, FileExport.name(v.meta.title, ext), FileExport.mime(ext),
-                onDone = { step = null }, onBack = { step = null },
+                onDone = { back() }, onBack = { back() },
                 label = if (book) "The book (${ext.uppercase()})" else "The file (${ext.uppercase()})",
             ) {
                 if (book && v.highlights.isNotEmpty()) {
                     Text("Highlights", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
-                    GroupCard { ListRow(Icons.Rounded.IosShare, "Export highlights", subtitle = "${v.highlights.size} as Markdown, PDF and more") { step = "export-hl" } }
+                    GroupCard { ListRow(Icons.Rounded.IosShare, "Export highlights", subtitle = "${v.highlights.size} highlights") { step = "export-hl" } }
                 }
             }
         }
@@ -439,11 +414,12 @@ fun VideoActionsSheet(
             listOf(ExportChoice("one", v.meta.title, v.meta.title, count = v.highlights.size, highlights = { listOf(app.exportSource(v)) })),
             onDone = { step = null }, onBack = { step = "export" },
         )
-        "rename" -> TextStep("Change the name", v.meta.title, "A name you will know", onBack = { step = null }) { name ->
-            app.library.edit(videoId) { it.copy(meta = it.meta.copy(title = name)) }; step = null
+        "rename" -> TextStep("Change the name", v.meta.title, "A name you will know", onBack = { back() }) { name ->
+            app.library.edit(videoId) { it.copy(meta = it.meta.copy(title = name)) }; back()
         }
-        "edit" -> BookEditStep(v, onBack = { step = null })
-        "edit-article" -> ArticleEditStep(v, onBack = { step = null })
+        // Edit details: the fields, then category (and for an article, tags), saved as you go.
+        "edit" -> BookEditStep(v, onBack = { back() }) { CategoryTagsCard(v, videos, tags = false) }
+        "edit-article" -> ArticleEditStep(v, onBack = { back() }) { CategoryTagsCard(v, videos) }
         "move" -> {
             // Articles and books each have their own folders. Typing a new name makes that folder.
             val space = if (book) app.bookFolders else app.articleFolders
@@ -462,7 +438,7 @@ fun VideoActionsSheet(
                         app.library.editMany(setOf(videoId)) { a -> a.copy(meta = a.meta.copy(shelf = before)) }
                     }
                 },
-                onBack = { step = null },
+                onBack = { back() },
                 newIn = fv.folderOf(videoId),
             )
         }
@@ -525,7 +501,7 @@ private class BookForm(m: ArticleMeta, tags: List<String>) {
 
 /** Every detail of a book, like Readest: name, author, series, ISBN, publisher and more, and its cover. Auto finds them online. */
 @Composable
-private fun BookEditStep(v: Article, onBack: () -> Unit) {
+private fun BookEditStep(v: Article, onBack: () -> Unit, extra: @Composable () -> Unit = {}) {
     val app = LocalApp.current
     val scope = rememberCoroutineScope()
     val m = v.meta
@@ -583,7 +559,7 @@ private fun BookEditStep(v: Article, onBack: () -> Unit) {
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(start = 8.dp, end = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SheetHeader("Edit the book", onBack = onBack, trailing = {
+            SheetHeader("Edit details", onBack = onBack, trailing = {
                 TextButton(onClick = { save() }, enabled = form.title.isNotBlank()) { Text("Save") }
             })
             Row(Modifier.padding(start = 12.dp)) {
@@ -624,6 +600,7 @@ private fun BookEditStep(v: Article, onBack: () -> Unit) {
                 SectionTitle("Description")
                 LongField(form.description, { form.description = it }, "What the book is about")
             }
+            extra()
             Row(Modifier.padding(start = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 androidx.compose.material3.OutlinedButton(onClick = {
                     details?.let { form.fill(it, all = true) }
@@ -639,7 +616,7 @@ private fun BookEditStep(v: Article, onBack: () -> Unit) {
 
 /** Edit an article: its name and its picture. The page's own picture is kept, so it can come back. */
 @Composable
-private fun ArticleEditStep(v: Article, onBack: () -> Unit) {
+private fun ArticleEditStep(v: Article, onBack: () -> Unit, extra: @Composable () -> Unit = {}) {
     val app = LocalApp.current
     val scope = rememberCoroutineScope()
     val m = v.meta
@@ -659,7 +636,7 @@ private fun ArticleEditStep(v: Article, onBack: () -> Unit) {
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(start = 8.dp, end = 20.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        SheetHeader("Edit the article", onBack = onBack, trailing = {
+        SheetHeader("Edit details", onBack = onBack, trailing = {
             TextButton(onClick = { save() }, enabled = title.isNotBlank()) { Text("Save") }
         })
         Row(Modifier.padding(start = 12.dp)) {
@@ -675,9 +652,64 @@ private fun ArticleEditStep(v: Article, onBack: () -> Unit) {
         Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             EditField("Name", title, { title = it }, "A name you will know")
         }
+        extra()
         FilledTonalButton(enabled = title.isNotBlank(), onClick = { save() }, modifier = Modifier.padding(start = 12.dp).fillMaxWidth()) { Text("Save") }
-        Text("This changes the picture in your lists. Pictures inside the article stay.", Modifier.padding(start = 12.dp),
+        Text("Save keeps the name and picture. Category and tags save as you type. Pictures inside the article stay.", Modifier.padding(start = 12.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Category and tags of one item, saved as you type. Lives in Edit details, so a hold menu never asks you to type. */
+@Composable
+private fun CategoryTagsCard(v: Article, videos: List<Article>, tags: Boolean = true) {
+    val app = LocalApp.current
+    val videoId = v.meta.id
+    GroupCard(Modifier.padding(start = 12.dp)) {
+        val everyCategory = remember(videos) { videos.map { it.category }.filter { it.isNotBlank() }.distinctBy { it.lowercase() } }
+        var cat by remember(videoId) { mutableStateOf(v.category) }
+        FieldBlock("Category") {
+            PillField(cat, { cat = it; app.library.edit(videoId) { x -> x.copy(category = it.trim()) } }, "For example: Learning")
+            val catSuggestions = suggestFor(everyCategory, cat)
+            if (catSuggestions.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(catSuggestions, key = { "sc$it" }) { c ->
+                        FilterChip(selected = false, onClick = { cat = c; app.library.edit(videoId) { x -> x.copy(category = c) } }, label = { Text(c) })
+                    }
+                }
+            }
+        }
+        RowDivider(16.dp)
+
+        var newTag by remember(videoId) { mutableStateOf("") }
+        fun addTag(raw: String) {
+            val t = raw.trim().removePrefix("#").replace(' ', '-')
+            if (t.isNotEmpty()) app.library.edit(videoId) { x -> x.copy(tags = (x.tags + t).distinctBy { it.lowercase() }) }
+            newTag = ""
+        }
+        FieldBlock("Tags") {
+            if (v.tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                v.tags.forEach { t ->
+                    InputChip(
+                        selected = true, onClick = { app.library.edit(videoId) { x -> x.copy(tags = x.tags - t) } },
+                        label = { Text("#$t") }, trailingIcon = { Icon(Icons.Rounded.Close, "Remove $t", Modifier.size(16.dp)) },
+                    )
+                }
+            }
+            PillField(
+                newTag, { newTag = it }, "Add a tag", onDone = { addTag(newTag) },
+                trailing = { if (newTag.isNotBlank()) IconButton(onClick = { addTag(newTag) }) { Icon(Icons.Rounded.Add, "Add tag") } },
+            )
+            val everyTag = remember(videos) { videos.flatMap { it.tags }.distinctBy { it.lowercase() } }
+            val tagSuggestions = suggestFor(everyTag.filter { t -> v.tags.none { it.equals(t, true) } }, newTag.removePrefix("#"))
+            if (tagSuggestions.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(tagSuggestions, key = { "st$it" }) { t ->
+                        FilterChip(selected = false, onClick = { addTag(t) }, label = { Text("#$t") })
+                    }
+                }
+            }
+            TagIdeasRow(v.meta.title, everyTag, v.tags, { addTag(it) })
+        }
     }
 }
 
