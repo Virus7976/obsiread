@@ -1,5 +1,7 @@
 package app.obsiread.ui
 
+import app.obsiread.ObsiReadApp
+
 import app.obsi.core.ui.PrivateListRow
 import app.obsi.core.lock.PrivateMarks
 import app.obsi.core.folder.FolderShelf
@@ -458,7 +460,16 @@ fun VideoActionsSheet(
             val fv = remember(videos, records, hidden) { app.folderView(book, videos, records, hidden, false) }
             FolderPickPanel(
                 "Move to a folder", fv.paths, now = fv.folderOf(videoId),
-                onPick = { to -> space.moveItems(listOf(videoId), to); step = null },
+                onPick = { to ->
+                    val before = v.meta.shelf
+                    space.moveItems(listOf(videoId), to)
+                    // Done: the menu closes, and Undo puts it back where it was.
+                    onDismiss()
+                    val where = FolderTree.name(to).ifEmpty { "Library" }
+                    app.undoable.value = ObsiReadApp.Undoable("Moved to $where") {
+                        app.library.editMany(setOf(videoId)) { a -> a.copy(meta = a.meta.copy(shelf = before)) }
+                    }
+                },
                 onBack = { step = null },
                 newIn = fv.folderOf(videoId),
             )
