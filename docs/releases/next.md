@@ -27,3 +27,9 @@
 - Books use the same folders: hold a folder in Books › Folders for the same menu, including Make private and Move up or down.
 - Search finds folders, and each article it finds says which folder it is in.
 - A private folder hides everything in it. Its articles show only in Settings › Private, where the folder is listed with what is inside.
+- Find the source: hold a highlight in Highlights (or tap ⋮, or the globe button in the note bar) and pick Find the source. The app looks the words up on Wikiquote and names the person, show, film or book they come from.
+- The answer shows with Use this and Not right. Not right is remembered and never comes back for that highlight.
+- Highlights in quote marks or with "— Name" after them are looked up by themselves in the background.
+- Under each quote: "— Steve Jobs". Tap it to open the Wikiquote page. A guess reads "Maybe: …" and is never written into your notes.
+- Each source gets its own note in Obsi/Sources, shared with ObsiTube and ObsiLearn, listing every quote from it with a link back to each highlight; the highlight's note links to it.
+- Search finds a highlight by who said it.
