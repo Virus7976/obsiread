@@ -47,3 +47,13 @@
 - Android backup and moving to a new phone now keep your library, highlights, notes, places, settings, review cards, lists, feeds and saved words (book files, caches and AI keys stay out).
 - Dates on highlights follow your phone's language ("Dec 3" in the US), book counts read "1,204 books", and "Mark done" is now "Mark as done".
 - Faster search freshness checks on big libraries: one file looked at per article instead of the whole folder.
+- Keep the screen on now means while you read: the screen can turn off 5 minutes after you last move the page. Auto scroll still keeps it on. (Before, an open article kept the screen on with no limit.)
+- Lighter on the battery: the pull-to-refresh character and the loading pulse only move while needed, and reading time is only counted while the reader is on screen.
+- Read aloud saves your place to its own small file, not the whole library every minute.
+- The Review count on Home only refreshes while Home is on screen. It no longer asks the other Obsi apps in the background.
+- The daily review reminder and the widgets use the last count each app reported. They never start the other apps.
+- Context and Find the source no longer wake the phone every hour. They look again when you open the app.
+- If a file can't be read, nothing is saved over it. A copy is kept and you are told how to put a backup back.
+- Backups say which books were too big and were left out. Books up to 200 MB now fit. "Also copy to a folder" can copy a backup each week to a folder you pick.
+- The home screen re-sorts the library only when it changes.
+- The app no longer checks for updates when started in the background.
