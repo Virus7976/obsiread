@@ -56,14 +56,6 @@
     {
       "name": "Big Idea",
       "type": "text"
-    },
-    {
-      "name": "Tag",
-      "type": "text"
-    },
-    {
-      "name": "Tags",
-      "type": "text"
     }
   ],
   "reader_settings": {
@@ -82,12 +74,6 @@
     "lineHeight": 1.6,
     "maxWidth": 38,
     "pinPlayer": true
-  },
-  "stats": {
-    "addToObsidian": 18,
-    "copyToClipboard": 0,
-    "saveFile": 0,
-    "share": 0
   },
   "template_17706624967972mb648x4n": {
     "id": "17706624967972mb648x4n",
@@ -131,7 +117,7 @@
       {
         "id": "1770662496797a4hrz4dg0",
         "name": "tags",
-        "value": "clippings"
+        "value": "obsiread/{{kind}}"
       }
     ],
     "triggers": []
@@ -179,8 +165,8 @@
     "context": ""
   },
   "template_list": [
-    "17917187268313zuwbqrlw",
-    "17706624967972mb648x4n"
+    "17706624967972mb648x4n",
+    "17917187268313zuwbqrlw"
   ],
   "vaults": []
 }

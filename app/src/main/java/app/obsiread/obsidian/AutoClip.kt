@@ -30,6 +30,7 @@ object AutoClip {
 
     private class Item(private val app: ObsiReadApp, private val article: Article) : AutoSave.Item {
         private val s = app.settings.value
+        // Made only when the template needs the text (NoteBuilder.needsArticle): a book's note is its highlights.
         private val text by lazy { app.library.loadBody(article.meta.id)?.let { Markdown.from(it) }.orEmpty() }
         override val highlights get() = article.highlights
         override val lastClip get() = article.lastClip
@@ -39,7 +40,7 @@ object AutoClip {
         override val title get() = article.meta.title
         override val itemId get() = article.meta.id
         override fun build(template: ClipTemplate, overrides: Map<String, String>, name: String?, folder: String?, vault: String?): BuiltNote =
-            NoteBuilder.build(template, article, text, s, overrides, name, folder, vault)
+            NoteBuilder.build(template, article, { text }, s, overrides, name, folder, vault)
         override fun merge(old: String, note: BuiltNote) = Updater.merge(old, note, article, s, emptySet())
         override fun touched() { app.library.edit(article.meta.id) { it.copy(clippedAt = System.currentTimeMillis()) } }
         override fun saved(vault: String, notePath: String, memo: ClipMemo) {

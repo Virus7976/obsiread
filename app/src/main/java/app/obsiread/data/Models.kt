@@ -119,6 +119,11 @@ data class Article(
     val markAt: Map<String, Long> = emptyMap(),
     /** Highlights and bookmarks removed, by id, and when. A removal wins over an older copy from another device. */
     val marksGone: Map<String, Long> = emptyMap(),
+    /**
+     * A link shared with no internet: when it was saved. It stands in the library until the phone is online,
+     * then the page is read and takes its place (WaitingLinks). 0 for everything else.
+     */
+    val waitingSince: Long = 0L,
 ) {
     /** Pictures on or off here: this one's own choice, else the one in Settings. */
     fun picturesOn(settings: app.obsi.core.data.AppSettings): Boolean = showPictures ?: settings.showPictures

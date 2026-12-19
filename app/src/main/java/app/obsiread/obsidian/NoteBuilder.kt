@@ -144,11 +144,15 @@ object NoteBuilder : NoteShape<Article> {
     /**
      * The values a template can use, by the same names Obsidian Web Clipper uses. [article] is the
      * article as Markdown.
+     *
+     * A book's or a file's note is never its whole text: {{content}} is its highlights, or its description
+     * when it has none. Only a template that asks for {{article}} or {{fullContent}} gets the whole text.
      */
     fun variables(video: Article, article: String, settings: AppSettings, now: ZonedDateTime = ZonedDateTime.now()): Map<String, String> {
         val m = video.meta
         val highlights = highlightsMarkdown(video, settings)
         val content = when {
+            m.doc -> highlights.ifBlank { m.description }
             highlights.isNotBlank() && settings.highlightBehavior == "replace-content" -> highlights
             article.isNotBlank() -> article
             else -> m.description
@@ -181,7 +185,33 @@ object NoteBuilder : NoteShape<Article> {
             "language" to m.lang,
             "words" to m.words.toString(),
             "id" to m.id,
+            // "book" or "article", for a tag like obsiread/{{kind}}.
+            "kind" to kindOf(video),
         )
+    }
+
+    /** "book" for a book, "article" for a web page or a file in Articles. */
+    fun kindOf(video: Article): String = if (video.meta.isBook) "book" else "article"
+
+    private val articleVar = Regex("""\{\{\s*(article|fullContent)\b""")
+    private val contentVar = Regex("""\{\{\s*content\b""")
+
+    private fun texts(template: ClipTemplate) =
+        sequenceOf(template.noteContentFormat, template.noteNameFormat, template.path) + template.properties.asSequence().map { it.value }
+
+    /** True when [template] puts the article's whole text in the note ({{article}} or {{fullContent}}). */
+    fun usesArticle(template: ClipTemplate): Boolean = texts(template).any { articleVar.containsMatchIn(it) }
+
+    /**
+     * True when a note from [template] needs the article's text. A book's note needs it only for
+     * {{article}}; a web page's {{content}} is its text too, unless its highlights take its place.
+     */
+    fun needsArticle(template: ClipTemplate, video: Article, settings: AppSettings): Boolean {
+        if (usesArticle(template)) return true
+        if (video.meta.doc) return false
+        val marked = video.highlights.isNotEmpty() || vocabFor(video).isNotEmpty()
+        if (marked && settings.highlightBehavior == "replace-content") return false
+        return texts(template).any { contentVar.containsMatchIn(it) }
     }
 
     /**
@@ -201,6 +231,24 @@ object NoteBuilder : NoteShape<Article> {
         folderOverride: String? = null,
         vaultOverride: String? = null,
     ): BuiltNote = NoteKit.build(template, variables(video, article, settings), settings, video.meta.id, valueOverrides, nameOverride, folderOverride, vaultOverride)
+
+    /**
+     * The same, with the article's text made only when the template needs it ([needsArticle]). A book's whole
+     * text is big: a note of its highlights should never wait for it.
+     */
+    fun build(
+        template: ClipTemplate,
+        video: Article,
+        article: () -> String,
+        settings: AppSettings,
+        valueOverrides: Map<String, String> = emptyMap(),
+        nameOverride: String? = null,
+        folderOverride: String? = null,
+        vaultOverride: String? = null,
+    ): BuiltNote = build(
+        template, video, if (needsArticle(template, video, settings)) article() else "", settings,
+        valueOverrides, nameOverride, folderOverride, vaultOverride,
+    )
 
     /** Obsidian's Automatic: the value decides the type. */
     fun inferType(value: String): String = NoteKit.inferType(value)

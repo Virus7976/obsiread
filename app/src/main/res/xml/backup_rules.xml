@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Android 11 and older: what Google backup keeps of ObsiRead (Android 12 and up read data_extraction_rules.xml).
+Only what is named here is kept: your library with every highlight, note, place and folder, your settings,
+review cards, lists, feeds and saved words. Left out: book and document files (docs/), saved article pages
+(articles/: they can be read again from their links, and big books would pass the 25 MB backup limit),
+offline copies, caches, the search index, sync records (a new phone must sync as itself) and the AI keys
+(ai.json). Passwords in settings are locked with a key that never leaves the phone: on a new phone they
+read as empty and you type them again.
+-->
+<full-backup-content>
+    <include domain="file" path="library.json" />
+    <include domain="file" path="settings.json" />
+    <include domain="file" path="review.json" />
+    <include domain="file" path="playlists.json" />
+    <include domain="file" path="feeds.json" />
+    <include domain="file" path="vocabulary.json" />
+</full-backup-content>

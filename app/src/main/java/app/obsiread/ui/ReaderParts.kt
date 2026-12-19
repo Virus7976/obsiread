@@ -398,13 +398,17 @@ internal fun marked(text: String, tokens: List<String>, color: Color): androidx.
         }
     }
 
-/** "3 Dec" for a date this year, "3 Dec 2025" for an older one. Blank when not known. */
+/**
+ * "3 Dec" for a date this year, "3 Dec 2025" for an older one, in this phone's own order and words
+ * ("Dec 3" in the US, "3 déc." in French). Blank when not known.
+ */
 internal fun shortDate(ms: Long): String {
     if (ms <= 0) return ""
     val then = java.util.Calendar.getInstance().apply { timeInMillis = ms }
     val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-    val f = if (then.get(java.util.Calendar.YEAR) == year) "d MMM" else "d MMM yyyy"
-    return java.text.SimpleDateFormat(f, java.util.Locale.getDefault()).format(java.util.Date(ms))
+    val locale = java.util.Locale.getDefault()
+    val f = android.text.format.DateFormat.getBestDateTimePattern(locale, if (then.get(java.util.Calendar.YEAR) == year) "dMMM" else "dMMMyyyy")
+    return java.text.SimpleDateFormat(f, locale).format(java.util.Date(ms))
 }
 
 /** The text view lays its words out a frame or two after it gets them. Before that it has no line positions. */

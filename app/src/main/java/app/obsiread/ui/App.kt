@@ -53,6 +53,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import app.obsiread.ObsiReadApp
 import app.obsiread.data.Clipper
+import app.obsiread.data.WaitingLinks
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 val LocalApp = staticCompositionLocalOf<ObsiReadApp> { error("ObsiReadApp not provided") }
@@ -149,7 +152,6 @@ fun AppRoot(app: ObsiReadApp, incomingLink: String?, onLinkConsumed: () -> Unit)
             // Each screen keeps its place while another one is on top: open tab, scroll, search box.
             val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
             val ctx = androidx.compose.ui.platform.LocalContext.current
-            val scope = androidx.compose.runtime.rememberCoroutineScope()
             fun toast(text: String) = android.widget.Toast.makeText(ctx, text, android.widget.Toast.LENGTH_SHORT).show()
 
             // The reader on top is replaced by the next video, so Back still goes home.
@@ -190,23 +192,40 @@ fun AppRoot(app: ObsiReadApp, incomingLink: String?, onLinkConsumed: () -> Unit)
             }
 
             // A page shared from a browser. It is read in the background and opens when it is ready,
-            // whatever screen is open. If it fails, the reason shows.
+            // whatever screen is open. If it fails, the reason shows. It is read on the app's own scope, so
+            // leaving the app while it loads never drops it. With no internet it is saved at once as
+            // "Waiting for internet" and read when the phone is online (WaitingLinks).
             androidx.compose.runtime.LaunchedEffect(incomingLink) {
                 val link = incomingLink ?: return@LaunchedEffect
                 onLinkConsumed()
-                scope.launch {
-                    runCatching { app.addFromUrl(link) }
-                        .onSuccess { id -> nav.openVideo(id) }
-                        .onFailure { e ->
-                            when {
-                                e is WebReader.Check -> nav.openBrowser(link, CHECK_NOTE)
-                                // Offline, the browser cannot show it either.
-                                WebWords.offline(e) -> toast(HttpWords.error(e, "Could not read that page."))
-                                else -> nav.openBrowser(link, HttpWords.error(e, "Could not read it by itself."))
+                if (!WaitingLinks.online(app) && app.library.get(Clipper.idFor(link)) == null) {
+                    WaitingLinks.save(app, link)
+                    toast("No internet. It is in your library and is read when you are online.")
+                    return@LaunchedEffect
+                }
+                app.appScope.launch {
+                    val got = runCatching { app.addFromUrl(link) }
+                    withContext(Dispatchers.Main) {
+                        got.onSuccess { id -> nav.openVideo(id) }
+                            .onFailure { e ->
+                                when {
+                                    e is kotlinx.coroutines.CancellationException -> Unit
+                                    e is WebReader.Check -> nav.openBrowser(link, CHECK_NOTE)
+                                    // The connection went while it loaded: it waits for the internet.
+                                    WebWords.offline(e) && !WaitingLinks.online(app) -> {
+                                        WaitingLinks.save(app, link)
+                                        toast("No internet. It is in your library and is read when you are online.")
+                                    }
+                                    // Online, but the address leads nowhere: the browser cannot show it either.
+                                    WebWords.offline(e) -> toast(HttpWords.error(e, "Could not read that page."))
+                                    else -> nav.openBrowser(link, HttpWords.error(e, "Could not read it by itself."))
+                                }
                             }
-                        }
+                    }
                 }
             }
+            // Links still waiting for the internet from before: listen for the network again.
+            androidx.compose.runtime.LaunchedEffect(Unit) { app.appScope.launch { WaitingLinks.resume(app) } }
             // The Continue widget's Add or Search: Home opens the sheet, so go back to Home first.
             val widgetAsk by WidgetActions.asked.collectAsState()
             androidx.compose.runtime.LaunchedEffect(widgetAsk) {

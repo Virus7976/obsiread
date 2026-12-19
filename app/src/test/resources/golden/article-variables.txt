@@ -78,3 +78,4 @@ site = Site
 language = en
 words = 1234
 id = gweb0000001
+kind = article

@@ -255,7 +255,7 @@ private fun deriveShelf(books: List<Article>, st: BooksState, query: String): Sh
     }
     val counts = intArrayOf(books.size, books.count { !it.done && !it.started() }, reading.size, books.count { it.done })
     val groups = ArrayList<Group>()
-    fun n(k: Int) = "$k book${if (k == 1) "" else "s"}"
+    fun n(k: Int) = countOf(k, "book")
     val grid: List<Article> = when {
         searching -> filtered.sortedBooks(st)
         st.author.value != null -> {
@@ -354,12 +354,12 @@ fun LazyListScope.booksTab(
         searching -> grid(shelf.grid, "s", open, more, picked)
         st.author.value != null -> {
             val a = st.author.value!!
-            item("bk-author-head") { BackRow(a.ifBlank { "Unknown author" }, { st.author.value = null }, "${shelf.grid.size} book${if (shelf.grid.size == 1) "" else "s"}") }
+            item("bk-author-head") { BackRow(a.ifBlank { "Unknown author" }, { st.author.value = null }, countOf(shelf.grid.size, "book")) }
             grid(shelf.grid, "a", open, more, picked)
         }
         st.series.value != null -> {
             val s = st.series.value!!
-            item("bk-series-head") { BackRow(s, { st.series.value = null }, "${shelf.grid.size} book${if (shelf.grid.size == 1) "" else "s"}") }
+            item("bk-series-head") { BackRow(s, { st.series.value = null }, countOf(shelf.grid.size, "book")) }
             grid(shelf.grid, "r", open, more, picked)
         }
         st.view.value == "folders" -> {
@@ -829,3 +829,10 @@ private fun FolderSheet(st: BooksState, path: String, folders: FolderView, snack
         sort = if (st.sort.value == "title") "az" else "",
     )
 }
+
+/**
+ * "1 book", "0 books", "1,204 books": the number in this phone's own way of writing it, and the word for
+ * one only for exactly one.
+ */
+internal fun countOf(n: Int, one: String, many: String = one + "s"): String =
+    String.format(java.util.Locale.getDefault(), "%,d", n) + " " + if (n == 1) one else many

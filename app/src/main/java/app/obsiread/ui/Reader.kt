@@ -182,6 +182,9 @@ import app.obsiread.data.Article
 import app.obsi.core.data.TranscriptDoc
 import app.obsi.core.data.ArticleDoc
 import app.obsiread.data.Markdown
+import app.obsiread.obsidian.NoteBuilder
+import app.obsiread.data.Waiting
+import app.obsiread.data.WaitingLinks
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Refresh
 import kotlinx.coroutines.coroutineScope
@@ -736,6 +739,17 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             noted?.let { tv.applyNotes(it) }
                         },
                     )
+                } else if (settled && built == null && bodyMissing && Waiting.isWaiting(video)) {
+                    // A link shared with no internet: it is read by itself when the phone is online.
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        EmptyState(
+                            Icons.Rounded.Refresh,
+                            Waiting.LINE,
+                            "This page is read by itself when your phone is online.",
+                            action = "Try now",
+                            onAction = { if (WaitingLinks.online(app)) app.appScope.launch { WaitingLinks.readAll(app) } else app.say("Still no internet.") },
+                        )
+                    }
                 } else if (settled && built == null && bodyMissing) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         EmptyState(
@@ -1202,10 +1216,14 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         settled = true
     }
 
-    // The note's text is made off the main thread: for a big book it takes a while.
+    // The note's text is made off the main thread. A book's or a file's note is its highlights, so its whole
+    // text is made only when one of your templates asks for {{article}}.
     val saveLines by produceState<String?>(null, showSave, videoId, reloads) {
         value = null
-        if (showSave) value = withContext(Dispatchers.Default) { app.library.loadBody(videoId)?.let { Markdown.from(it) }.orEmpty() }
+        if (showSave) value = withContext(Dispatchers.Default) {
+            if (video.meta.doc && app.settings.value.templates.none { NoteBuilder.usesArticle(it) }) ""
+            else app.library.loadBody(videoId)?.let { Markdown.from(it) }.orEmpty()
+        }
     }
     if (showSave && saveLines == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }

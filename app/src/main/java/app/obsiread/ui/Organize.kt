@@ -243,7 +243,7 @@ fun VideoActionsSheet(
             // quick actions. A book gets book things: done, its folder, its highlights.
             val inQueue = videoId in queue
             if (book && inLib) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActionTile(Icons.Rounded.CheckCircle, if (v.done) "Done" else "Mark done", v.done, Modifier.weight(1f)) { app.setDone(videoId, !v.done) }
+                ActionTile(Icons.Rounded.CheckCircle, if (v.done) "Done" else "Mark as done", v.done, Modifier.weight(1f)) { app.setDone(videoId, !v.done) }
                 ActionTile(Icons.Rounded.DriveFileMove, v.meta.shelf.substringAfterLast('/').ifBlank { "Folder" }, v.meta.shelf.isNotBlank(), Modifier.weight(1f)) { go("move") }
                 ActionTile(Icons.Rounded.IosShare, "Export", false, Modifier.weight(1f)) { go("export") }
             } else Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -206,6 +206,10 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection(
             "library", app.obsiread.data.Article.serializer(), { it.meta.id }, { library.loadedArticles() }, { library.replaceAll(it) }, library.articles,
             edit = { step -> library.syncEdit(step) },
+            // With three or more phones each copy is joined, not the newest winning whole: no highlight is lost.
+            combine = { newer, older -> app.obsiread.data.PlaceGuard.merge(older, newer) },
+            // Your place and reading time change all the time: on their own they rewrite the vault file once an hour.
+            quiet = { it.copy(positionSec = 0.0, readingSpot = -1, playedAt = 0L, readMs = 0L, updatedAt = 0L) },
         ))
         app.obsi.core.share.DeviceSync.start(this)
         // Picked highlights go to the vault for the Spaced Writing plugin.

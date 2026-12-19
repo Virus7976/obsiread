@@ -158,8 +158,8 @@ class Library(private val context: Context) :
 
     private fun bodyDir() = File(context.filesDir, "articles").also { it.mkdirs() }
 
-    /** When an article's text was last saved, so search reads it again. */
-    fun bodyStamp(id: String): Long = bodyDir().listFiles { f -> f.name.startsWith("$id.") }?.maxOfOrNull { it.lastModified() } ?: 0L
+    /** When an article's text was last saved, so search reads it again. One file looked at, not the whole folder. 0 when none. */
+    fun bodyStamp(id: String): Long = File(bodyDir(), "$id.html").lastModified()
 
     /**
      * The cleaned article, as HTML. It is kept apart from the list so the list stays small. A save that

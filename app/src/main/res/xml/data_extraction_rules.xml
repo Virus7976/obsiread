@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Android 12 and up: what Google backup and a move to a new phone keep of ObsiRead. Only what is named is kept:
+your library with every highlight, note, place and folder, your settings, review cards, lists, feeds and saved
+words. A move to a new phone (no size limit) also takes the saved article pages, so articles open at once.
+Left out: book and document files (docs/), offline copies, caches, the search index, sync records (a new phone
+must sync as itself) and the AI keys (ai.json). Passwords in settings are locked with a key that never leaves
+the phone: on a new phone they read as empty and you type them again. See backup_rules.xml for Android 11.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="library.json" />
+        <include domain="file" path="settings.json" />
+        <include domain="file" path="review.json" />
+        <include domain="file" path="playlists.json" />
+        <include domain="file" path="feeds.json" />
+        <include domain="file" path="vocabulary.json" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="library.json" />
+        <include domain="file" path="settings.json" />
+        <include domain="file" path="review.json" />
+        <include domain="file" path="playlists.json" />
+        <include domain="file" path="feeds.json" />
+        <include domain="file" path="vocabulary.json" />
+        <include domain="file" path="articles" />
+    </device-transfer>
+</data-extraction-rules>

@@ -903,6 +903,8 @@ internal fun byLine(v: Article): String {
         v.reading() && p >= 0.01f -> "${(p * 100).toInt()}% · ${minutesLabel(((1f - p) * v.meta.words).toInt().let { (it + 229) / 230 })} left"
         else -> minutesLabel(v.meta.minutes)
     }
+    // A link shared with no internet says so, quietly, until its page is read.
+    if (app.obsiread.data.Waiting.isWaiting(v)) return listOfNotNull(from, app.obsiread.data.Waiting.LINE).joinToString(" · ")
     return listOfNotNull(from, time, app.obsi.core.data.readTimes(v.reads).ifBlank { null }).joinToString(" · ")
 }
 

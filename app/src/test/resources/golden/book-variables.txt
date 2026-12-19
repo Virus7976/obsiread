@@ -48,3 +48,4 @@ site =
 language = 
 words = 16
 id = gbook000001
+kind = book

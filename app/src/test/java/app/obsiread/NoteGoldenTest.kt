@@ -24,7 +24,9 @@ import org.junit.Test
  * GOLDEN_WRITE=1 writes them again (only after a change to the note format is meant).
  */
 class NoteGoldenTest {
-    private val base = ClipperImport.apply(File("src/main/assets/default_clipper_settings.json").readText(), AppSettings())
+    // The templates the golden notes were made with (the app's own until 0.80). The shipped defaults can change
+    // (DefaultTemplateTest checks them) without every golden note changing with them.
+    private val base = ClipperImport.apply(File("src/test/resources/golden/clipper-settings-0.80.json").readText(), AppSettings())
     private val now = ZonedDateTime.of(2026, 1, 2, 3, 4, 5, 0, ZoneOffset.UTC)
 
     private val webHtml = "<p>genetics and poverty is a big topic</p><comment url=\"https://www.reddit.com/r/x/comments/1/c/abc\"><cbody>a brand new thought from a comment</cbody></comment>"

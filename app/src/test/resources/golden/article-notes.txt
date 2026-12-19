@@ -296,9 +296,22 @@ Big Idea:
 tags:
 ---
 
-# Heading
+- just a note
 
-Some article text.
+> two three four five after the
+> [18% in]()
+
+![](https://x.test/p.png)
+
+> seven eight
+> [75% in]()
+
+chapter two note
+
+> ![](file:///pics/a%20b.png)
+> [75% in]()
+
+my note
 
 [[TODAY]]
 
@@ -312,9 +325,22 @@ Big Idea:
 tags:
 ---
 
-# Heading
+- just a note
 
-Some article text.
+> two three four five after the
+> [18% in]()
+
+![](https://x.test/p.png)
+
+> seven eight
+> [75% in]()
+
+chapter two note
+
+> ![](file:///pics/a%20b.png)
+> [75% in]()
+
+my note
 
 [[TODAY]]
 
@@ -365,9 +391,22 @@ tags:
   - "clippings"
 ---
 
-# Heading
+- just a note
 
-Some article text.
+> two three four five after the
+> [18% in]()
+
+![](https://x.test/p.png)
+
+> seven eight
+> [75% in]()
+
+chapter two note
+
+> ![](file:///pics/a%20b.png)
+> [75% in]()
+
+my note
 
 --- override: V2 | A/B/My name
 ---
@@ -382,7 +421,20 @@ tags:
   - "clippings"
 ---
 
-# Heading
+- just a note
 
-Some article text.
+> two three four five after the
+> [18% in]()
+
+![](https://x.test/p.png)
+
+> seven eight
+> [75% in]()
+
+chapter two note
+
+> ![](file:///pics/a%20b.png)
+> [75% in]()
+
+my note
 
