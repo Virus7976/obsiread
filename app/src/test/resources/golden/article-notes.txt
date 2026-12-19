@@ -299,17 +299,17 @@ tags:
 - just a note
 
 > two three four five after the
-> [18% in]()
+> [18% in](obsiread://open?id=gbook000001&w=3)
 
 ![](https://x.test/p.png)
 
 > seven eight
-> [75% in]()
+> [75% in](obsiread://open?id=gbook000001&w=12)
 
 chapter two note
 
 > ![](file:///pics/a%20b.png)
-> [75% in]()
+> [75% in](obsiread://open?id=gbook000001&w=12)
 
 my note
 
@@ -328,17 +328,17 @@ tags:
 - just a note
 
 > two three four five after the
-> [18% in]()
+> [18% in](obsiread://open?id=gbook000001&w=3)
 
 ![](https://x.test/p.png)
 
 > seven eight
-> [75% in]()
+> [75% in](obsiread://open?id=gbook000001&w=12)
 
 chapter two note
 
 > ![](file:///pics/a%20b.png)
-> [75% in]()
+> [75% in](obsiread://open?id=gbook000001&w=12)
 
 my note
 
@@ -394,17 +394,17 @@ tags:
 - just a note
 
 > two three four five after the
-> [18% in]()
+> [18% in](obsiread://open?id=gbook000001&w=3)
 
 ![](https://x.test/p.png)
 
 > seven eight
-> [75% in]()
+> [75% in](obsiread://open?id=gbook000001&w=12)
 
 chapter two note
 
 > ![](file:///pics/a%20b.png)
-> [75% in]()
+> [75% in](obsiread://open?id=gbook000001&w=12)
 
 my note
 
@@ -424,17 +424,17 @@ tags:
 - just a note
 
 > two three four five after the
-> [18% in]()
+> [18% in](obsiread://open?id=gbook000001&w=3)
 
 ![](https://x.test/p.png)
 
 > seven eight
-> [75% in]()
+> [75% in](obsiread://open?id=gbook000001&w=12)
 
 chapter two note
 
 > ![](file:///pics/a%20b.png)
-> [75% in]()
+> [75% in](obsiread://open?id=gbook000001&w=12)
 
 my note
 
