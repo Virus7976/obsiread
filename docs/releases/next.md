@@ -33,3 +33,8 @@
 - Under each quote: "— Steve Jobs". Tap it to open the Wikiquote page. A guess reads "Maybe: …" and is never written into your notes.
 - Each source gets its own note in Obsi/Sources, shared with ObsiTube and ObsiLearn, listing every quote from it with a link back to each highlight; the highlight's note links to it.
 - Search finds a highlight by who said it.
+- Adding to Up next now shows a bar: "Added to Up next", with "Listen next instead" and Undo.
+- Hold Up next in an article's menu to choose: Listen next, Add after your picks, or Add to end.
+- Picking several articles: hold the Up next icon to choose Listen next or Add to end. A folder's "Add all to Up next" works the same way.
+- New Settings › Up next: "When you add to Up next": Add to end (the default) or Listen next.
+- An article in Up next has Listen next, Move to end and Remove from Up next in its menu.
