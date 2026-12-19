@@ -1,4 +1,3 @@
-- Shared parts from the Obsi core: fixes and polish that came with the other apps.
 - Highlights, notes and bookmarks made on two phones now all stay after sync. Before, one phone's copy of the article replaced the other's.
 - Removing an article no longer crashes the app, and its files are deleted without freezing the screen.
 - Removing the article you are reading closes it right away, and Undo shows on every screen.
