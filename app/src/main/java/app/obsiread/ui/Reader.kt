@@ -1,5 +1,7 @@
 package app.obsiread.ui
 
+import app.obsi.core.ui.TimeChip
+import app.obsi.core.time.TimeClient
 import app.obsi.core.lock.PrivateMarks
 import app.obsi.core.ui.HighlightNoteBar
 import app.obsi.core.ui.SCREEN_IDLE_MS
@@ -901,9 +903,9 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                     style = MaterialTheme.typography.titleSmall, color = scheme.onSurfaceVariant,
                 )
                 // ObsiTime: what you are tracking, or "Track Reading/<site or book>?". Nothing when ObsiTime is not on the phone.
-                app.obsi.core.ui.TimeChip(
+                TimeChip(
                     Modifier.widthIn(max = 170.dp),
-                    suggest = app.obsi.core.time.TimeClient.suggestion("Reading", if (video.meta.isBook) video.meta.title else video.meta.siteName.ifBlank { video.meta.title }, null),
+                    suggest = TimeClient.suggestion("Reading", if (video.meta.isBook) video.meta.title else video.meta.siteName.ifBlank { video.meta.title }, null),
                 )
                 // A bookmark for this place: filled when the screen holds one. A tap adds it or takes it off.
                 val markHere = bookmarkHere(video.bookmarks, atWord, lookWord)
