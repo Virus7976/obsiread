@@ -108,3 +108,22 @@ class HighlightTagTest {
         assertTrue(LibrarySearch.search("poem", listOf(v), emptyList()).any { it.kind == HitKind.Highlight })
     }
 }
+
+/** Search ignores case, accents and apostrophes. */
+class SearchFoldTest {
+    private val a = Article(
+        ArticleMeta("fffffffffff", "Café Society", "Les Élèves"),
+        highlights = listOf(Highlight("t1", 10.0, 12.0, "I don’t know where it went", "", 0)),
+    )
+
+    @Test fun dontFindsDont() {
+        val hit = LibrarySearch.search("dont", listOf(a), emptyList()).first { it.kind == HitKind.Highlight }
+        val r = hit.snippetMatch!!
+        assertEquals("don’t", hit.snippet!!.substring(r.first, r.last + 1))
+    }
+
+    @Test fun cafeFindsCafeWithItsAccent() {
+        assertTrue(LibrarySearch.search("cafe", listOf(a), emptyList()).any { it.kind == HitKind.Video })
+        assertTrue(LibrarySearch.search("CAFÉ", listOf(a), emptyList()).any { it.kind == HitKind.Video })
+    }
+}
