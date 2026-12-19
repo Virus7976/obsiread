@@ -238,6 +238,16 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             override fun knownTags() = library.articles.value.flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
         }
         app.obsi.core.ai.HighlightContext.start(this, library.articles)
+        // Find the source: who first said a quote in an article or book, from Wikiquote. See SourceFinder.
+        app.obsi.core.source.SourceFinder.host = object : app.obsi.core.source.SourceFinder.Host {
+            override fun items() = library.articles.value.filter { it.highlights.isNotEmpty() }.map { a ->
+                app.obsi.core.source.SourceFinder.Item(a.meta.id, a.meta.title, a.meta.author, if (a.meta.doc) "book" else "article", a.highlights, notePath = a.notePath)
+            }
+            override fun save(itemId: String, highlightId: String, source: app.obsi.core.data.QuoteSource?) {
+                library.edit(itemId) { x -> x.copy(highlights = x.highlights.map { if (it.id == highlightId) it.copy(source = source) else it }) }
+            }
+        }
+        app.obsi.core.source.SourceFinder.start(this, library.articles)
         app.obsi.core.ui.Dictionary.start(this)
         queue = PlayQueue(settings)
         appScope.launch {
