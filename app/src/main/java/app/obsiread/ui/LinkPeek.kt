@@ -79,12 +79,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The line under an article's title: who wrote it, where, when, and how long it takes. */
+/**
+ * The line under an article's title: who wrote it, where, when, and how long it takes. Books and files leave
+ * the minutes out: "1,200 min read" says nothing, and the line is part of the laid-out text, so a minute count
+ * that moves when the reader counts the words again would lay a whole book out a second time.
+ */
 fun bylineOf(m: ArticleMeta): String = listOfNotNull(
     m.author.takeIf { it.isNotBlank() },
     m.siteName.takeIf { it.isNotBlank() && !it.equals(m.author.trim(), ignoreCase = true) },
     Template.formatDate(m.published, "D MMM YYYY"),
-    "${m.minutes} min read",
+    "${m.minutes} min read".takeIf { !m.doc && !m.isBook },
 ).joinToString("  ·  ")
 
 private class Peeked(val json: String, val meta: ArticleMeta, val built: ArticleDoc.Built)

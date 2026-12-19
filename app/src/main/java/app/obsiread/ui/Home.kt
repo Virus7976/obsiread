@@ -242,9 +242,27 @@ fun HomeScreen(
             else -> lib.back()
         }
     }
-    // A new search starts at the top, where the search box is, not wherever the list was scrolled to.
+    // Feeds: the followed feed open on its own page.
+    var feedUrl by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    OnChanged("$tab|$query") { listState.scrollToItem(0) }
+    // Every tab, page and folder keeps its own place: going to Books and back to Library lands where you were,
+    // not at the top. A search always starts at the top and is not remembered.
+    val place = homePlaceKey(tab, if (page == "feed") "feed:$feedUrl" else page, lib.view.value, lib.group.value, lib.path.value, books.view.value, books.folder.value, books.author.value, books.series.value)
+    val places = androidx.compose.runtime.saveable.rememberSaveable { HashMap<String, Long>() }
+    val placeRestored = remember { booleanArrayOf(false) }
+    LaunchedEffect(place, query.isBlank()) {
+        // The first run after Home comes back (from the reader) keeps the place the list saved for itself.
+        if (placeRestored[0]) {
+            val at = if (query.isBlank()) places[place] ?: 0L else 0L
+            listState.scrollToItem(HomePlaces.index(at), HomePlaces.offset(at))
+        }
+        placeRestored[0] = true
+        if (query.isNotBlank()) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { HomePlaces.pack(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) }
+            .collect { places[place] = it }
+    }
+    // A new search starts at the top, where the search box is, not wherever the list was scrolled to.
+    OnChanged(query) { if (query.isNotBlank()) listState.scrollToItem(0) }
     var refreshing by remember { mutableStateOf(false) }
     val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
     // Feed posts being read now. Their rows show a spinner, and a second tap does nothing.
@@ -279,7 +297,6 @@ fun HomeScreen(
         }
     }
     // Feeds: the followed feed open on its own page, and the post or feed whose actions are open.
-    var feedUrl by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var postFor by remember { mutableStateOf<Pair<FreshItem, Boolean>?>(null) }
     var followedFor by remember { mutableStateOf<String?>(null) }
     /** Shows [said] with Undo. [undo] runs only when Undo is tapped. */
@@ -496,6 +513,7 @@ fun HomeScreen(
                     if (list.isEmpty()) item("page-none") {
                         val why = when {
                             query.isNotBlank() -> "Nothing here matches."
+                            page == "resume" -> "Nothing half read. What you start reading shows here."
                             else -> "Nothing is pinned. Press and hold an item, then tap Pin to the top."
                         }
                         Text(why, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -844,4 +862,26 @@ internal fun byLine(v: Article): String {
         else -> minutesLabel(v.meta.minutes)
     }
     return listOfNotNull(from, time, app.obsi.core.data.readTimes(v.reads).ifBlank { null }).joinToString(" · ")
+}
+
+/**
+ * Which list Home is showing, so each one keeps its own scroll place: the tab, an inner page like Feeds,
+ * and the folder, list, site, author or series opened inside the tab. Only the open tab's own state counts,
+ * so a folder left open in Books does not change Library's place.
+ */
+internal fun homePlaceKey(
+    tab: String, page: String?,
+    libView: String, libGroup: String?, libPath: String,
+    booksView: String, booksFolder: String, booksAuthor: String?, booksSeries: String?,
+): String = when (tab) {
+    "books" -> "books|$booksView|$booksFolder|${booksAuthor.orEmpty()}|${booksSeries.orEmpty()}"
+    "library" -> "library|${page.orEmpty()}|$libView|${libGroup.orEmpty()}|$libPath"
+    else -> tab
+}
+
+/** A scroll place packed in one number: the first row shown and how far it is scrolled. */
+internal object HomePlaces {
+    fun pack(index: Int, offset: Int): Long = (index.toLong() shl 32) or (offset.toLong() and 0xFFFFFFFFL)
+    fun index(packed: Long): Int = (packed ushr 32).toInt().coerceAtLeast(0)
+    fun offset(packed: Long): Int = packed.toInt().coerceAtLeast(0)
 }

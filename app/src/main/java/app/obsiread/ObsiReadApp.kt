@@ -147,8 +147,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             }
             override fun doc(itemId: String): app.obsi.core.data.TranscriptDoc? {
                 val a = library.get(itemId) ?: return null
-                val body = library.loadBody(itemId) ?: return null
-                return ArticleDoc.cached(itemId, library.bodyVersion(itemId), a.meta.title, app.obsiread.ui.bylineOf(a.meta), a.meta.image) { body }!!.doc
+                // The text is read from disk only when the laid-out page is not kept already.
+                return ArticleDoc.cached(itemId, library.bodyVersion(itemId), a.meta.title, app.obsiread.ui.bylineOf(a.meta), a.meta.image) { library.loadBody(itemId) }?.doc
             }
             override fun saveWeb(itemId: String, made: Map<String, app.obsi.core.ai.HighlightContext.Made>) {
                 val mode = app.obsi.core.ai.HighlightContext.colourMode(this@ObsiReadApp)
@@ -239,16 +239,20 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     /** An article as read aloud: the same paragraphs the reader shows, title and byline first. */
     suspend fun listenDoc(id: String): app.obsi.core.speech.ListenDoc? = withContext(Dispatchers.Default) {
         val a = library.get(id) ?: return@withContext null
-        val body = library.loadBody(id) ?: return@withContext null
-        val b = ArticleDoc.cached(id, library.bodyVersion(id), a.meta.title, app.obsiread.ui.bylineOf(a.meta), a.meta.image) { body }!!
+        // The text is read from disk only when the laid-out page is not kept already: on a big book, Listen
+        // started seconds late reading text it did not need.
+        val b = ArticleDoc.cached(id, library.bodyVersion(id), a.meta.title, app.obsiread.ui.bylineOf(a.meta), a.meta.image) { library.loadBody(id) }
+            ?: return@withContext null
         app.obsi.core.speech.ListenSkip.ofArticle(id, a.meta.title, a.meta.siteName, b)
     }
 
     /** An article to read aloud, and the paragraph where you stopped reading it. A finished one starts at the top. */
     suspend fun listenFrom(id: String): Pair<app.obsi.core.speech.ListenDoc, Int>? = withContext(Dispatchers.Default) {
         val a = library.get(id) ?: return@withContext null
-        val body = library.loadBody(id) ?: return@withContext null
-        val b = ArticleDoc.cached(id, library.bodyVersion(id), a.meta.title, app.obsiread.ui.bylineOf(a.meta), a.meta.image) { body }!!
+        // The text is read from disk only when the laid-out page is not kept already: on a big book, Listen
+        // started seconds late reading text it did not need.
+        val b = ArticleDoc.cached(id, library.bodyVersion(id), a.meta.title, app.obsiread.ui.bylineOf(a.meta), a.meta.image) { library.loadBody(id) }
+            ?: return@withContext null
         val at = a.positionSec.toInt()
         val para = if (a.done || at <= 0) 0 else b.doc.paras.indexOfFirst { at <= it.lastWord }.coerceAtLeast(0)
         app.obsi.core.speech.ListenSkip.ofArticle(id, a.meta.title, a.meta.siteName, b) to para

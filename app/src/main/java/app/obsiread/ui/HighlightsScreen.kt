@@ -18,11 +18,13 @@ fun HighlightsScreen(onBack: () -> Unit) {
     val nav = LocalNav.current
     val items by app.library.articles.collectAsState()
     val sources = remember(items) { items.map { HighlightSource(it.meta.id, it.meta.title, it.meta.author, it.addedAt, it.highlights, url = it.meta.url) } }
+    // Each row finds its article by id, not by a walk through the whole library.
+    val byId = remember(items) { items.associateBy { it.meta.id } }
     HighlightsLibrary(
         onBack = onBack,
         videos = sources,
-        place = { src, h -> Place.label(h.startSec, items.firstOrNull { it.meta.id == src.id }?.meta?.words ?: 0) },
-        page = { src, h -> items.firstOrNull { it.meta.id == src.id }?.let { app.pageOf(it, h) } },
+        place = { src, h -> Place.label(h.startSec, byId[src.id]?.meta?.words ?: 0) },
+        page = { src, h -> byId[src.id]?.let { app.pageOf(it, h) } },
         onOpen = { id, h ->
             app.pendingSeek.value = id to h.startSec
             nav.openVideo(id)
@@ -39,9 +41,11 @@ fun HighlightsScreen(onBack: () -> Unit) {
         context = { src, h ->
             // Reading the page is disk work, so it runs on IO.
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val a = items.firstOrNull { it.meta.id == src.id } ?: return@withContext null
-                val body = app.library.loadBody(src.id) ?: return@withContext null
-                val doc = ArticleDoc.cached(src.id, app.library.bodyVersion(src.id), a.meta.title, bylineOf(a.meta), a.meta.image) { body }?.doc ?: return@withContext null
+                val a = byId[src.id] ?: return@withContext null
+                // The text is read from disk only when the laid-out page is not kept already: a whole book's
+                // text read for one highlight took seconds.
+                val doc = ArticleDoc.cached(src.id, app.library.bodyVersion(src.id), a.meta.title, bylineOf(a.meta), a.meta.image) { app.library.loadBody(src.id) }?.doc
+                    ?: return@withContext null
                 Highlights.around(doc, h)
             }
         },

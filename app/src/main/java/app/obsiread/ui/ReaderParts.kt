@@ -59,6 +59,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -128,7 +129,6 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -281,6 +281,8 @@ internal fun HighlightsSheet(video: Article, onDismiss: () -> Unit, onJump: (Hig
                 LazyColumn(Modifier.weight(1f, fill = false), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp)) {
                     itemsIndexed(ordered, key = { _, h -> h.id }) { _, h ->
                         val accent = Color(HighlightColors.getOrNull(h.color)?.ui ?: 0xFFF2C14E)
+                        // The highlight's menu: the dots button, or a hold on its words.
+                        var menu by remember(h.id) { mutableStateOf(false) }
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
                                 .clip(MaterialTheme.shapes.large)
@@ -291,16 +293,24 @@ internal fun HighlightsSheet(video: Article, onDismiss: () -> Unit, onJump: (Hig
                             Column(Modifier.weight(1f).padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (h.text.isNotBlank()) Text(
                                     marked(h.text, tokens, scheme.primary),
-                                    Modifier.clickable(onClickLabel = "Go to this highlight") { onJump(h) },
+                                    Modifier.combinedClickable(
+                                        onClickLabel = "Go to this highlight", onClick = { onJump(h) },
+                                        onLongClickLabel = "Highlight actions", onLongClick = { menu = true },
+                                    ),
                                     style = MaterialTheme.typography.bodyLarge,
                                 )
                                 if (editing == h.id) {
                                     var note by remember(h.id) { mutableStateOf(h.note) }
                                     SaveWhenIdle(note, h.note) { n -> change(h) { it.copy(note = n) } }
-                                    OutlinedTextField(
-                                        value = note, onValueChange = { note = it }, modifier = Modifier.fillMaxWidth(),
-                                        placeholder = { Text("Add a note") }, textStyle = MaterialTheme.typography.bodyMedium,
-                                        shape = RoundedCornerShape(14.dp),
+                                    // The app's one text box. It takes the keyboard as it opens; the tick closes it
+                                    // (the note is saved as you type, and once more as it closes).
+                                    val noteFocus = remember(h.id) { androidx.compose.ui.focus.FocusRequester() }
+                                    LaunchedEffect(h.id) { runCatching { noteFocus.requestFocus() } }
+                                    ObsiField(
+                                        value = note, onValueChange = { note = it }, label = "Note",
+                                        modifier = Modifier.focusRequester(noteFocus),
+                                        placeholder = "Add a note", singleLine = false, minLines = 2,
+                                        trailing = { IconButton(onClick = { editing = null }) { Icon(Icons.Rounded.Check, "Done") } },
                                     )
                                 } else if (h.note.isNotBlank()) Text(
                                     marked(h.note, tokens, scheme.primary),
@@ -317,12 +327,12 @@ internal fun HighlightsSheet(video: Article, onDismiss: () -> Unit, onJump: (Hig
                                         Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1,
                                     )
                                     if (editing != h.id && h.note.isBlank()) TextButton(onClick = { editing = h.id }) { Text("Add note") }
-                                    var menu by remember(h.id) { mutableStateOf(false) }
                                     Box {
                                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More for this highlight") }
                                         DrawerMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(20.dp)) {
                                             ColorDots(h.color, Modifier.padding(horizontal = 8.dp)) { i -> change(h) { it.copy(color = i) }; menu = false }
                                             MenuItem(text = { Text("Go to it") }, onClick = { menu = false; onJump(h) })
+                                            if (editing != h.id) MenuItem(text = { Text(if (h.note.isBlank()) "Add note" else "Change note") }, onClick = { menu = false; editing = h.id })
                                             MenuItem(text = { Text("Delete") }, onClick = {
                                                 menu = false
                                                 app.library.edit(video.meta.id) { v -> v.copy(highlights = v.highlights.filterNot { it.id == h.id }) }

@@ -290,7 +290,15 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     // The article, laid out as one piece of text, built off the main thread.
     val built by produceState<ArticleDoc.Built?>(null, videoId, reloads, byline) {
         value = withContext(Dispatchers.Default) {
-            ArticleDoc.cached(videoId, app.library.bodyVersion(videoId), video.meta.title, byline, video.meta.image) { app.library.loadBody(videoId) }
+            val stamp = app.library.bodyVersion(videoId)
+            val first = ArticleDoc.cached(videoId, stamp, video.meta.title, byline, video.meta.image) { app.library.loadBody(videoId) }
+            // On the first open the word count the page came with is replaced by the reader's own (below), which
+            // can change the minutes in the line under the title. Laid out here with the right line at once, so
+            // the page is not laid out a second time a moment after it shows (on a big book, a long wait).
+            val n = first?.doc?.words?.size ?: 0
+            val fixed = if (n > 0 && n != video.meta.words) bylineOf(video.meta.copy(words = n)) else byline
+            if (first == null || fixed == byline) first
+            else ArticleDoc.cached(videoId, stamp, video.meta.title, fixed, video.meta.image) { app.library.loadBody(videoId) } ?: first
         }
     }
     val doc = built?.doc
