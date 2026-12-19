@@ -1,5 +1,6 @@
 title = A Book
 url = 
+appLink = obsiread://open?id=gbook000001
 author = Someone
 published = 
 date = 2026-01-02T03:04:05Z
@@ -8,30 +9,30 @@ description =
 fullDescription = 
 content = - just a note
 
-> ==🟡two three four five after the== [Chapter 1 ↗]()
+> ==🟡two three four five after the== [Chapter 1 ↗](obsiread://open?id=gbook000001&w=3)
 
 ![](https://x.test/p.png)
 
-> ==🟡seven eight== [Chapter 2 ↗]()
+> ==🟡seven eight== [Chapter 2 ↗](obsiread://open?id=gbook000001&w=12)
 
 chapter two note
 
-> ![](file:///pics/a%20b.png) [Chapter 2 ↗]()
+> ![](file:///pics/a%20b.png) [Chapter 2 ↗](obsiread://open?id=gbook000001&w=12)
 
 my note
 article = 
 fullContent = 
 highlights = - just a note
 
-> ==🟡two three four five after the== [Chapter 1 ↗]()
+> ==🟡two three four five after the== [Chapter 1 ↗](obsiread://open?id=gbook000001&w=3)
 
 ![](https://x.test/p.png)
 
-> ==🟡seven eight== [Chapter 2 ↗]()
+> ==🟡seven eight== [Chapter 2 ↗](obsiread://open?id=gbook000001&w=12)
 
 chapter two note
 
-> ![](file:///pics/a%20b.png) [Chapter 2 ↗]()
+> ![](file:///pics/a%20b.png) [Chapter 2 ↗](obsiread://open?id=gbook000001&w=12)
 
 my note
 vocabulary = 

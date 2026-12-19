@@ -162,6 +162,11 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_VIEW -> intent.dataString
             else -> null
         } ?: return null
+        // A link in a note: obsiread://open?id=<id>&w=<word> opens that book, file or page at the quote.
+        Links.parseOpen(text)?.takeIf { it.scheme == Links.READ }?.let { open ->
+            (application as ObsiReadApp).openItem.value = open.id to open.at
+            return null
+        }
         // A link another Obsi app reads, like a video, goes to that app.
         if (app.obsi.core.link.Links.route(this, intent, text)) {
             routedAway = true

@@ -23,8 +23,9 @@ object NoteBuilder : NoteShape<Article> {
      * A link that opens the web page scrolled to [text], with the words marked. Browsers call this a
      * text fragment. Long text is cut to its first and last few words, the way Chrome makes these links.
      */
-    fun quoteLink(url: String, text: String): String {
-        if (url.isBlank()) return ""
+    fun quoteLink(url: String, text: String, itemId: String = "", word: Double = -1.0): String {
+        // A book, file, picture or note with no web page: the link opens it in ObsiRead, at the quote.
+        if (url.isBlank()) return if (itemId.isBlank()) "" else Links.readLink(itemId, word)
         val words = text.replace(Regex("\\s+"), " ").trim().split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty()) return url
         fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20").replace("-", "%2D").replace(",", "%2C")
@@ -46,12 +47,12 @@ object NoteBuilder : NoteShape<Article> {
         return when {
             // A picture alone: the picture stands where the quote's words go.
             h.picture && h.pictures.isNotEmpty() ->
-                NoteKit.entry(h, video.highlights, settings, place, pageComment(video, "") ?: video.meta.url, chapter = chapter())
+                NoteKit.entry(h, video.highlights, settings, place, pageComment(video, "") ?: video.meta.url.ifBlank { Links.readLink(video.meta.id, h.startSec) }, chapter = chapter())
             // A note with no highlighted words has no place of its own in a page.
             h.text.isBlank() -> NoteKit.entry(h, video.highlights, settings, place, "", timedNote = false)
             // Highlights made before pictures were kept look them up in the page, when the reader shows pictures.
             else -> NoteKit.entry(
-                h, video.highlights, settings, place, pageComment(video, h.text) ?: quoteLink(video.meta.url, h.text),
+                h, video.highlights, settings, place, pageComment(video, h.text) ?: quoteLink(video.meta.url, h.text, video.meta.id, h.startSec),
                 pictures = h.pictures.ifEmpty { if (video.picturesOn(settings)) picturesOf(video, h) else emptyList() },
                 chapter = chapter(),
             )
@@ -155,6 +156,8 @@ object NoteBuilder : NoteShape<Article> {
         return mapOf(
             "title" to m.title,
             "url" to m.url,
+            // Opens it in the app on the phone, for a template that wants a link that never leaves for the web.
+            "appLink" to Links.readLink(m.id),
             "author" to m.author,
             "published" to m.published,
             "date" to now.format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME),

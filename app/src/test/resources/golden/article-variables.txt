@@ -1,5 +1,6 @@
 title = Eugenics "debate"
 url = https://site.test/a-b?x=1#top
+appLink = obsiread://open?id=gweb0000001
 author = Destiny
 published = 2021-06-04
 date = 2026-01-02T03:04:05Z
