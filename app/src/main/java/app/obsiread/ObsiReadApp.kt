@@ -293,8 +293,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             val now = System.currentTimeMillis()
             lastPlace = now
             appScope.launch {
-                // Kept in memory and written now and then, like the reader's place.
-                library.editSoon(id) {
+                // Kept in memory and in the small place file: the whole library is not written for it.
+                library.setPlace(id) {
                     // Listening never moves your place far back, unless you really listen there for a while.
                     if (!run.mayMove(it.readingSpot.takeIf { s -> s >= 0 } ?: it.positionSec.toInt(), word, now)) it
                     else it.copy(positionSec = word.toDouble(), readingSpot = word, playedAt = now)

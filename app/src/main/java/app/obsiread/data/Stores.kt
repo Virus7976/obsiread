@@ -41,10 +41,22 @@ class Library(private val context: Context) :
     /** A save was asked for before the file was read: it is written once it has been. */
     @Volatile private var saveWaiting = false
 
+    /**
+     * The read-aloud place of each article, in its own small file (see PlaceStore). Listening moves the place
+     * every few seconds for hours with the screen off; that used to rewrite the whole library each minute.
+     */
+    private val places = PlaceStore(File(context.filesDir, "positions.json"))
+
     init {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                val read = readOrNull().orEmpty()
+                val file = readOrNull().orEmpty()
+                val saved = runCatching { places.all() }.getOrDefault(emptyMap())
+                val read = PlaceStore.mergeInto(file, saved, { it.meta.id }, { it.playedAt }) { a, p ->
+                    a.copy(positionSec = p.sec, readingSpot = p.sec.toInt(), playedAt = p.at)
+                }
+                val inFile = file.associateBy { it.meta.id }
+                places.prune { id, p -> inFile[id]?.let { p.at > it.playedAt } ?: false }
                 // Anything added before the file was read (a page shared in at a cold start) stays, first.
                 _state.update { now ->
                     if (now.isEmpty()) read
@@ -122,9 +134,19 @@ class Library(private val context: Context) :
         }
     }
 
-    /** Writes changes made with [editSoon] now. */
+    /** Writes changes made with [editSoon] and [setPlace] now. */
     fun flush() {
         if (dirty) save()
+        places.flushNow()
+    }
+
+    /**
+     * Moves the place, like [editSoon], but writes only the small place file, not the library. The library
+     * file takes the place with its next change. For read aloud, which moves the place all the time.
+     */
+    fun setPlace(id: String, block: (Article) -> Article) {
+        _state.update { list -> list.map { if (it.meta.id == id) PlaceGuard.keep(it, block(it)) else it } }
+        get(id)?.let { places.put(id, it.placeWord.toDouble(), it.playedAt) }
     }
 
     fun upsert(video: Article) {
