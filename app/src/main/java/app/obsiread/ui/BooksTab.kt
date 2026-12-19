@@ -4,6 +4,15 @@ import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Info
 import app.obsi.core.ui.SelectAction
 import app.obsi.core.ui.SelectBar
+import app.obsi.core.ui.BulkActions
+import app.obsi.core.ui.BulkRules
+import app.obsi.core.ui.BulkWords
+import app.obsi.core.ui.ExportChoice
+import app.obsi.core.ui.ExportSheet
+import app.obsi.core.ui.PickItem
+import app.obsi.core.ui.QuickPick
+import app.obsi.core.ui.bulkMakePrivate
+import app.obsi.core.ui.undoNotice
 import app.obsi.core.data.readTimes
 import app.obsi.core.data.HttpWords
 import app.obsi.core.ui.ListRow
@@ -719,6 +728,11 @@ fun BooksOverlays(st: BooksState, books: List<Article>, query: String, snackbar:
         if (live.size != picked.size) st.picked.value = live
     }
     var moving by remember { mutableStateOf(false) }
+    var settingCategory by remember { mutableStateOf<Set<String>?>(null) }
+    var exporting by remember { mutableStateOf<Set<String>?>(null) }
+
+    /** The one-line notice with Undo, the same after every bulk action in every Obsi app. */
+    fun notice(said: String, undo: () -> Unit) = scope.undoNotice(snackbar, said, undo)
 
     /** Runs [change] on each picked book, then offers Undo that puts every book back as it was. */
     fun bulk(said: String, change: (String) -> Unit) {
@@ -727,13 +741,21 @@ fun BooksOverlays(st: BooksState, books: List<Article>, query: String, snackbar:
         val before = ids.mapNotNull { app.library.get(it) }
         ids.forEach(change)
         st.picked.value = null
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            val r = snackbar.showSnackbar(said, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) before.forEach { old ->
+        notice(said) {
+            before.forEach { old ->
                 app.library.edit(old.meta.id) { it.copy(meta = it.meta.copy(shelf = old.meta.shelf), doneAt = old.doneAt, positionSec = old.positionSec, readingSpot = old.readingSpot) }
             }
         }
+    }
+
+    /** Changes each picked book with [step]; Undo puts back what each one was. Only books it changes count. */
+    fun editPicked(said: (Int) -> String, step: (Article) -> Article) {
+        val before = st.picked.value.orEmpty().mapNotNull { app.library.get(it) }.associateBy { it.meta.id }
+        val changing = before.values.filter { step(it) != it }.map { it.meta.id }.toSet()
+        st.picked.value = null
+        if (changing.isEmpty()) return
+        app.library.editMany(changing) { step(it) }
+        notice(said(changing.size)) { app.library.editMany(changing) { a -> before[a.meta.id] ?: a } }
     }
     fun count(n: Int) = if (n == 1) "1 book" else "$n books"
 
@@ -743,29 +765,37 @@ fun BooksOverlays(st: BooksState, books: List<Article>, query: String, snackbar:
             picking = picked != null && st.bookFor.value == null && !moving,
             count = n,
             onCancel = { st.picked.value = null },
-            actions = listOfNotNull(
-                if (n == 1) SelectAction(Icons.Rounded.Info, "Book details", main = true) {
-                    st.bookFor.value = picked?.firstOrNull(); st.picked.value = null
-                } else null,
-                SelectAction(Icons.Rounded.DriveFileMove, "Move to a folder", main = true) { moving = true },
-                SelectAction(Icons.Rounded.CheckCircle, "Mark as done", main = true) {
-                    bulk("Marked ${count(n)} as done") { app.setDone(it, true) }
-                },
-                SelectAction(Icons.Rounded.RemoveDone, "Mark as not done") {
-                    bulk("Marked ${count(n)} as not done") { app.setDone(it, false) }
-                },
-                SelectAction(Icons.Rounded.Replay, "Start over") {
-                    bulk("Started ${count(n)} over") { app.startOver(it) }
-                },
-                SelectAction(Icons.Rounded.SelectAll, "Select all") {
-                    st.picked.value = st.shelf(books, query).shown.map { it.meta.id }.toSet()
-                },
-                SelectAction(Icons.Rounded.Delete, "Remove") {
-                    val ids = st.picked.value.orEmpty()
-                    st.picked.value = null
-                    removeWithUndo(st, ids, snackbar, scope, app)
-                },
-            ),
+            actions = run {
+                val pickedBooks = picked.orEmpty().mapNotNull { id -> books.firstOrNull { it.meta.id == id } }
+                BulkActions(
+                    done = { bulk(BulkWords.done(n)) { app.setDone(it, true) } },
+                    move = { moving = true },
+                    notDone = if (BulkRules.offerOff(pickedBooks) { it.done }) ({ bulk(BulkWords.notDone(n)) { app.setDone(it, false) } }) else null,
+                    pin = if (BulkRules.offerOn(pickedBooks) { it.pinned }) ({ editPicked(BulkWords::pinned) { it.copy(pinned = true) } }) else null,
+                    unpin = if (BulkRules.offerOff(pickedBooks) { it.pinned }) ({ editPicked(BulkWords::unpinned) { it.copy(pinned = false) } }) else null,
+                    category = { settingCategory = picked },
+                    export = if (pickedBooks.any { it.highlights.isNotEmpty() }) ({ exporting = picked }) else null,
+                    makePrivate = {
+                        bulkMakePrivate("article", picked.orEmpty()) { said, undo -> notice(said, undo) }
+                        st.picked.value = null
+                    },
+                    extra = listOfNotNull(
+                        // Edit details is for one book; with one picked it is here too.
+                        if (n == 1) SelectAction(Icons.Rounded.Info, "Book details") {
+                            st.bookFor.value = picked?.firstOrNull(); st.picked.value = null
+                        } else null,
+                        SelectAction(Icons.Rounded.Replay, "Start over") {
+                            bulk("Started ${count(n)} over") { app.startOver(it) }
+                        },
+                    ),
+                    selectAll = { st.picked.value = st.shelf(books, query).shown.map { it.meta.id }.toSet() },
+                    remove = {
+                        val ids = st.picked.value.orEmpty()
+                        st.picked.value = null
+                        removeWithUndo(st, ids, snackbar, scope, app)
+                    },
+                ).toSelectActions()
+            },
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }
@@ -786,6 +816,23 @@ fun BooksOverlays(st: BooksState, books: List<Article>, query: String, snackbar:
         )
     }
 
+    settingCategory?.let { ids ->
+        val known = remember(books) { books.map { it.category }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() } }
+        QuickPick(
+            "Set the category of ${count(ids.size)}", known.map { PickItem(it, it) }, null,
+            onPick = { p -> val c = p.id.trim(); settingCategory = null; editPicked({ k -> BulkWords.category(k, c) }) { it.copy(category = c) } },
+            onDismiss = { settingCategory = null },
+            placeholder = "Find or type a category", allowTyped = true, typedTitle = { "New category \"$it\"" },
+        )
+    }
+    exporting?.let { ids ->
+        val chosen = books.filter { it.meta.id in ids && it.highlights.isNotEmpty() }
+        ExportSheet(
+            "Export highlights",
+            listOf(ExportChoice("picked", count(chosen.size), "Highlights", count = chosen.sumOf { it.highlights.size }, highlights = { chosen.map { app.exportSource(it) } })),
+            onDismiss = { exporting = null; st.picked.value = null },
+        )
+    }
     st.folderFor.value?.let { path -> FolderSheet(st, path, folders, snackbar, onDismiss = { st.folderFor.value = null }) }
     st.newFolderIn.value?.let { inside ->
         NewFolderSheet(inside, onDismiss = { st.newFolderIn.value = null }) { name ->

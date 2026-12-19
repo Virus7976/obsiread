@@ -366,7 +366,20 @@ fun HomeScreen(
     val undoSnackbar = LocalUndoSnackbar.current
     // Picking several articles: what the bar at the top does with them.
     var movePicked by remember { mutableStateOf<Set<String>?>(null) }
+    var tagPicked by remember { mutableStateOf<Set<String>?>(null) }
+    var categoryPicked by remember { mutableStateOf<Set<String>?>(null) }
+    var exportPicked by remember { mutableStateOf<Set<String>?>(null) }
     val pickedIds = lib.picked.value
+    // Every bulk action says what it did in the one Undo line above the tabs.
+    fun bulkNotice(said: String, undo: () -> Unit) { app.undoable.value = ObsiReadApp.Undoable(said, undo) }
+    /** Changes each picked article with [step], and offers Undo that puts back what each one was. */
+    fun editPicked(ids: Set<String>, said: (Int) -> String, step: (Article) -> Article) {
+        val before = ids.mapNotNull { app.library.get(it) }.associateBy { it.meta.id }
+        val changing = before.values.filter { step(it) != it }.map { it.meta.id }.toSet()
+        if (changing.isEmpty()) return
+        app.library.editMany(changing) { step(it) }
+        bulkNotice(said(changing.size)) { app.library.editMany(changing) { a -> before[a.meta.id] ?: a } }
+    }
 
     Box(Modifier.fillMaxSize()) {
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(
@@ -636,6 +649,45 @@ fun HomeScreen(
                 newIn = lib.path.value,
             )
         }
+        // Add one tag to every picked article, or set one category for all: type a new one or pick one you use.
+        tagPicked?.let { ids ->
+            val known = remember(videos) { videos.flatMap { it.tags }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() } }
+            QuickPick(
+                if (ids.size == 1) "Add a tag" else "Add a tag to ${ids.size}", known.map { PickItem(it, "#$it") }, null,
+                onPick = { p ->
+                    val t = p.id.trim().removePrefix("#").replace(' ', '-')
+                    tagPicked = null
+                    if (t.isNotEmpty()) {
+                        editPicked(ids, { n -> BulkWords.tagged(n, t) }) { a -> if (a.tags.any { it.equals(t, true) }) a else a.copy(tags = a.tags + t) }
+                        lib.stopPicking()
+                    }
+                },
+                onDismiss = { tagPicked = null },
+                placeholder = "Find or type a tag", allowTyped = true, typedTitle = { "New tag #$it" },
+            )
+        }
+        categoryPicked?.let { ids ->
+            val known = remember(videos) { videos.map { it.category }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() } }
+            QuickPick(
+                if (ids.size == 1) "Set the category" else "Set the category of ${ids.size}", known.map { PickItem(it, it) }, null,
+                onPick = { p ->
+                    val c = p.id.trim()
+                    categoryPicked = null
+                    editPicked(ids, { n -> BulkWords.category(n, c) }) { it.copy(category = c) }
+                    lib.stopPicking()
+                },
+                onDismiss = { categoryPicked = null },
+                placeholder = "Find or type a category", allowTyped = true, typedTitle = { "New category \"$it\"" },
+            )
+        }
+        exportPicked?.let { ids ->
+            val chosen = ids.mapNotNull { byId[it] }.filter { it.highlights.isNotEmpty() }
+            ExportSheet(
+                "Export highlights",
+                listOf(ExportChoice("picked", "${chosen.size} picked", "Highlights", count = chosen.sumOf { it.highlights.size }, highlights = { chosen.map { app.exportSource(it) } })),
+                onDismiss = { exportPicked = null; lib.stopPicking() },
+            )
+        }
 
         if (searchOpen) LibrarySearchSheet(
             onDismiss = { searchOpen = false },
@@ -679,24 +731,48 @@ fun HomeScreen(
             picking = showLibrary && lib.picking.value,
             count = pickedIds.size,
             onCancel = { lib.stopPicking() },
-            actions = listOf(
-                SelectAction(Icons.Rounded.CheckCircle, "Mark as done", main = true) { setDoneWithUndo(pickedIds, true); lib.stopPicking() },
-                // The Up next icon unrolls Listen next and Add to Up next; a small notice says so, with Undo.
-                SelectAction(
-                    Icons.Rounded.QueueMusic, "Add to Up next", main = true,
-                    playNext = { app.queue.playNext(pickedIds.toList()); lib.stopPicking() },
-                ) {
-                    app.queue.addToEnd(pickedIds.toList())
-                    lib.stopPicking()
-                },
-                SelectAction(Icons.Rounded.DriveFileMove, "Move to a folder", main = true) { if (pickedIds.isNotEmpty()) movePicked = pickedIds },
-                SelectAction(Icons.Outlined.CheckCircle, "Mark as not done") { setDoneWithUndo(pickedIds, false); lib.stopPicking() },
-                SelectAction(Icons.Rounded.SelectAll, "Select all") { lib.picked.value = lib.shownIds },
-                SelectAction(Icons.Rounded.Delete, "Remove from ObsiRead") {
+            actions = run {
+                val picked = pickedIds.mapNotNull { byId[it] }
+                BulkActions(
+                    done = { setDoneWithUndo(pickedIds, true); lib.stopPicking() },
+                    // The Up next icon unrolls Listen next and Add to Up next, in the order picked; a small notice says so, with Undo.
+                    playNext = { app.queue.playNext(BulkRules.inPickedOrder(pickedIds.toList())); lib.stopPicking() },
+                    addToQueue = { app.queue.addToEnd(BulkRules.inPickedOrder(pickedIds.toList())); lib.stopPicking() },
+                    move = { if (pickedIds.isNotEmpty()) movePicked = pickedIds },
+                    later = {
+                        val ids = pickedIds.filter { id -> app.playlists.get(WATCH_LATER)?.videoIds?.contains(id) != true }
+                        if (ids.isNotEmpty()) {
+                            app.playlists.watchLater()
+                            ids.forEach { app.playlists.addVideo(WATCH_LATER, it) }
+                            bulkNotice(BulkWords.later(ids.size, "Read later")) { ids.forEach { app.playlists.removeVideo(WATCH_LATER, it) } }
+                        }
+                        lib.stopPicking()
+                    },
+                    laterLabel = "Read later",
+                    notDone = if (BulkRules.offerOff(picked) { it.done }) ({ setDoneWithUndo(pickedIds, false); lib.stopPicking() }) else null,
+                    pin = if (BulkRules.offerOn(picked) { it.pinned }) ({ editPicked(pickedIds, BulkWords::pinned) { it.copy(pinned = true) }; lib.stopPicking() }) else null,
+                    unpin = if (BulkRules.offerOff(picked) { it.pinned }) ({ editPicked(pickedIds, BulkWords::unpinned) { it.copy(pinned = false) }; lib.stopPicking() }) else null,
+                    tag = { if (pickedIds.isNotEmpty()) tagPicked = pickedIds },
+                    category = { if (pickedIds.isNotEmpty()) categoryPicked = pickedIds },
+                    export = if (picked.any { it.highlights.isNotEmpty() }) ({ exportPicked = pickedIds }) else null,
+                    // Audio to listen with no internet, for a voice that needs the internet, like the single menu.
+                    download = if (listen.keepVoice("en-US")?.online == true) ({
+                        val ids = pickedIds.toList()
+                        ids.forEach { id -> scope.launch { app.listenDoc(id)?.let { listen.keep(it) } } }
+                        bulkNotice(BulkWords.downloading(ids.size)) { ids.forEach { listen.stopKeep(it) } }
+                        lib.stopPicking()
+                    }) else null,
+                    downloadLabel = "Save audio for offline",
+                    makePrivate = {
+                        bulkMakePrivate("article", pickedIds) { said, undo -> bulkNotice(said, undo) }
+                        lib.stopPicking()
+                    },
+                    selectAll = { lib.picked.value = lib.shownIds },
                     // Books are not in the Library tab, so everything picked here goes with Undo.
-                    app.removeSoon(pickedIds); lib.stopPicking()
-                },
-            ),
+                    remove = { app.removeSoon(pickedIds); lib.stopPicking() },
+                    removeLabel = "Remove from ObsiRead",
+                ).toSelectActions()
+            },
             modifier = Modifier.align(Alignment.TopCenter),
         )
         // The mini player rests on the tab bar, like Apple Music: what plays, then where you can go.
