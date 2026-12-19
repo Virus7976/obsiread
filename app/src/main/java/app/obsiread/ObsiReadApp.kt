@@ -265,7 +265,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             var next: Pair<app.obsi.core.speech.ListenDoc, Int>? = null
             for (id in queue.ids.value) {
                 next = listenFrom(id)
-                // A new article is on: what you add "after your picks" goes right after it again.
+                // A new article is on: what you add with Listen next goes right after it again.
                 if (next != null) { queue.nowPlaying(id); break }
                 queue.remove(id)
             }

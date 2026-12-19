@@ -312,7 +312,7 @@ fun AppRoot(app: ObsiReadApp, incomingLink: String?, onLinkConsumed: () -> Unit)
                     Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(bottom = 16.dp),
-                )
+                ) { ObsiSnackbar(it) }
             }
             }
             }

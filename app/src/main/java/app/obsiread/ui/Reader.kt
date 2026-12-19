@@ -227,7 +227,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         return
     }
     val snackbar = remember { SnackbarHostState() }
-    // "Added to Up next" from the article's menu, with the other place and Undo.
+    // A small "Added to Up next" or "Listening next" from the article's menu, with Undo.
     QueueAddedHost(app.queue, snackbar)
     // A page saved before the app knew check pages: it is the site's "Just a moment…", not the article.
     LaunchedEffect(videoId) {
