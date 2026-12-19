@@ -30,3 +30,4 @@
 - Permissions are asked only for the features you use, at most once a week, and never while another sheet is open.
 - Settings › Updates uses the same parts as the rest of Settings, and release notes show as proper text.
 - What's new shows its heading once.
+- Settings › Updates shows an Install button when Android waits for you to approve an update.
