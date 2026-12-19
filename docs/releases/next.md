@@ -21,3 +21,5 @@
 - The lock screen picture is made once and kept. Starting an article no longer stalls the screen, and the next sentence no longer redraws the notification picture.
 - Your listening place is saved at most every 30 seconds while playing, and always at once when you pause or stop.
 - With a phone voice or saved audio, read aloud no longer keeps Wi-Fi awake.
+- A quote from a book, file, picture or note now links back into ObsiRead at that quote (obsiread://open?id=<id>&w=<word>), instead of an empty [↗]() link.
+- Templates can use {{appLink}}: a link that opens the saved copy in ObsiRead. Web quotes still link to the web page, at the quote.
