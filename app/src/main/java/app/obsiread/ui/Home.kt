@@ -1,5 +1,6 @@
 package app.obsiread.ui
 
+import androidx.lifecycle.repeatOnLifecycle
 import app.obsi.core.ui.notPrivate
 import app.obsi.core.data.ReviewCards
 import app.obsi.core.ReviewCount
@@ -198,11 +199,15 @@ fun HomeScreen(
     // Keyed on the highlights only, not the whole library: listening saves the place every few seconds, and each
     // count asks the other Obsi apps too, which costs battery.
     val highlightKey = remember(videos) { videos.sumOf { a -> a.highlights.sumOf { 31L * it.id.hashCode() + it.text.length } } }
-    val dueCount by androidx.compose.runtime.produceState(0, highlightKey, reviewCards, vocabWords, settings.reviewNewPerDay, settings.reviewMaxPerDay) {
-        while (true) {
-            value = ReviewCount.today(app)
-            val now = System.currentTimeMillis()
-            kotlinx.coroutines.delay((ReviewCards.nextDayStart(now) - now).coerceIn(60_000L, 15 * 60_000L))
+    // Only while Home is on screen: the screen stays built behind other apps, and this asks the other apps.
+    val homeOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val dueCount by androidx.compose.runtime.produceState(0, highlightKey, reviewCards, vocabWords, settings.reviewNewPerDay, settings.reviewMaxPerDay, homeOwner) {
+        homeOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                value = ReviewCount.today(app)
+                val now = System.currentTimeMillis()
+                kotlinx.coroutines.delay((ReviewCards.nextDayStart(now) - now).coerceIn(60_000L, 15 * 60_000L))
+            }
         }
     }
 

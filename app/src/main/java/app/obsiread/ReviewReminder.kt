@@ -33,10 +33,10 @@ class ReviewReceiver : BroadcastReceiver() {
         // The next one first, so it is set even if this one fails.
         ReviewReminder.schedule(app, s.reviewReminder, s.reviewHour)
         if (!s.reviewReminder) return
-        // The other apps' cards count too: asking them is IO, so off the main thread.
+        // The other apps' cards count too, as last heard: an alarm never starts the other apps to ask.
         val done = goAsync()
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            try { runCatching { ReviewReminder.post(app, ReviewCount.others(app)) } } finally { done.finish() }
+            try { runCatching { ReviewReminder.post(app, ReviewCount.othersCached(app)) } } finally { done.finish() }
         }
     }
 }
