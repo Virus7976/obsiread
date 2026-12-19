@@ -2,6 +2,7 @@ package app.obsiread.ui
 
 import app.obsi.core.lock.PrivateMarks
 import app.obsi.core.ui.HighlightNoteBar
+import app.obsi.core.ui.SCREEN_IDLE_MS
 import app.obsi.core.data.ReadCounter
 import app.obsi.core.data.Epub.LINK as BOOK_LINK
 import app.obsi.core.ui.ColourGuideMenuItem
@@ -286,11 +287,18 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         c as? android.app.Activity
     }
     val view = LocalView.current
-    // Auto scroll keeps the screen on too: you read without touching it.
-    DisposableEffect(settings.keepScreenOn, autoOn) {
-        view.keepScreenOn = settings.keepScreenOn || autoOn
-        onDispose { view.keepScreenOn = false }
+    // Auto scroll keeps the screen on too: you read without touching it. Otherwise the screen stays on while
+    // you read, and may turn off 5 minutes after you last moved the page, so an article left open does not
+    // keep a phone on the table lit until its battery is gone.
+    LaunchedEffect(settings.keepScreenOn, autoOn) {
+        if (autoOn || !settings.keepScreenOn) { view.keepScreenOn = autoOn; return@LaunchedEffect }
+        androidx.compose.runtime.snapshotFlow { lastMove }.collectLatest { at ->
+            view.keepScreenOn = true
+            kotlinx.coroutines.delay((at + SCREEN_IDLE_MS - System.currentTimeMillis()).coerceAtLeast(0L))
+            view.keepScreenOn = false
+        }
     }
+    DisposableEffect(Unit) { onDispose { view.keepScreenOn = false } }
 
     // The line under the title: who wrote it, where, when, and how long it takes.
     val byline = remember(video.meta) { bylineOf(video.meta) }
