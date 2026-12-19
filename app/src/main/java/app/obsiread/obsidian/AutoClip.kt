@@ -37,6 +37,7 @@ object AutoClip {
         override val noteVault get() = article.noteVault
         override val url get() = article.meta.url
         override val title get() = article.meta.title
+        override val itemId get() = article.meta.id
         override fun build(template: ClipTemplate, overrides: Map<String, String>, name: String?, folder: String?, vault: String?): BuiltNote =
             NoteBuilder.build(template, article, text, s, overrides, name, folder, vault)
         override fun merge(old: String, note: BuiltNote) = Updater.merge(old, note, article, s, emptySet())

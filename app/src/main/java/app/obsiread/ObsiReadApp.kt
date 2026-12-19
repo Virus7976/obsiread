@@ -214,11 +214,12 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         app.obsi.core.ai.WordNotes.start(this)
         // The book web: context and links for every highlight, made by AI once you are done. Settings > AI.
         app.obsi.core.ai.HighlightContext.host = object : app.obsi.core.ai.HighlightContext.Host {
-            override fun items() = library.articles.value.filter { it.highlights.isNotEmpty() }.map { a ->
+            // Private articles and books (and those in a private folder) never go to the AI service.
+            override fun items() = shown(library.articles.value).filter { it.highlights.isNotEmpty() }.map { a ->
                 app.obsi.core.ai.HighlightContext.Item(a.meta.id, a.meta.title, a.meta.author, if (a.meta.doc) "book" else "article", a.highlights, done = a.done, opened = a.playedAt)
             }
             override fun doc(itemId: String): app.obsi.core.data.TranscriptDoc? {
-                val a = library.get(itemId) ?: return null
+                val a = library.get(itemId)?.takeIf { shown(listOf(it)).isNotEmpty() } ?: return null
                 // The text is read from disk only when the laid-out page is not kept already.
                 return ArticleDoc.cached(itemId, library.bodyVersion(itemId), a.meta.title, app.obsiread.ui.bylineOf(a.meta), a.meta.image) { library.loadBody(itemId) }?.doc
             }
@@ -235,12 +236,13 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                     h.copy(color = c, colourIdea = -1, colourWas = -1)
                 }) }
             }
-            override fun knownTags() = library.articles.value.flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+            override fun knownTags() = shown(library.articles.value).flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
         }
         app.obsi.core.ai.HighlightContext.start(this, library.articles)
         // Find the source: who first said a quote in an article or book, from Wikiquote. See SourceFinder.
         app.obsi.core.source.SourceFinder.host = object : app.obsi.core.source.SourceFinder.Host {
-            override fun items() = library.articles.value.filter { it.highlights.isNotEmpty() }.map { a ->
+            // Private ones are never looked up on the web.
+            override fun items() = shown(library.articles.value).filter { it.highlights.isNotEmpty() }.map { a ->
                 app.obsi.core.source.SourceFinder.Item(a.meta.id, a.meta.title, a.meta.author, if (a.meta.doc) "book" else "article", a.highlights, notePath = a.notePath)
             }
             override fun save(itemId: String, highlightId: String, source: app.obsi.core.data.QuoteSource?) {
@@ -1358,32 +1360,38 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     private fun keepNotesUpdated() {
         app.obsi.core.data.NoteKeeper.watch(
             appScope,
-            library.articles.map { l -> l.map { app.obsi.core.data.NoteKeeper.Item(it.meta.id, it.highlights, it.clippedAt) } },
+            // Private ones are left out: making a book private stops new writes to its note.
+            library.articles.map { l -> shown(l).map { app.obsi.core.data.NoteKeeper.Item(it.meta.id, it.highlights, it.clippedAt) } },
             { settings.value },
-            update = { id ->
-                runCatching { app.obsiread.obsidian.AutoClip.run(this@ObsiReadApp, id, onlyExisting = true) }
-                    .onFailure { android.util.Log.w("ObsiRead", "note update failed", it) }
-            },
-            first = { id -> autoClip(id) },
+            update = { id -> app.obsiread.obsidian.AutoClip.run(this@ObsiReadApp, id, onlyExisting = true) },
+            first = { id -> autoClip(id, quiet = true) },
             caughtUp = java.io.File(filesDir, "notes-caught-up-1"),
+            waitingFile = java.io.File(filesDir, "notes-waiting.json"),
         )
     }
 
-    /** Saves a book or article's highlights to Obsidian by itself, at its first highlight, if that is switched on. */
-    fun autoClip(id: String) {
-        if (!settings.value.autoClip) return
-        val now = library.get(id)?.highlights ?: return
+    /**
+     * Saves a book or article's highlights to Obsidian by itself, at its first highlight, if that is switched on.
+     * [quiet]: asked by NoteKeeper (it checks the setting itself), so a note that worked is not announced.
+     */
+    fun autoClip(id: String, quiet: Boolean = false) {
+        if (!quiet && !settings.value.autoClip) return
+        // A private book's note gets nothing new.
+        val now = library.get(id)?.takeIf { shown(listOf(it)).isNotEmpty() }?.highlights ?: return
         if (!autoSaves.begin(id, now)) return
         appScope.launch {
             val result = runCatching { app.obsiread.obsidian.AutoClip.run(this@ObsiReadApp, id) }
             // Only a save that worked stops the next try. A failed one runs again at the next chance.
             val again = autoSaves.end(id, now, result.isSuccess && app.obsiread.obsidian.AutoClip.worked(result.getOrNull()))
-            result.getOrNull()?.let { message ->
+            val message = result.getOrElse { app.obsi.core.obsidian.AutoSave.NOT_SAVED + (it.message ?: "something went wrong.") }
+            // A failure waits in Settings › Vaults and is tried again; "pick your vault folder" shows once a session, not at every highlight.
+            app.obsi.core.data.NoteKeeper.report(id, message)
+            app.obsi.core.data.NoteKeeper.toShow(message, quiet)?.let { text ->
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    android.widget.Toast.makeText(this@ObsiReadApp, message, android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(this@ObsiReadApp, text, android.widget.Toast.LENGTH_LONG).show()
                 }
             }
-            if (again) autoClip(id)
+            if (again) autoClip(id, quiet)
         }
     }
 
