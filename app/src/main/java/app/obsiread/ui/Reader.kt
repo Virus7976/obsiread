@@ -65,6 +65,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -898,6 +899,11 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 Text(
                     if (video.meta.isBook) video.meta.title else video.meta.siteName, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall, color = scheme.onSurfaceVariant,
+                )
+                // ObsiTime: what you are tracking, or "Track Reading/<site or book>?". Nothing when ObsiTime is not on the phone.
+                app.obsi.core.ui.TimeChip(
+                    Modifier.widthIn(max = 170.dp),
+                    suggest = app.obsi.core.time.TimeClient.suggestion("Reading", if (video.meta.isBook) video.meta.title else video.meta.siteName.ifBlank { video.meta.title }, null),
                 )
                 // A bookmark for this place: filled when the screen holds one. A tap adds it or takes it off.
                 val markHere = bookmarkHere(video.bookmarks, atWord, lookWord)
