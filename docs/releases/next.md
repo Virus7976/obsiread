@@ -16,3 +16,14 @@
 - Forgot your PIN? Confirm it is you with the phone's screen lock, then set a new one.
 - New setting: Lock the whole app. It asks for the lock each time you open ObsiRead.
 - Private follows you to your other phones through sync, and comes back with a backup.
+- Folders for articles: Library opens like a file manager, with your folders first and then the articles in no folder. Folders can hold folders.
+- Every article is in one folder. Hold an article and tap Move to a folder: type a few letters to find one, or type a new name to make it.
+- Pick several articles and tap Move to a folder to move them all at once. Undo puts each one back where it was.
+- Hold a folder, or tap ⋯ inside it, for Open, Add all to Up next, Export, New folder inside, Rename, Move to a folder, Move up, Move down, Make private and Delete.
+- Deleting a folder never deletes what is in it. Its articles and folders move up one level, and Undo brings the folder back.
+- Folders show the pictures of their first articles and say what is in them, like "2 folders · 14 articles".
+- Inside a folder, the top line shows where you are. Tap any part of it to go back there. Each folder keeps its own scroll place.
+- Your lists are folders now. Each article goes into the folder of its list, "Work/Research" nests, and an empty list becomes an empty folder. Read later stays a list, at the top of Library.
+- Books use the same folders: hold a folder in Books › Folders for the same menu, including Make private and Move up or down.
+- Search finds folders, and each article it finds says which folder it is in.
+- A private folder hides everything in it. Its articles show only in Settings › Private, where the folder is listed with what is inside.
