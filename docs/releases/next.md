@@ -80,3 +80,16 @@
 - A locked phone no longer shows highlights or titles in notifications, only the app and how a job stands.
 - Widgets wear the theme you picked in the app (palette, accent, light or dark), follow the phone's dark mode live when the app is on Auto, and have the phone's own widget corners (Android 12 and up).
 - Long-press the app icon: Continue (what you opened last), Add, Review, Search and Look up a word. Each can be dragged onto the home screen.
+- Chinese, Japanese and Thai pages are now cut into real words, so you can pick and highlight a single word. Pages you had already highlighted or started reading keep their old words, so nothing moves.
+- A Readest import skips a book that is too big to read instead of stopping the whole import.
+- The template preview no longer reads a whole book.
+- Picking several articles: Mark as done, Up next and Move to a folder sit on top. Everything else from an article's menu is in ⋮: Read later, Mark as not done, Pin, Unpin, Add a tag, Set the category, Export highlights, Save audio for offline, Make private, Select all and Remove.
+- Picking several books: Mark as done and Move to a folder on top; in ⋮ Mark as not done, Pin, Unpin, Set the category, Export highlights, Make private, Book details (one book), Start over, Select all and Remove.
+- Add a tag and Set the category for many: type a new one or pick one you already use.
+- Every action on several picked items shows the small one-line notice with Undo, like "10 made private · Undo".
+- Make private works on many picked at once. The first time, it sets up the lock first, then makes them all private.
+- Settings › Private: hold a row to pick several, then Make not private for all of them at once. Each one shows "Not private any more" with Undo.
+- Look up and picking a whole sentence now stop at Chinese and Japanese full stops (。！？), and at a full stop only when a space follows it.
+- Dates from a template ({{date:YYYY-MM-DD}} and the like) are always written with plain digits, whatever the phone's language.
+- A note you renamed or moved in Obsidian is found by its obsi_id first, so it is never saved twice.
+- Obsi/Obsi.base, one Bases table of every Obsi note, is put in your vault the first time a note is saved. It is never written over.
