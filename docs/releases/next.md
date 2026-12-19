@@ -38,3 +38,4 @@
 - Picking several articles: hold the Up next icon to choose Listen next or Add to end. A folder's "Add all to Up next" works the same way.
 - New Settings › Up next: "When you add to Up next": Add to end (the default) or Listen next.
 - An article in Up next has Listen next, Move to end and Remove from Up next in its menu.
+- After Move to a folder, the menu closes and shows "Moved to …" with Undo.
