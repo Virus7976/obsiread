@@ -187,6 +187,8 @@ object NoteBuilder : NoteShape<Article> {
             "id" to m.id,
             // "book" or "article", for a tag like obsiread/{{kind}}.
             "kind" to kindOf(video),
+            // The note's type property: a book, a file or a web article.
+            "obsiType" to if (m.doc) "obsiread-book" else "obsiread-article",
         )
     }
 
