@@ -2,3 +2,16 @@
 - Share on picked words opens the same menu, so a passage can become a card.
 - Share as a card opens a card editor with a live preview: background, font, size, alignment, quote marks, what shows, and the shape (Story, Square, Portrait). Then Share, Save to photos or Copy image.
 - The Highlights page and Review offer "Share as a card" next to "Share as text".
+- An article's menu now has Listen next and Add to Up next side by side. No more holding to choose.
+- An article already in Up next shows Remove from Up next in that spot; Listen next moves it up.
+- Listen next several times in a row: they are read in the order you picked them.
+- Adding shows a small one-line note above the tabs ("Added to Up next" or "Listening next") with Undo, gone after 3 seconds.
+- Picking several articles: the Up next button opens a small menu with Listen next and Add to Up next.
+- A folder's menu: Listen to all next and Add all to Up next.
+- Undo notes (removed article, deleted folder, marked done) use the same small look.
+- Settings › Up next is gone: it is not needed any more.
+- An article's menu is short now: Listen next, Add to Up next, Read later; then Move to a folder, Mark as done, Share, More; Remove at the bottom.
+- New: Share sends the article's link to another app.
+- Everything else is under More: Select, Move to end of Up next, Make context, Open note, Edit details, Export highlights, Export the file, Save audio for offline, Open the web page, Pin, Move to library, Make private. A book's Start over is there too.
+- Edit details holds name, picture, category and tags in one place; the menu has no text boxes any more. For a book: all its details plus category.
+- A folder's menu: Open, Listen to all next, Add all to Up next, More; Delete at the bottom. New folder, rename, move, order, export and private are under More.
