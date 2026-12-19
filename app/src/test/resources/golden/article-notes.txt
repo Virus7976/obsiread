@@ -6,20 +6,31 @@ author:
 published: 2021-06-04
 Big Idea:
 tags:
+obsi_id: "obsiread:gweb0000001"
+type: "obsiread-article"
+app: "ObsiRead"
+highlights: 5
+updated: TODAY
 ---
 
 > ==🔴genetics and poverty== [↗](https://site.test/a-b?x=1#:~:text=genetics%20and%20poverty)
 
-- a note on its own #song
+^hl-a
+
+- a note on its own #song ^hl-c
 
 > ==🟡look at this chart== [↗](https://site.test/a-b?x=1#:~:text=look%20at%20this%20chart)
 
 ![](https://x.test/a%20b.png)
 
+^hl-d
+
 > ==🟢a brand new thought from a comment== [↗](https://www.reddit.com/r/x/comments/1/c/abc?context=3)
 
 my own
 note #idea #big-one
+
+^hl-b
 
 > ==🟡the context one== [↗](https://site.test/a-b?x=1#:~:text=the%20context%20one)
 
@@ -43,20 +54,31 @@ author:
 published: 2021-06-04
 Big Idea:
 tags:
+obsi_id: "obsiread:gweb0000001"
+type: "obsiread-article"
+app: "ObsiRead"
+highlights: 5
+updated: TODAY
 ---
 
 > ==🔴genetics and poverty== [↗](https://site.test/a-b?x=1#:~:text=genetics%20and%20poverty)
 
-- a note on its own #song
+^hl-a
+
+- a note on its own #song ^hl-c
 
 > ==🟡look at this chart== [↗](https://site.test/a-b?x=1#:~:text=look%20at%20this%20chart)
 
 ![](https://x.test/a%20b.png)
 
+^hl-d
+
 > ==🟢a brand new thought from a comment== [↗](https://www.reddit.com/r/x/comments/1/c/abc?context=3)
 
 my own
 note #idea #big-one
+
+^hl-b
 
 > ==🟡the context one== [↗](https://site.test/a-b?x=1#:~:text=the%20context%20one)
 
@@ -80,21 +102,32 @@ author:
 published:
 Big Idea:
 tags:
+obsi_id: "obsiread:gbook000001"
+type: "obsiread-book"
+app: "ObsiRead"
+highlights: 4
+updated: TODAY
 ---
 
-- just a note
+- just a note ^hl-n1
 
 > ==🟡two three four five after the== [Chapter 1 ↗](obsiread://open?id=gbook000001&w=3)
 
 ![](https://x.test/p.png)
 
+^hl-h1
+
 > ==🟡seven eight== [Chapter 2 ↗](obsiread://open?id=gbook000001&w=12)
 
 chapter two note
 
+^hl-h2
+
 > ![](file:///pics/a%20b.png) [Chapter 2 ↗](obsiread://open?id=gbook000001&w=12)
 
 my note
+
+^hl-p1
 
 [[TODAY]]
 
@@ -106,21 +139,32 @@ author:
 published:
 Big Idea:
 tags:
+obsi_id: "obsiread:gbook000001"
+type: "obsiread-book"
+app: "ObsiRead"
+highlights: 4
+updated: TODAY
 ---
 
-- just a note
+- just a note ^hl-n1
 
 > ==🟡two three four five after the== [Chapter 1 ↗](obsiread://open?id=gbook000001&w=3)
 
 ![](https://x.test/p.png)
 
+^hl-h1
+
 > ==🟡seven eight== [Chapter 2 ↗](obsiread://open?id=gbook000001&w=12)
 
 chapter two note
 
+^hl-h2
+
 > ![](file:///pics/a%20b.png) [Chapter 2 ↗](obsiread://open?id=gbook000001&w=12)
 
 my note
+
+^hl-p1
 
 [[TODAY]]
 
@@ -135,20 +179,31 @@ created: TODAY
 description: "First line."
 tags:
   - "clippings"
+obsi_id: "obsiread:gweb0000001"
+type: "obsiread-article"
+app: "ObsiRead"
+highlights: 5
+updated: TODAY
 ---
 
 > ==🔴genetics and poverty== [↗](https://site.test/a-b?x=1#:~:text=genetics%20and%20poverty)
 
-- a note on its own #song
+^hl-a
+
+- a note on its own #song ^hl-c
 
 > ==🟡look at this chart== [↗](https://site.test/a-b?x=1#:~:text=look%20at%20this%20chart)
 
 ![](https://x.test/a%20b.png)
 
+^hl-d
+
 > ==🟢a brand new thought from a comment== [↗](https://www.reddit.com/r/x/comments/1/c/abc?context=3)
 
 my own
 note #idea #big-one
+
+^hl-b
 
 > ==🟡the context one== [↗](https://site.test/a-b?x=1#:~:text=the%20context%20one)
 
@@ -173,20 +228,31 @@ created: TODAY
 description: "First line."
 tags:
   - "clippings"
+obsi_id: "obsiread:gweb0000001"
+type: "obsiread-article"
+app: "ObsiRead"
+highlights: 5
+updated: TODAY
 ---
 
 > ==🔴genetics and poverty== [↗](https://site.test/a-b?x=1#:~:text=genetics%20and%20poverty)
 
-- a note on its own #song
+^hl-a
+
+- a note on its own #song ^hl-c
 
 > ==🟡look at this chart== [↗](https://site.test/a-b?x=1#:~:text=look%20at%20this%20chart)
 
 ![](https://x.test/a%20b.png)
 
+^hl-d
+
 > ==🟢a brand new thought from a comment== [↗](https://www.reddit.com/r/x/comments/1/c/abc?context=3)
 
 my own
 note #idea #big-one
+
+^hl-b
 
 > ==🟡the context one== [↗](https://site.test/a-b?x=1#:~:text=the%20context%20one)
 
@@ -211,21 +277,32 @@ created: TODAY
 description:
 tags:
   - "clippings"
+obsi_id: "obsiread:gbook000001"
+type: "obsiread-book"
+app: "ObsiRead"
+highlights: 4
+updated: TODAY
 ---
 
-- just a note
+- just a note ^hl-n1
 
 > ==🟡two three four five after the== [Chapter 1 ↗](obsiread://open?id=gbook000001&w=3)
 
 ![](https://x.test/p.png)
 
+^hl-h1
+
 > ==🟡seven eight== [Chapter 2 ↗](obsiread://open?id=gbook000001&w=12)
 
 chapter two note
 
+^hl-h2
+
 > ![](file:///pics/a%20b.png) [Chapter 2 ↗](obsiread://open?id=gbook000001&w=12)
 
 my note
+
+^hl-p1
 
 --- override: V2 | A/B/My name
 ---
@@ -238,21 +315,32 @@ created: TODAY
 description:
 tags:
   - "clippings"
+obsi_id: "obsiread:gbook000001"
+type: "obsiread-book"
+app: "ObsiRead"
+highlights: 4
+updated: TODAY
 ---
 
-- just a note
+- just a note ^hl-n1
 
 > ==🟡two three four five after the== [Chapter 1 ↗](obsiread://open?id=gbook000001&w=3)
 
 ![](https://x.test/p.png)
 
+^hl-h1
+
 > ==🟡seven eight== [Chapter 2 ↗](obsiread://open?id=gbook000001&w=12)
 
 chapter two note
 
+^hl-h2
+
 > ![](file:///pics/a%20b.png) [Chapter 2 ↗](obsiread://open?id=gbook000001&w=12)
 
 my note
+
+^hl-p1
 
 === web timed Big Idea
 ---
@@ -262,6 +350,11 @@ author:
 published: 2021-06-04
 Big Idea:
 tags:
+obsi_id: "obsiread:gweb0000001"
+type: "obsiread-article"
+app: "ObsiRead"
+highlights: 5
+updated: TODAY
 ---
 
 # Heading
@@ -278,6 +371,11 @@ author:
 published: 2021-06-04
 Big Idea:
 tags:
+obsi_id: "obsiread:gweb0000001"
+type: "obsiread-article"
+app: "ObsiRead"
+highlights: 5
+updated: TODAY
 ---
 
 # Heading
@@ -294,24 +392,35 @@ author:
 published:
 Big Idea:
 tags:
+obsi_id: "obsiread:gbook000001"
+type: "obsiread-book"
+app: "ObsiRead"
+highlights: 4
+updated: TODAY
 ---
 
-- just a note
+- just a note ^hl-n1
 
 > two three four five after the
 > [18% in](obsiread://open?id=gbook000001&w=3)
 
 ![](https://x.test/p.png)
 
+^hl-h1
+
 > seven eight
 > [75% in](obsiread://open?id=gbook000001&w=12)
 
 chapter two note
 
+^hl-h2
+
 > ![](file:///pics/a%20b.png)
 > [75% in](obsiread://open?id=gbook000001&w=12)
 
 my note
+
+^hl-p1
 
 [[TODAY]]
 
@@ -323,24 +432,35 @@ author:
 published:
 Big Idea:
 tags:
+obsi_id: "obsiread:gbook000001"
+type: "obsiread-book"
+app: "ObsiRead"
+highlights: 4
+updated: TODAY
 ---
 
-- just a note
+- just a note ^hl-n1
 
 > two three four five after the
 > [18% in](obsiread://open?id=gbook000001&w=3)
 
 ![](https://x.test/p.png)
 
+^hl-h1
+
 > seven eight
 > [75% in](obsiread://open?id=gbook000001&w=12)
 
 chapter two note
 
+^hl-h2
+
 > ![](file:///pics/a%20b.png)
 > [75% in](obsiread://open?id=gbook000001&w=12)
 
 my note
+
+^hl-p1
 
 [[TODAY]]
 
@@ -355,6 +475,11 @@ created: TODAY
 description: "First line."
 tags:
   - "clippings"
+obsi_id: "obsiread:gweb0000001"
+type: "obsiread-article"
+app: "ObsiRead"
+highlights: 5
+updated: TODAY
 ---
 
 # Heading
@@ -372,6 +497,11 @@ created: TODAY
 description: "First line."
 tags:
   - "clippings"
+obsi_id: "obsiread:gweb0000001"
+type: "obsiread-article"
+app: "ObsiRead"
+highlights: 5
+updated: TODAY
 ---
 
 # Heading
@@ -389,24 +519,35 @@ created: TODAY
 description:
 tags:
   - "clippings"
+obsi_id: "obsiread:gbook000001"
+type: "obsiread-book"
+app: "ObsiRead"
+highlights: 4
+updated: TODAY
 ---
 
-- just a note
+- just a note ^hl-n1
 
 > two three four five after the
 > [18% in](obsiread://open?id=gbook000001&w=3)
 
 ![](https://x.test/p.png)
 
+^hl-h1
+
 > seven eight
 > [75% in](obsiread://open?id=gbook000001&w=12)
 
 chapter two note
 
+^hl-h2
+
 > ![](file:///pics/a%20b.png)
 > [75% in](obsiread://open?id=gbook000001&w=12)
 
 my note
+
+^hl-p1
 
 --- override: V2 | A/B/My name
 ---
@@ -419,22 +560,33 @@ created: TODAY
 description:
 tags:
   - "clippings"
+obsi_id: "obsiread:gbook000001"
+type: "obsiread-book"
+app: "ObsiRead"
+highlights: 4
+updated: TODAY
 ---
 
-- just a note
+- just a note ^hl-n1
 
 > two three four five after the
 > [18% in](obsiread://open?id=gbook000001&w=3)
 
 ![](https://x.test/p.png)
 
+^hl-h1
+
 > seven eight
 > [75% in](obsiread://open?id=gbook000001&w=12)
 
 chapter two note
 
+^hl-h2
+
 > ![](file:///pics/a%20b.png)
 > [75% in](obsiread://open?id=gbook000001&w=12)
 
 my note
+
+^hl-p1
 

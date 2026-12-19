@@ -2,22 +2,33 @@
 title: x
 author:
   - "Someone"
+obsi_id: "obsiread:gbook000001"
+type: "obsiread-book"
+app: "ObsiRead"
+highlights: 4
+updated: TODAY
 ---
 
 mine
 
-> ==🟡seven eight== [Chapter 2 ↗](obsiread://open?id=gbook000001&w=12)
-
-chapter two note
-
-- just a note
+- just a note ^hl-n1
 
 > ==🟡two three four five after the== [Chapter 1 ↗](obsiread://open?id=gbook000001&w=3)
 
 ![](https://x.test/p.png)
 
+^hl-h1
+
+> ==🟡seven eight== [Chapter 2 ↗](obsiread://open?id=gbook000001&w=12)
+
+chapter two note
+
+^hl-h2
+
 > ![](file:///pics/a%20b.png) [Chapter 2 ↗](obsiread://open?id=gbook000001&w=12)
 
 my note
 
-#4/1
+^hl-p1
+
+#4/6

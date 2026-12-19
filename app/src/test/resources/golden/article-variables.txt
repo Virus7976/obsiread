@@ -10,16 +10,22 @@ fullDescription = First line.
 Second line.
 content = > ==🔴genetics and poverty== [↗](https://site.test/a-b?x=1#:~:text=genetics%20and%20poverty)
 
-- a note on its own #song
+^hl-a
+
+- a note on its own #song ^hl-c
 
 > ==🟡look at this chart== [↗](https://site.test/a-b?x=1#:~:text=look%20at%20this%20chart)
 
 ![](https://x.test/a%20b.png)
 
+^hl-d
+
 > ==🟢a brand new thought from a comment== [↗](https://www.reddit.com/r/x/comments/1/c/abc?context=3)
 
 my own
 note #idea #big-one
+
+^hl-b
 
 > ==🟡the context one== [↗](https://site.test/a-b?x=1#:~:text=the%20context%20one)
 
@@ -40,16 +46,22 @@ fullContent = # Heading
 Some article text.
 highlights = > ==🔴genetics and poverty== [↗](https://site.test/a-b?x=1#:~:text=genetics%20and%20poverty)
 
-- a note on its own #song
+^hl-a
+
+- a note on its own #song ^hl-c
 
 > ==🟡look at this chart== [↗](https://site.test/a-b?x=1#:~:text=look%20at%20this%20chart)
 
 ![](https://x.test/a%20b.png)
 
+^hl-d
+
 > ==🟢a brand new thought from a comment== [↗](https://www.reddit.com/r/x/comments/1/c/abc?context=3)
 
 my own
 note #idea #big-one
+
+^hl-b
 
 > ==🟡the context one== [↗](https://site.test/a-b?x=1#:~:text=the%20context%20one)
 
@@ -79,3 +91,4 @@ language = en
 words = 1234
 id = gweb0000001
 kind = article
+obsiType = obsiread-article
