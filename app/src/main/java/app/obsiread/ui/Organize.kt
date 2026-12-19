@@ -2,6 +2,7 @@ package app.obsiread.ui
 
 import app.obsi.core.ai.HighlightContext
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.SelectAll
 import app.obsi.core.data.Export
 import app.obsi.core.ui.ExportChoice
 import app.obsi.core.ui.FileExport
@@ -160,6 +161,8 @@ fun VideoActionsSheet(
     /** Opens the item to read. When set, the sheet shows a Read button under its header. */
     onOpen: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
+    /** Starts picking several, with this one picked. When set, "Select" is the sheet's first row. */
+    onSelect: (() -> Unit)? = null,
 ) {
     val app = LocalApp.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -216,9 +219,12 @@ fun VideoActionsSheet(
                     Text(v.meta.author, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (onOpen != null && inLib) androidx.compose.material3.FilledTonalButton(onClick = { onDismiss(); onOpen(videoId) }, modifier = Modifier.fillMaxWidth()) {
+            if (onSelect != null && inLib) GroupCard {
+                ListRow(Icons.Rounded.SelectAll, "Select") { onDismiss(); onSelect() }
+            }
+            if (onOpen != null && inLib) {
                 val p = if (book) v.bookProgress() else 0f
-                Text(if (p > 0.005f && !v.done) "Go on reading" else "Read")
+                PillButton(if (p > 0.005f && !v.done) "Go on reading" else "Read", { onDismiss(); onOpen(videoId) })
             }
 
             // quick actions. A book gets book things: done, its folder, its highlights.
@@ -228,8 +234,9 @@ fun VideoActionsSheet(
                 ActionTile(Icons.Rounded.DriveFileMove, v.meta.shelf.substringAfterLast('/').ifBlank { "Folder" }, v.meta.shelf.isNotBlank(), Modifier.weight(1f)) { step = "move" }
                 ActionTile(Icons.Rounded.IosShare, "Export", false, Modifier.weight(1f)) { step = "export" }
             } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActionTile(Icons.Rounded.PlayArrow, "Play next", false, Modifier.weight(1f)) { act { app.queue.playNext(videoId); onDismiss() } }
-                ActionTile(Icons.Rounded.QueueMusic, if (inQueue) "In queue" else "Queue", inQueue, Modifier.weight(1f)) {
+                // Up next is read aloud, one after another.
+                ActionTile(Icons.Rounded.PlayArrow, "Listen next", false, Modifier.weight(1f)) { act { app.queue.playNext(videoId); onDismiss() } }
+                ActionTile(Icons.Rounded.QueueMusic, if (inQueue) "In Up next" else "Up next", inQueue, Modifier.weight(1f)) {
                     act { if (inQueue) app.queue.remove(videoId) else app.queue.add(videoId) }
                 }
                 val later = playlists.firstOrNull { it.id == WATCH_LATER }?.videoIds?.contains(videoId) == true
@@ -708,45 +715,6 @@ private fun MatchCard(f: app.obsi.core.data.BookLookup.Match, modifier: Modifier
     }
 }
 
-/** A page or a file can arrive with a name that means nothing. This lets the reader fix it. */
-@Composable
-fun RenameDialog(title: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    var text by remember { mutableStateOf(title) }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Change the name") },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                singleLine = false,
-                maxLines = 4,
-                placeholder = { Text("A name you will know") },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { val name = text.trim(); if (name.isNotEmpty()) onSave(name) },
-                enabled = text.trim().isNotEmpty() && text.trim() != title,
-            ) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-/** One question, asked the same way wherever a video can be removed. */
-@Composable
-fun RemoveVideoDialog(onKeep: () -> Unit, onRemove: () -> Unit) {
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onKeep,
-        title = { Text("Remove this article?") },
-        text = { Text("Its highlights and saved audio are removed from this phone. Your Obsidian note stays.") },
-        confirmButton = { TextButton(onClick = onRemove) { Text("Remove") } },
-        dismissButton = { TextButton(onClick = onKeep) { Text("Keep") } },
-    )
-}
-
 @Composable
 private fun RowDivider(start: androidx.compose.ui.unit.Dp = 50.dp) {
     androidx.compose.material3.HorizontalDivider(Modifier.padding(start = start), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -817,10 +785,10 @@ private fun ActionTile(
         },
         modifier = modifier,
         shape = RoundedCornerShape(22.dp),
-        color = if (active) scheme.primaryContainer else scheme.surfaceContainerHigh,
+        color = if (active) selectedFill() else scheme.surfaceContainerHigh,
     ) {
         Column(Modifier.padding(vertical = 14.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val tint = if (active) scheme.onPrimaryContainer else scheme.onSurface
+            val tint = if (active) scheme.primary else scheme.onSurface
             if (busy != null) {
                 if (busy >= 0f) androidx.compose.material3.CircularProgressIndicator(progress = { busy }, modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
                 else androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
@@ -1015,19 +983,12 @@ fun openVideoNote(ctx: android.content.Context, application: app.obsiread.ObsiRe
 
 
 /** Asks for a name, then makes the playlist. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun NewPlaylistDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("New list") },
-        text = {
-            OutlinedTextField(
-                value = name, onValueChange = { name = it }, singleLine = true, shape = RoundedCornerShape(18.dp),
-                placeholder = { Text("For example: Read this week") },
-            )
-        },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onCreate(name.trim()) }) { Text("Create") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    // A sheet that asks for the name, like every other name in the app.
+    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+        TextStep("New list", placeholder = "For example: Read this week", saveLabel = "Create", onBack = onDismiss, onSave = onCreate)
+    }
 }

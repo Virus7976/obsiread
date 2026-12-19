@@ -147,17 +147,7 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
 
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
-            OutlinedTextField(
-                value = query, onValueChange = { query = it; filter = null },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus),
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear") } },
-                placeholder = { Text("Search articles, highlights, notes", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                shape = MaterialTheme.shapes.extraLarge,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { shown.firstOrNull()?.let { open(it) } }),
-            )
+            SearchField(query, { query = it; filter = null }, "Search articles, highlights, notes", Modifier.focusRequester(focus))
 
             if (query.isNotBlank() && counts.size > 1) {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

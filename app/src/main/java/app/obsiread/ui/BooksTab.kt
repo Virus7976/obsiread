@@ -317,9 +317,10 @@ fun LazyListScope.booksTab(
     }
     val shelf = st.shelf(books, query)
     val searching = shelf.searching
-    // While picking, a tap picks. A long press starts picking, with that book picked.
+    // While picking, a tap picks. A long press opens the book's sheet, like everywhere in the app; its first row,
+    // Select, starts picking with that book picked.
     val open: (String) -> Unit = { id -> if (st.picking) st.toggle(id) else onOpen(id) }
-    val more: (String) -> Unit = { id -> if (st.picking) st.toggle(id) else st.picked.value = setOf(id) }
+    val more: (String) -> Unit = { id -> if (st.picking) st.toggle(id) else st.bookFor.value = id }
 
     // What you are reading now, as covers you can reach with one thumb.
     val reading = shelf.reading
@@ -509,15 +510,11 @@ fun BookCover(b: Article, modifier: Modifier) {
 
 @Composable
 private fun EmptyBooks(st: BooksState) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(Icons.AutoMirrored.Rounded.MenuBook, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(14.dp))
-        Text("No books yet", style = MaterialTheme.typography.titleMedium)
-        Text("Add books from your phone: EPUB, PDF, FB2, comics and more. Add a whole folder to keep its folders.", Modifier.padding(top = 6.dp),
-            textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(16.dp))
-        FilledTonalButton(onClick = { st.addOpen.value = true }) { Text("Add books") }
-    }
+    app.obsi.core.ui.EmptyState(
+        Icons.AutoMirrored.Rounded.MenuBook, "No books yet",
+        "Add EPUB, PDF, FB2, comics and more from your phone, or a whole folder.",
+        action = "Add books", onAction = { st.addOpen.value = true },
+    )
 }
 
 /** What a Readest import did, in one or two short sentences. */
@@ -668,8 +665,8 @@ fun AddBooksSheet(onDismiss: () -> Unit, onMessage: (String) -> Unit) {
 
 /** One book's details and what you can do with it: the same sheet as every other item, with the book's cover. */
 @Composable
-fun BookSheet(id: String, onOpen: (String) -> Unit, onDismiss: () -> Unit) {
-    VideoActionsSheet(id, onOpen = onOpen, onDismiss = onDismiss)
+fun BookSheet(id: String, onOpen: (String) -> Unit, onDismiss: () -> Unit, onSelect: (() -> Unit)? = null) {
+    VideoActionsSheet(id, onOpen = onOpen, onDismiss = onDismiss, onSelect = onSelect)
 }
 
 /**
@@ -764,16 +761,9 @@ private fun removeWithUndo(
     scope: kotlinx.coroutines.CoroutineScope, app: ObsiReadApp,
 ) {
     if (ids.isEmpty()) return
-    st.removing.value = st.removing.value + ids
+    // The app's one soft removal: hidden at once, Undo over every screen, gone for good once it has passed.
     // The removal runs in the app's own scope, so leaving the tab does not leave the books half removed.
-    app.appScope.launch {
-        val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-            snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(if (ids.size == 1) "Removed 1 book" else "Removed ${ids.size} books", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Long)
-        }
-        if (r != androidx.compose.material3.SnackbarResult.ActionPerformed) ids.forEach { app.removeVideo(it) }
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { st.removing.value = st.removing.value - ids }
-    }
+    app.removeSoon(ids)
 }
 
 /** A folder's sheet: rename it, move it into another folder, or remove it (its books move up a level). */

@@ -217,7 +217,9 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val settings by app.settings.state.collectAsState()
     val videos by app.library.articles.collectAsState()
-    val video = videos.firstOrNull { it.meta.id == videoId }
+    // Removed from inside the reader (or anywhere): it closes at once, and Undo shows over the screen below.
+    val removing by app.removing.collectAsState()
+    val video = videos.firstOrNull { it.meta.id == videoId }?.takeIf { videoId !in removing }
     if (video == null) {
         LaunchedEffect(Unit) { onBack() }
         return
@@ -295,6 +297,10 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     // Search keeps this text's words as the reader numbers them, so a hit opens at the right word.
     LaunchedEffect(built) {
         val b = built ?: return@LaunchedEffect
+        // The word count is the reader's own, so progress and "finished" match what you read. The count the
+        // page or file came with is close, not the same.
+        val n = b.doc.words.size
+        if (n > 0 && n != video.meta.words) app.library.edit(videoId) { it.copy(meta = it.meta.copy(words = n)) }
         withContext(Dispatchers.Default) { if (app.indexStale(videoId)) app.indexWords(videoId, b) }
     }
     // Read off the main thread: it ran on every frame while the page was loading.
@@ -720,10 +726,14 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                         },
                     )
                 } else if (settled && built == null && bodyMissing) {
-                    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (video.meta.isBook) "The text of this book is missing." else if (video.meta.doc) "The text of this file is missing." else "The text of this article is missing.", style = MaterialTheme.typography.bodyLarge)
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = { readAgain(null) }, shapes = ButtonDefaults.shapes()) { Text(if (video.meta.doc) "Read the file again" else "Read the page again") }
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        EmptyState(
+                            Icons.Rounded.Refresh,
+                            if (video.meta.isBook) "This book's text is missing" else if (video.meta.doc) "This file's text is missing" else "This article's text is missing",
+                            if (video.meta.doc) "Read the file again to bring it back. Highlights stay." else "Read the page again to bring it back. Highlights stay.",
+                            action = if (video.meta.doc) "Read the file again" else "Read the page again",
+                            onAction = { readAgain(null) },
+                        )
                     }
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
@@ -1143,11 +1153,12 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         if (showFound && searching) {
             val tv = tview
             val d = doc
-            val lines = remember(matchCount, query, d) {
-                if (tv == null || d == null) emptyList()
-                else foundLines(d.text, tv.matchStarts(), query.trim().length, heads, d::wordAtChar)
+            val starts = remember(matchCount, query, d) { if (tv == null || d == null) emptyList() else tv.matchStarts() }
+            val length = query.trim().length
+            val lineAt: (Int) -> FoundLine = remember(starts, d, heads) {
+                { i -> foundLine(d?.text.orEmpty(), starts, i, length, heads, { c -> d?.wordAtChar(c) ?: 0 }) }
             }
-            FoundSheet(lines, matchCount, matchAt, onPick = { i -> showFound = false; tview?.goToMatch(i)?.let { matchAt = it } }, onDismiss = { showFound = false })
+            FoundSheet(starts.size, matchAt, lineAt, onPick = { i -> showFound = false; tview?.goToMatch(i)?.let { matchAt = it } }, onDismiss = { showFound = false })
         }
         // Your words, over the whole screen, from every Obsi app.
         if (showVocab) VocabularyScreen(onBack = { showVocab = false }, onOpenUrl = { url -> if (settings.linksInApp) peekUrl = url else openLink(url) })

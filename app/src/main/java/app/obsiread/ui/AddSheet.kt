@@ -15,6 +15,10 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.rounded.RssFeed
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,7 +88,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Unit) {
+fun AddSheet(initial: String?, onDismiss: () -> Unit) {
     val app = LocalApp.current
     val nav = LocalNav.current
     val ctx = LocalContext.current
@@ -172,60 +176,30 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SheetHeader("Add a page")
-            OutlinedTextField(
-                value = input, onValueChange = { input = it },
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                singleLine = true, shape = RoundedCornerShape(50),
-                placeholder = { Text("Paste a web address") },
-                leadingIcon = { Icon(Icons.Rounded.Link, null) },
-                trailingIcon = {
-                    if (input.isNotEmpty()) IconButton(onClick = { input = ""; error = null }) { Icon(Icons.Rounded.Close, "Clear") }
-                },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { go(input) }),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FilledTonalButton(
-                    onClick = {
-                        val text = readClip(ctx)
-                        if (text.isNullOrBlank()) error = "The clipboard is empty." else { input = text; go(text) }
-                    },
-                    enabled = !busy,
-                    shapes = ButtonDefaults.shapes(),
-                ) {
-                    Icon(Icons.Rounded.ContentPaste, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Paste and add")
-                }
-                if (input.isNotBlank() && !busy) Button(onClick = { go(input) }, shapes = ButtonDefaults.shapes()) { Text("Add") }
-                if (input.isNotBlank() && !busy) androidx.compose.material3.OutlinedButton(onClick = { follow(input) }, shapes = ButtonDefaults.shapes()) { Text("Follow") }
-            }
-            // A PDF: from the phone, or one saved in another app.
-            FilledTonalButton(
-                onClick = { pickPdf.launch(docTypes) },
-                enabled = !busy,
-                shapes = ButtonDefaults.shapes(),
-            ) {
-                Icon(Icons.Rounded.Description, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Add a file")
-            }
-            if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
+            LinkField(input, { input = it; error = null }, Modifier.focusRequester(focus), onGo = { go(input) })
+            if (busy) Row(Modifier.padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                 LoadingIndicator(Modifier.size(40.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Reading the page…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-            // Some pages need you: to sign in, or to pass a check. The app's browser lets you, then reads it.
-            failedLink?.let { link ->
-                if (error != null) FilledTonalButton(onClick = { onDismiss(); nav.openBrowser(link, null) }, shapes = ButtonDefaults.shapes()) {
-                    Text("Open it in the browser")
+            error?.let { Text(it, Modifier.padding(horizontal = Space.xs), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            GroupCard {
+                // Some pages need you: to sign in, or to pass a check. The app's browser lets you, then reads it.
+                failedLink?.let { link ->
+                    if (error != null) ListRow(Icons.Rounded.Link, "Open it in the browser") { onDismiss(); nav.openBrowser(link, null) }
                 }
+                if (input.isBlank()) ListRow(Icons.Rounded.ContentPaste, "Paste and add") {
+                    if (!busy) {
+                        val text = readClip(ctx)
+                        if (text.isNullOrBlank()) error = "The clipboard is empty." else { input = text; go(text) }
+                    }
+                } else ListRow(Icons.Rounded.RssFeed, "Follow this site", subtitle = "New posts show on Home") { if (!busy) follow(input) }
+                // A PDF, a book or another file: from the phone, or one saved in another app.
+                ListRow(Icons.Rounded.Description, "Add a file") { if (!busy) pickPdf.launch(docTypes) }
             }
-            Text(
-                "Tip: in your browser, tap Share and pick ObsiRead. A file can be picked above, or shared here.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // The sheet's one main action.
+            if (input.isNotBlank()) PillButton("Add", { go(input) }, enabled = !busy)
+            Caption("In your browser, tap Share and pick ObsiRead.")
         }
     }
 }
@@ -280,3 +254,26 @@ private val docTypes = arrayOf(
     "application/octet-stream",
     "*/*",
 )
+/** The web address box: a round field like the search box, with a link icon and the keyboard's Go key. */
+@Composable
+private fun LinkField(value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier, onGo: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    androidx.compose.foundation.text.BasicTextField(
+        value = value, onValueChange = onValue, singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(scheme.primary),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { onGo() }),
+        modifier = modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(50)).background(scheme.surfaceContainerHigh),
+        decorationBox = { field ->
+            Row(Modifier.fillMaxSize().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Link, null, Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
+                Box(Modifier.weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text("Paste a web address", maxLines = 1, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
+                    field()
+                }
+                if (value.isNotEmpty()) IconButton(onClick = { onValue("") }, Modifier.size(34.dp)) { Icon(Icons.Rounded.Close, "Clear", Modifier.size(18.dp)) }
+            }
+        },
+    )
+}

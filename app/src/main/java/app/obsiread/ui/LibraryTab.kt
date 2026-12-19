@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material3.AlertDialog
@@ -101,6 +102,8 @@ class LibraryState(
     val picked: MutableState<Set<String>> = mutableStateOf(emptySet()),
     /** The tag whose options are open. */
     val tagFor: MutableState<String?> = mutableStateOf(null),
+    /** The site or category whose options are open: the view ("sites" or "categories") and its name. */
+    val groupFor: MutableState<Pair<String, String>?> = mutableStateOf(null),
 ) {
     /** True when something is opened inside the tab, so Back closes it first. */
     val deep: Boolean get() = group.value != null || (view.value == "lists" && path.value.isNotEmpty())
@@ -112,6 +115,13 @@ class LibraryState(
     fun startPicking(id: String) {
         picking.value = true
         picked.value = picked.value + id
+    }
+
+    /** Starts picking, with every one of [ids] picked. */
+    fun startPicking(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        picking.value = true
+        picked.value = picked.value + ids
     }
 
     /** Picks or unpicks [id]. Unpicking the last one ends picking. */
@@ -218,13 +228,14 @@ fun LazyListScope.libraryTab(
     if (!searching) item("lib-views") { LibraryViews(st, input, onLayout, onSort, onStatus) }
 
     fun sorted(list: List<Article>) = list.sortedFor(LibrarySortChoices.firstOrNull { it.id == input.sort }, input.down) { it.sortedBy(input.sort) }
-    // While picking, a tap picks. A long press starts picking.
+    // While picking, a tap picks. A long press opens the article's actions, like everywhere in the app; picking
+    // several starts from the "Select" row at the top of that sheet.
     val picking = st.picking.value
     val picked = st.picked.value
     val tap: (String) -> Unit = { id -> if (st.picking.value) st.toggle(id) else onOpen(id) }
-    val hold: (String) -> Unit = { id -> if (st.picking.value) st.toggle(id) else st.startPicking(id) }
     st.shownIds = emptySet()
     fun shown(all: List<Article>, tag: String, more: (String) -> Unit = onMore) {
+        val hold: (String) -> Unit = { id -> if (st.picking.value) st.toggle(id) else more(id) }
         // An article can be in a list twice after a sync merge; each shows once, so no two rows share a key.
         val list = all.distinctBy { it.meta.id }
         st.shownIds = st.shownIds + list.map { it.meta.id }
@@ -276,8 +287,8 @@ fun LazyListScope.libraryTab(
                 groups.forEach { (name, list) ->
                     val icon = when (v) { "sites" -> Icons.Rounded.Public; "tags" -> Icons.Rounded.Tag; else -> Icons.Rounded.Category }
                     item("lib-g-$v-$name") {
-                        // Hold a tag to rename it or take it off every article.
-                        HoldGroupRow(icon, if (v == "tags") "#$name" else name, articleCount(list.size), onLongClick = if (v == "tags") ({ st.tagFor.value = name }) else null) { st.group.value = name }
+                        // Hold a tag, a site or a category for what can be done to all of it.
+                        HoldGroupRow(icon, if (v == "tags") "#$name" else name, articleCount(list.size), onLongClick = { if (v == "tags") st.tagFor.value = name else st.groupFor.value = v to name }) { st.group.value = name }
                     }
                 }
             } else {
@@ -563,6 +574,9 @@ fun TagOptionsSheet(tag: String, st: LibraryState, onDismiss: () -> Unit) {
             ) {
                 SheetHeader("#$tag", articleCount(with.size))
                 GroupCard {
+                    ListRow(Icons.Rounded.SelectAll, "Select") { selectGroup(st, tag.lowercase(), with); onDismiss() }
+                }
+                GroupCard {
                     ListRow(Icons.Rounded.Edit, "Rename", subtitle = "A name another tag has joins the two") { step = "rename" }
                     ListRow(Icons.Rounded.Delete, "Delete this tag", scheme.error, "The articles stay") {
                         val before = with.associate { it.meta.id to it.tags }
@@ -583,6 +597,69 @@ fun TagOptionsSheet(tag: String, st: LibraryState, onDismiss: () -> Unit) {
                     }
                     if (st.group.value.equals(tag, true)) st.group.value = to.lowercase()
                 }
+                onDismiss()
+            }
+            else -> androidx.compose.runtime.LaunchedEffect(page) { step = null }
+        } }
+    }
+}
+
+/** Opens a tag, site or category and picks every article in it, so the bar at the top acts on all of them. */
+private fun selectGroup(st: LibraryState, name: String, list: List<Article>) {
+    st.group.value = name
+    st.startPicking(list.map { it.meta.id }.toSet())
+}
+
+/** What can be done to every article of one site or category: pick them all, finish them all, or rename a category. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun GroupOptionsSheet(view: String, name: String, st: LibraryState, onDismiss: () -> Unit) {
+    val app = LocalApp.current
+    val videos by app.library.articles.collectAsState()
+    val removing by app.removing.collectAsState()
+    val inIt = videos.filter { a ->
+        a.playlistId.isEmpty() && !a.meta.isBook && a.meta.id !in removing && a.inStatus(st.status.value) &&
+            if (view == "sites") a.site() == name else a.category.trim() == name
+    }
+    var step by remember { mutableStateOf<String?>(null) }
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
+        SheetPages(step, onBack = { step = null }) { page -> when (page) {
+            null -> Column(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SheetHeader(name, articleCount(inIt.size))
+                GroupCard {
+                    ListRow(Icons.Rounded.SelectAll, "Select") { selectGroup(st, name, inIt); onDismiss() }
+                }
+                val open = inIt.filter { !it.done }
+                if (open.isNotEmpty() || view == "categories") GroupCard {
+                    if (open.isNotEmpty()) ListRow(Icons.Rounded.CheckCircle, "Mark all as done") {
+                        val before = open.associate { it.meta.id to it.doneAt }
+                        app.setDone(before.keys, true)
+                        app.undoable.value = ObsiReadApp.Undoable(if (before.size == 1) "Marked as done" else "Marked ${before.size} as done") {
+                            app.library.editMany(before.keys) { a -> a.copy(doneAt = before[a.meta.id] ?: a.doneAt) }
+                        }
+                        onDismiss()
+                    }
+                    if (view == "categories") {
+                        ListRow(Icons.Rounded.Edit, "Rename") { step = "rename" }
+                        ListRow(Icons.Rounded.Delete, "Clear this category", MaterialTheme.colorScheme.error, "The articles stay") {
+                            val before = inIt.associate { it.meta.id to it.category }
+                            app.library.editMany(before.keys) { it.copy(category = "") }
+                            app.undoable.value = ObsiReadApp.Undoable("Cleared $name") {
+                                app.library.editMany(before.keys) { a -> a.copy(category = before[a.meta.id] ?: a.category) }
+                            }
+                            if (st.group.value == name) st.group.value = null
+                            onDismiss()
+                        }
+                    }
+                }
+            }
+            "rename" -> TextStep("Rename $name", name, "A category, like Learning", onBack = { step = null }) { to ->
+                val ids = inIt.map { it.meta.id }.toSet()
+                app.library.editMany(ids) { it.copy(category = to.trim()) }
+                if (st.group.value == name) st.group.value = to.trim()
                 onDismiss()
             }
             else -> androidx.compose.runtime.LaunchedEffect(page) { step = null }

@@ -416,19 +416,11 @@ internal fun FindBar(query: String, count: Int, at: Int, onQuery: (String) -> Un
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        androidx.compose.material3.OutlinedTextField(
-            value = query,
-            onValueChange = onQuery,
-            modifier = Modifier.weight(1f).focusRequester(focus),
-            singleLine = true,
-            placeholder = { Text("Find in this $noun") },
-            shape = RoundedCornerShape(50),
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onStep(1) }),
-        )
+        // The one search box of the app. The arrows step between matches.
+        SearchField(query, onQuery, "Find in this $noun", Modifier.weight(1f).focusRequester(focus))
         // A tap on the count lists every match, with the words around it.
         Text(
             if (query.trim().length < 2) "" else if (count == 0) "None" else "${at + 1}/$count",
@@ -567,36 +559,42 @@ internal data class FoundLine(val index: Int, val before: String, val match: Str
 
 /** Up to [max] matches as lines to list: about [room] letters each side of the match. */
 internal fun foundLines(text: String, starts: List<Int>, length: Int, heads: List<Heading>, wordAt: (Int) -> Int, max: Int = 500, room: Int = 40): List<FoundLine> =
-    starts.take(max).mapIndexed { i, a ->
-        val b = (a + length).coerceAtMost(text.length)
-        // Cut at a space on each side, so no word shows half.
-        val from = (a - room).coerceAtLeast(0).let { f -> if (f > 0 && !text[f - 1].isWhitespace()) text.indexOf(' ', f).takeIf { it in f until a }?.plus(1) ?: f else f }
-        val to = (b + room).coerceAtMost(text.length).let { t -> if (t < text.length && !text[t].isWhitespace()) text.lastIndexOf(' ', t).takeIf { it > b } ?: t else t }
-        fun clean(x: String) = x.replace(Regex("\\s+"), " ")
-        val w = wordAt(a)
-        FoundLine(
-            i,
-            (if (from > 0) "\u2026" else "") + clean(text.substring(from, a)).trimStart(),
-            text.substring(a, b),
-            clean(text.substring(b, to)).trimEnd() + if (to < text.length) "\u2026" else "",
-            heads.lastOrNull { it.word <= w }?.text,
-        )
-    }
+    starts.take(max).indices.map { i -> foundLine(text, starts, i, length, heads, wordAt, room) }
+
+/** Match number [i] as a line to list: about [room] letters each side of the match. Made only when shown. */
+internal fun foundLine(text: String, starts: List<Int>, i: Int, length: Int, heads: List<Heading>, wordAt: (Int) -> Int, room: Int = 40): FoundLine {
+    val a = starts[i]
+    val b = (a + length).coerceAtMost(text.length)
+    // Cut at a space on each side, so no word shows half.
+    val from = (a - room).coerceAtLeast(0).let { f -> if (f > 0 && !text[f - 1].isWhitespace()) text.indexOf(' ', f).takeIf { it in f until a }?.plus(1) ?: f else f }
+    val to = (b + room).coerceAtMost(text.length).let { t -> if (t < text.length && !text[t].isWhitespace()) text.lastIndexOf(' ', t).takeIf { it > b } ?: t else t }
+    fun clean(x: String) = x.replace(Regex("\\s+"), " ")
+    val w = wordAt(a)
+    return FoundLine(
+        i,
+        (if (from > 0) "\u2026" else "") + clean(text.substring(from, a)).trimStart(),
+        text.substring(a, b),
+        clean(text.substring(b, to)).trimEnd() + if (to < text.length) "\u2026" else "",
+        heads.lastOrNull { it.word <= w }?.text,
+    )
+}
 
 /** Every match of Find in a list. A tap goes to that one. */
 @Composable
-internal fun FoundSheet(lines: List<FoundLine>, total: Int, at: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+internal fun FoundSheet(total: Int, at: Int, lineAt: (Int) -> FoundLine, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    // Every match is listed. A line is made only as it scrolls into view, so a book with thousands of matches opens at once.
+    val made = remember(lineAt) { HashMap<Int, FoundLine>() }
     SmoothSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
         Text(
-            if (total > lines.size) "First ${lines.size} of $total matches" else if (total == 1) "1 match" else "$total matches",
+            if (total == 1) "1 match" else "$total matches",
             Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp),
             style = MaterialTheme.typography.titleMedium,
         )
-        val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = at.coerceIn(0, (lines.size - 1).coerceAtLeast(0)))
+        val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = at.coerceIn(0, (total - 1).coerceAtLeast(0)))
         androidx.compose.foundation.lazy.LazyColumn(state = list, modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-            items(lines.size) { i ->
-                val l = lines[i]
+            items(total) { i ->
+                val l = made.getOrPut(i) { lineAt(i) }
                 Column(
                     Modifier.fillMaxWidth().clickable { onPick(l.index) }
                         .background(if (l.index == at) scheme.secondaryContainer.copy(alpha = 0.5f) else androidx.compose.ui.graphics.Color.Transparent)

@@ -1,6 +1,15 @@
 package app.obsiread.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.VisibilityOff
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,15 +49,24 @@ fun ago(ms: Long, now: Long = System.currentTimeMillis()): String {
     }
 }
 
-/** One new post from a feed. A tap reads it into the library; [loading] shows while it is read. The cross hides it. */
+/**
+ * One post from a feed. A tap reads it into the library and opens it; [loading] shows while it is read.
+ * A hold opens its actions ([FeedPostSheet]). The cross, when there is one, hides a new post.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun FeedRow(f: FreshItem, onOpen: () -> Unit, onHide: () -> Unit, loading: Boolean = false) {
+fun FeedRow(f: FreshItem, onOpen: () -> Unit, onHide: (() -> Unit)?, loading: Boolean = false, onHold: (() -> Unit)? = null) {
     val scheme = MaterialTheme.colorScheme
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = !loading, onClick = onOpen).heightIn(min = 56.dp).padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth()
+            .combinedClickable(enabled = !loading, onClick = onOpen, onLongClickLabel = "Actions", onLongClick = onHold?.let { h ->
+                { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); h() }
+            })
+            .heightIn(min = 56.dp).padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(end = if (onHide == null) 16.dp else 0.dp)) {
             Text(f.item.title.ifBlank { f.item.link }, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 listOf(f.feed.title, ago(f.item.published)).filter { it.isNotBlank() }.joinToString(" · "),
@@ -56,24 +74,101 @@ fun FeedRow(f: FreshItem, onOpen: () -> Unit, onHide: () -> Unit, loading: Boole
             )
         }
         if (loading) androidx.compose.material3.LoadingIndicator(Modifier.padding(horizontal = 6.dp).size(36.dp))
-        else IconButton(onClick = onHide) { Icon(Icons.Rounded.Close, "Hide", Modifier.size(18.dp), tint = scheme.onSurfaceVariant) }
+        else if (onHide != null) IconButton(onClick = onHide) { Icon(Icons.Rounded.Close, "Hide", Modifier.size(18.dp), tint = scheme.onSurfaceVariant) }
     }
 }
 
-/** A feed you follow, with a button to stop. */
+/** "12 posts · checked 5m ago": what the feed has and when it was last looked at. No "0 posts". */
+internal fun followedLine(feed: Feed, now: Long = System.currentTimeMillis()): String {
+    val posts = feed.items.size.takeIf { it > 0 }?.let { if (it == 1) "1 post" else "$it posts" }
+    val checked = ago(feed.checkedAt, now).takeIf { it.isNotBlank() }?.let { if (it == "now") "checked just now" else "checked $it ago" }
+    return listOfNotNull(posts, checked).joinToString(" · ")
+}
+
+/** A feed you follow. A tap shows its posts; a hold opens its actions; Stop unfollows it. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun FollowedRow(feed: Feed, onUnfollow: () -> Unit) {
+fun FollowedRow(feed: Feed, onOpen: () -> Unit, onHold: () -> Unit, onUnfollow: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Rounded.RssFeed, null, Modifier.size(20.dp), tint = scheme.tertiary)
-        Column(Modifier.weight(1f).padding(start = 14.dp)) {
-            Text(feed.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                "${feed.items.size} posts" + (ago(feed.checkedAt).takeIf { it.isNotBlank() }?.let { " · read $it ago" }.orEmpty()).replace("read now ago", "read now"),
-                style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
-            )
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Row(
+        Modifier.fillMaxWidth()
+            .combinedClickable(onClick = onOpen, onLongClickLabel = "Actions", onLongClick = {
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onHold()
+            })
+            .heightIn(min = 56.dp).padding(start = 20.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.RssFeed, null, Modifier.size(24.dp), tint = scheme.onSurface)
+        Column(Modifier.weight(1f).padding(start = 16.dp, top = 8.dp, bottom = 8.dp)) {
+            Text(feed.title.ifBlank { feed.url }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val line = followedLine(feed)
+            if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1)
         }
-        androidx.compose.material3.TextButton(onClick = onUnfollow) { Text("Stop", color = scheme.onSurfaceVariant) }
+        app.obsi.core.ui.RowAction("Stop", onUnfollow)
+    }
+}
+
+/** What can be done with one feed post without opening it: save it, share it, open it in the browser, hide it. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun FeedPostSheet(f: FreshItem, onDismiss: () -> Unit, onOpen: () -> Unit, onHide: (() -> Unit)?) {
+    val readApp = LocalApp.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val link = f.item.link
+    app.obsi.core.ui.SmoothSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            app.obsi.core.ui.SheetHeader(f.item.title.ifBlank { link }, f.feed.title.ifBlank { null })
+            app.obsi.core.ui.GroupCard {
+                app.obsi.core.ui.ListRow(Icons.AutoMirrored.Rounded.MenuBook, "Read") { onDismiss(); onOpen() }
+                app.obsi.core.ui.ListRow(Icons.Rounded.BookmarkAdd, "Save without opening") {
+                    onDismiss()
+                    readApp.appScope.launch {
+                        runCatching { readApp.addLink(link) }
+                            .onSuccess { (_, isNew) -> readApp.feeds.hide(link); readApp.say(if (isNew) "Saved to your library." else "Already in your library.") }
+                            .onFailure { readApp.say(app.obsi.core.data.HttpWords.error(it, "Could not read that page.")) }
+                    }
+                }
+                app.obsi.core.ui.ListRow(Icons.Rounded.Share, "Share") {
+                    onDismiss()
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_TEXT, link).putExtra(android.content.Intent.EXTRA_SUBJECT, f.item.title)
+                    runCatching { ctx.startActivity(android.content.Intent.createChooser(send, null)) }
+                }
+                app.obsi.core.ui.ListRow(Icons.AutoMirrored.Rounded.OpenInNew, "Open in the browser") {
+                    onDismiss()
+                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
+                }
+                if (onHide != null) app.obsi.core.ui.ListRow(Icons.Rounded.VisibilityOff, "Hide") { onDismiss(); onHide() }
+            }
+        }
+    }
+}
+
+/** What can be done with a feed you follow: see its posts, open its site, or stop following it. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun FollowedSheet(feed: Feed, onDismiss: () -> Unit, onOpen: () -> Unit, onUnfollow: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    app.obsi.core.ui.SmoothSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            app.obsi.core.ui.SheetHeader(feed.title.ifBlank { feed.url }, followedLine(feed).ifBlank { null })
+            app.obsi.core.ui.GroupCard {
+                app.obsi.core.ui.ListRow(Icons.Rounded.RssFeed, "Show posts") { onDismiss(); onOpen() }
+                val site = feed.site.ifBlank { feed.url }
+                if (site.startsWith("http")) app.obsi.core.ui.ListRow(Icons.AutoMirrored.Rounded.OpenInNew, "Open the site") {
+                    onDismiss()
+                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(site))) }
+                }
+                app.obsi.core.ui.ListRow(Icons.Rounded.Close, "Stop following", MaterialTheme.colorScheme.error) { onDismiss(); onUnfollow() }
+            }
+        }
     }
 }
 

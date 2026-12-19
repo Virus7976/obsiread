@@ -129,6 +129,7 @@ import app.obsi.core.data.Playlist
 import app.obsiread.data.Article
 import app.obsiread.UNDO_MS
 import app.obsiread.data.FeedStore
+import app.obsiread.data.FreshItem
 import app.obsiread.data.ArticleMeta
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -138,8 +139,6 @@ import kotlinx.coroutines.async
 
 @Composable
 fun HomeScreen(
-    incoming: String?,
-    onConsumed: () -> Unit,
     onOpen: (String) -> Unit,
     onSettings: () -> Unit,
 ) {
@@ -181,7 +180,10 @@ fun HomeScreen(
     val reviewCards by app.reviews.cards.collectAsState()
     val vocabWords by remember { Vocabulary.get(app) }.words.collectAsState()
     // The one Review count (the reminder and widgets show the same), worked out again as the day turns over.
-    val dueCount by androidx.compose.runtime.produceState(0, videos, reviewCards, vocabWords, settings.reviewNewPerDay, settings.reviewMaxPerDay) {
+    // Keyed on the highlights only, not the whole library: listening saves the place every few seconds, and each
+    // count asks the other Obsi apps too, which costs battery.
+    val highlightKey = remember(videos) { videos.sumOf { a -> a.highlights.sumOf { 31L * it.id.hashCode() + it.text.length } } }
+    val dueCount by androidx.compose.runtime.produceState(0, highlightKey, reviewCards, vocabWords, settings.reviewNewPerDay, settings.reviewMaxPerDay) {
         while (true) {
             value = ReviewCount.today(app)
             val now = System.currentTimeMillis()
@@ -198,15 +200,6 @@ fun HomeScreen(
             else -> return@LaunchedEffect
         }
         WidgetActions.asked.value = null
-    }
-
-    // A playlist link that came from the YouTube app opens the Add pop-up with it filled in.
-    LaunchedEffect(incoming) {
-        if (incoming != null) {
-            addInitial = incoming
-            addOpen = true
-            onConsumed()
-        }
     }
 
     val visibleTabs = visibleHomeTabs(settings)
@@ -245,7 +238,7 @@ fun HomeScreen(
             lib.picking.value -> lib.stopPicking()
             query.isNotEmpty() -> query = ""
             showBooks && books.deep -> books.back()
-            page != null -> page = null
+            page != null -> page = if (page == "feed") "feeds" else null
             else -> lib.back()
         }
     }
@@ -285,6 +278,10 @@ fun HomeScreen(
             app.say(when (failed) { 0 -> "Done. Every feed is followed."; found.size -> "No feed could be read."; else -> "Done. $failed could not be read." })
         }
     }
+    // Feeds: the followed feed open on its own page, and the post or feed whose actions are open.
+    var feedUrl by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var postFor by remember { mutableStateOf<Pair<FreshItem, Boolean>?>(null) }
+    var followedFor by remember { mutableStateOf<String?>(null) }
     /** Shows [said] with Undo. [undo] runs only when Undo is tapped. */
     fun offerUndo(said: String, undo: () -> Unit) {
         scope.launch {
@@ -292,6 +289,10 @@ fun HomeScreen(
             val r = snackbar.showSnackbar(said, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
             if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) undo()
         }
+    }
+    fun unfollow(url: String) {
+        app.feeds.unfollow(url)?.let { was -> offerUndo("Stopped following ${was.title}") { app.feeds.restore(was) } }
+        if (page == "feed" && feedUrl == url) page = "feeds"
     }
     // Every way of marking a video lands here, so each one can be undone the same way.
     fun setDoneWithUndo(ids: Set<String>, done: Boolean) {
@@ -310,26 +311,8 @@ fun HomeScreen(
         val was = byId[id]?.done ?: return
         setDoneWithUndo(setOf(id), !was)
     }
-    // Removing, deleting a list or a tag, and the like: what can be undone shows here with Undo.
-    // Collected for as long as Home is here, so taking one off the flow does not cancel its own snackbar.
-    LaunchedEffect(Unit) {
-        app.undoable.collect { u ->
-            if (u == null) return@collect
-            app.undoable.value = null
-            // Undo is offered a little less long than the removal waits, so a late tap never finds the files gone.
-            // One made while Home was out of sight, say in the reader, gets only the time that is left.
-            val left = UNDO_MS - 1_000 - (System.currentTimeMillis() - u.at)
-            if (left < 1_500) return@collect
-            launch {
-                snackbar.currentSnackbarData?.dismiss()
-                val r = kotlinx.coroutines.withTimeoutOrNull(left) {
-                    snackbar.showSnackbar(u.said, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Indefinite)
-                }
-                if (r == null) snackbar.currentSnackbarData?.dismiss()
-                if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) u.undo()
-            }
-        }
-    }
+    // Removing, deleting a list or a tag, and the like: the app's one Undo line (App.kt) shows here, above the tabs.
+    val undoSnackbar = LocalUndoSnackbar.current
     // Picking several articles: what the bar at the top does with them.
     var addPickedToList by remember { mutableStateOf<Set<String>?>(null) }
     val pickedIds = lib.picked.value
@@ -462,7 +445,7 @@ fun HomeScreen(
             if (browsing && fresh.isNotEmpty()) {
                 item("feed-label") { SectionHeader("New from your feeds", fresh.size, always = true, limit = 3) { page = "feeds" } }
                 items(fresh.take(3), key = { "fd" + it.item.link }) { f ->
-                    FeedRow(f, { openFeedItem(f.item.link) }, { app.feeds.hide(f.item.link) }, loading = f.item.link in feedLoading)
+                    FeedRow(f, { openFeedItem(f.item.link) }, { app.feeds.hide(f.item.link) }, loading = f.item.link in feedLoading, onHold = { postFor = f to true })
                 }
             } else if (browsing && feedState.feeds.isNotEmpty()) {
                 // Nothing new, but the feeds you follow are still one tap away, to read old posts or stop one.
@@ -470,7 +453,18 @@ fun HomeScreen(
                     GroupRow(Icons.Rounded.RssFeed, "Feeds", "${feedState.feeds.size} followed · nothing new") { page = "feeds" }
                 }
             }
-            if (showLibrary && page != null) {
+            if (showLibrary && page == "feed") {
+                // One followed feed: every post it has, newest first. A tap reads it; a hold saves, shares or opens it.
+                val feed = feedState.feeds.firstOrNull { it.url == feedUrl }
+                item("page-head") { BackRow(feed?.title?.ifBlank { feed.url } ?: "Feed", { page = "feeds" }, feed?.let { followedLine(it) }?.ifBlank { null }) }
+                if (feed == null || feed.items.isEmpty()) item("feed-none") {
+                    Text(if (feed == null) "You no longer follow this feed." else "No posts yet. Pull down to check again.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (feed != null) items(feed.items.sortedByDescending { it.published }, key = { "fi" + it.link }) { post ->
+                    val f = FreshItem(post, feed)
+                    FeedRow(f, { openFeedItem(post.link) }, null, loading = post.link in feedLoading, onHold = { postFor = f to false })
+                }
+            } else if (showLibrary && page != null) {
                 val pageTitle = when (page) { "feeds" -> "Feeds"; "resume" -> "Reading now"; else -> "Pinned" }
                 val pageCount = when (page) { "feeds" -> fresh.size; "resume" -> resumeAll.size; else -> pinned.size }
                 if (page == "feeds") item("page-head") {
@@ -491,10 +485,12 @@ fun HomeScreen(
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     items(feedState.feeds, key = { "fl" + it.url }) { f ->
-                        FollowedRow(f) { app.feeds.unfollow(f.url)?.let { was -> offerUndo("Stopped following ${was.title}") { app.feeds.restore(was) } } }
+                        FollowedRow(f, onOpen = { feedUrl = f.url; page = "feed" }, onHold = { followedFor = f.url }, onUnfollow = { unfollow(f.url) })
                     }
                     if (fresh.isNotEmpty()) item("feeds-new") { SectionHeader("New posts", fresh.size, limit = Int.MAX_VALUE) {} }
-                    items(fresh, key = { "fp" + it.item.link }) { f -> FeedRow(f, { openFeedItem(f.item.link) }, { app.feeds.hide(f.item.link) }, loading = f.item.link in feedLoading) }
+                    items(fresh, key = { "fp" + it.item.link }) { f ->
+                        FeedRow(f, { openFeedItem(f.item.link) }, { app.feeds.hide(f.item.link) }, loading = f.item.link in feedLoading, onHold = { postFor = f to true })
+                    }
                 } else {
                     val list = (if (page == "resume") resumeAll else pinned).filter { it.matchesQuery(query) }
                     if (list.isEmpty()) item("page-none") {
@@ -571,6 +567,7 @@ fun HomeScreen(
         }
         lib.listFor.value?.let { path -> ListOptionsSheet(path, lib, onDismiss = { lib.listFor.value = null }) }
         lib.tagFor.value?.let { tag -> TagOptionsSheet(tag, lib, onDismiss = { lib.tagFor.value = null }) }
+        lib.groupFor.value?.let { (view, name) -> GroupOptionsSheet(view, name, lib, onDismiss = { lib.groupFor.value = null }) }
         addPickedToList?.let { ids ->
             SmoothSheet(onDismissRequest = { addPickedToList = null }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
                 AddToListPanel(ids, onDone = { addPickedToList = null; lib.stopPicking() })
@@ -585,17 +582,33 @@ fun HomeScreen(
         if (addOpen) AddSheet(
             initial = addInitial,
             onDismiss = { addOpen = false; addInitial = null },
-            onPlaylist = { openList(it) },
         )
 
         if (books.addOpen.value) AddBooksSheet(
             onDismiss = { books.addOpen.value = false },
             onMessage = { m -> scope.launch { snackbar.showSnackbar(m) } },
         )
-        books.bookFor.value?.let { id -> BookSheet(id, onOpen = onOpen, onDismiss = { books.bookFor.value = null }) }
+        books.bookFor.value?.let { id -> BookSheet(id, onOpen = onOpen, onDismiss = { books.bookFor.value = null }, onSelect = { books.picked.value = setOf(id) }) }
         if (showBooks) BooksOverlays(books, remember(videos) { videos.filter { it.meta.isBook } }, query, snackbar)
 
-        actionsFor?.let { id -> VideoActionsSheet(id, inPlaylist = actionsInPlaylist, pending = actionsMeta, onDismiss = { actionsFor = null }) }
+        // Held in the Library: the sheet's first row starts picking several, with this one picked.
+        postFor?.let { (f, isNew) ->
+            FeedPostSheet(
+                f, onDismiss = { postFor = null }, onOpen = { openFeedItem(f.item.link) },
+                onHide = if (isNew) ({ app.feeds.hide(f.item.link) }) else null,
+            )
+        }
+        followedFor?.let { url ->
+            feedState.feeds.firstOrNull { it.url == url }?.let { feed ->
+                FollowedSheet(feed, onDismiss = { followedFor = null }, onOpen = { feedUrl = url; page = "feed" }, onUnfollow = { unfollow(url) })
+            } ?: LaunchedEffect(url) { followedFor = null }
+        }
+        actionsFor?.let { id ->
+            VideoActionsSheet(
+                id, inPlaylist = actionsInPlaylist, pending = actionsMeta, onDismiss = { actionsFor = null },
+                onSelect = if (showLibrary) ({ lib.startPicking(id) }) else null,
+            )
+        }
 
         StatusBarScrim()
         // Picking several articles in the Library: the bar slides down over the page's name.
@@ -640,6 +653,11 @@ fun HomeScreen(
             Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.systemBars)
                 .padding(bottom = (if (nowId != null) 64.dp else 8.dp) + (if (tabbed) 72.dp else 4.dp)),
         )
+        androidx.compose.material3.SnackbarHost(
+            undoSnackbar,
+            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.systemBars)
+                .padding(bottom = (if (nowId != null) 64.dp else 8.dp) + (if (tabbed) 72.dp else 4.dp)),
+        )
     }
 }
 
@@ -651,76 +669,6 @@ private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, d
     }
 }
 
-private fun readClipboard(ctx: Context): String? {
-    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    return cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim()
-}
-
-@Composable
-private fun PreviewCard(
-    meta: ArticleMeta,
-    pinPlayer: Boolean,
-    highlighting: Boolean,
-    onPin: (Boolean) -> Unit,
-    onHighlighting: (Boolean) -> Unit,
-    onOpen: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp).fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        Column {
-            Box {
-                ArticleThumb(
-                    model = meta,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(MaterialTheme.shapes.extraLarge),
-                )
-                if (meta.words > 0) {
-                    Text(
-                        "${meta.minutes} min",
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)
-                            .clip(RoundedCornerShape(8.dp)).background(Color_scrim).padding(horizontal = 8.dp, vertical = 3.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = androidx.compose.ui.graphics.Color.White,
-                    )
-                }
-            }
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(meta.title, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text(meta.author, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = pinPlayer,
-                        onClick = { onPin(!pinPlayer) },
-                        label = { Text("Show video") },
-                        leadingIcon = { Icon(Icons.Rounded.Videocam, null, Modifier.size(18.dp)) },
-                    )
-                    FilterChip(
-                        selected = highlighting,
-                        onClick = { onHighlighting(!highlighting) },
-                        label = { Text("Highlighting") },
-                        leadingIcon = { Icon(Icons.Rounded.BorderColor, null, Modifier.size(18.dp)) },
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = onOpen, shapes = ButtonDefaults.shapes()) {
-                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Open reader")
-                    }
-                    TextButton(onClick = onDismiss) { Text("Not now") }
-                }
-            }
-        }
-    }
-}
-
-private val Color_scrim = androidx.compose.ui.graphics.Color(0xB3000000)
-
 /**
  * One article as a row. A long press runs [onLongPress], which opens its sheet unless the list picks instead.
  * [picked] is null when the list is not picking, else whether this one is picked.
@@ -731,7 +679,7 @@ internal fun VideoRow(v: Article, onMore: (String) -> Unit, onLongPress: (String
     val source = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth()
-            .then(if (picked == true) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
+            .then(if (picked == true) Modifier.background(selectedFill()) else Modifier)
             .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = {
                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongPress(v.meta.id)
             }, onClick = onClick)

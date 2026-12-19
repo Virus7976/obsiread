@@ -28,6 +28,16 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import app.obsiread.UNDO_MS
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -58,6 +68,9 @@ class Nav(
 
 val LocalNav = staticCompositionLocalOf<Nav> { error("Nav not provided") }
 
+/** The one Undo line of the app. Home shows it above its tabs; every other screen at the bottom. */
+val LocalUndoSnackbar = staticCompositionLocalOf { androidx.compose.material3.SnackbarHostState() }
+
 sealed interface Screen {
     data object Home : Screen
     /** The first-run walk-through. */
@@ -72,6 +85,49 @@ sealed interface Screen {
     data class Browser(val url: String, val note: String? = null) : Screen
 }
 
+/**
+ * The open screens as text, so the stack comes back after Android closed the app in the background.
+ * Each screen is a kind and its one value, split by a tab.
+ */
+private val ScreenStackSaver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.snapshots.SnapshotStateList<Screen>, String>(
+    save = { list ->
+        list.map { s ->
+            when (s) {
+                Screen.Home -> "home"
+                Screen.Welcome -> "welcome"
+                is Screen.Reader -> "reader\t" + s.id
+                Screen.Settings -> "settings"
+                Screen.Review -> "review"
+                Screen.Highlights -> "highlights"
+                Screen.Stats -> "stats"
+                Screen.Listen -> "listen"
+                is Screen.Template -> "template\t" + s.id
+                is Screen.Browser -> "browser\t" + s.url + "\t" + s.note.orEmpty()
+            }
+        }
+    },
+    restore = { saved ->
+        val screens = saved.mapNotNull { line ->
+            val p = line.split('\t')
+            when (p[0]) {
+                "home" -> Screen.Home
+                "welcome" -> Screen.Welcome
+                "reader" -> p.getOrNull(1)?.let { Screen.Reader(it) }
+                "settings" -> Screen.Settings
+                "review" -> Screen.Review
+                "highlights" -> Screen.Highlights
+                "stats" -> Screen.Stats
+                "listen" -> Screen.Listen
+                "template" -> p.getOrNull(1)?.let { Screen.Template(it) }
+                "browser" -> p.getOrNull(1)?.let { Screen.Browser(it, p.getOrNull(2)?.ifBlank { null }) }
+                else -> null
+            }
+        }
+        // Home is always underneath.
+        mutableStateListOf<Screen>().apply { add(Screen.Home); addAll(screens.filter { it != Screen.Home }) }
+    },
+)
+
 @Composable
 fun AppRoot(app: ObsiReadApp, incomingLink: String?, onLinkConsumed: () -> Unit) {
     val settings by app.settings.state.collectAsState()
@@ -80,7 +136,12 @@ fun AppRoot(app: ObsiReadApp, incomingLink: String?, onLinkConsumed: () -> Unit)
             // After an update: what changed, one time.
             WhatsNewAfterUpdate()
             ObsiOnLeave()
-            val stack = remember { mutableStateListOf<Screen>(Screen.Home).also { if (ObsiOnboarding.needed(app.settings.value)) it.add(Screen.Welcome) } }
+            val stack = androidx.compose.runtime.saveable.rememberSaveable(saver = ScreenStackSaver) {
+                mutableStateListOf<Screen>(Screen.Home).also { if (ObsiOnboarding.needed(app.settings.value)) it.add(Screen.Welcome) }
+            }
+            // The library file is read off the main thread at start. Screens wait for it, so a reader
+            // brought back after the app was closed never finds an empty library and closes itself.
+            val loaded by app.library.loaded.collectAsState()
             // Home stays underneath. A second Back in the same frame must not take it away too.
             fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
             BackHandler(enabled = stack.size > 1 && stack.last() != Screen.Welcome) { pop() }
@@ -122,7 +183,6 @@ fun AppRoot(app: ObsiReadApp, incomingLink: String?, onLinkConsumed: () -> Unit)
 
             // A page shared from a browser. It is read in the background and opens when it is ready,
             // whatever screen is open. If it fails, the reason shows.
-            var addLink by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
             androidx.compose.runtime.LaunchedEffect(incomingLink) {
                 val link = incomingLink ?: return@LaunchedEffect
                 onLinkConsumed()
@@ -154,33 +214,40 @@ fun AppRoot(app: ObsiReadApp, incomingLink: String?, onLinkConsumed: () -> Unit)
 
             // Self-healing: when a new release is found (for example a playback fix), say so right away.
             val update by app.updates.state.collectAsState()
-            var later by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+            var later by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
             // A skipped version does not pop up. Settings still shows it.
             (update as? app.obsi.core.update.UpdateState.Available)?.takeIf { !it.skipped }?.info?.let { info ->
-                if (later != info.version) {
-                    androidx.compose.material3.AlertDialog(
-                        onDismissRequest = { later = info.version },
-                        title = { androidx.compose.material3.Text("Update ready: ${info.version}") },
-                        text = {
-                            androidx.compose.material3.Text(
-                                info.notes.trim().ifBlank { "A new version is ready." }.take(500),
-                            )
-                        },
-                        confirmButton = {
-                            androidx.compose.material3.TextButton(onClick = { later = info.version; app.updates.installFlow(info) }) {
-                                androidx.compose.material3.Text("Install")
-                            }
-                        },
-                        dismissButton = {
-                            androidx.compose.material3.TextButton(onClick = { later = info.version }) {
-                                androidx.compose.material3.Text("Later")
-                            }
-                        },
-                    )
+                if (later != info.version) UpdateSheet(
+                    info,
+                    onInstall = { later = info.version; app.updates.installFlow(info) },
+                    onLater = { later = info.version },
+                    onSkip = { later = info.version; app.updates.ignore(info) },
+                )
+            }
+
+            // Undo, over every screen: removing an article from the reader shows it on the screen below.
+            val undoSnackbar = remember { androidx.compose.material3.SnackbarHostState() }
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                app.undoable.collect { u ->
+                    if (u == null) return@collect
+                    app.undoable.value = null
+                    // Undo is offered a little less long than the removal waits, so a late tap never finds the files gone.
+                    val left = UNDO_MS - 1_000 - (System.currentTimeMillis() - u.at)
+                    if (left < 1_500) return@collect
+                    launch {
+                        undoSnackbar.currentSnackbarData?.dismiss()
+                        val r = kotlinx.coroutines.withTimeoutOrNull(left) {
+                            undoSnackbar.showSnackbar(u.said, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Indefinite)
+                        }
+                        if (r == null) undoSnackbar.currentSnackbarData?.dismiss()
+                        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) u.undo()
+                    }
                 }
             }
 
+            CompositionLocalProvider(LocalUndoSnackbar provides undoSnackbar) {
             Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                if (!loaded) return@Surface
                 AnimatedContent(
                     targetState = stack.last(),
                     // Like an iPhone: a new screen slides in over the old one from the right edge, and the old one
@@ -205,8 +272,6 @@ fun AppRoot(app: ObsiReadApp, incomingLink: String?, onLinkConsumed: () -> Unit)
                     when (screen) {
                         Screen.Welcome -> ObsiOnboardingScreen(pitch = "Read articles from the web without the clutter. Highlight what matters, and save it to your Obsidian vault.", steps = emptyList(), onDone = { stack.remove(Screen.Welcome) })
                         Screen.Home -> HomeScreen(
-                            incoming = addLink,
-                            onConsumed = { addLink = null },
                             onOpen = nav.openVideo,
                             onSettings = { stack.add(Screen.Settings) },
                         )
@@ -232,6 +297,16 @@ fun AppRoot(app: ObsiReadApp, incomingLink: String?, onLinkConsumed: () -> Unit)
                     }
                 }
             }
+            // Home shows Undo above its tabs; every other screen here.
+            if (stack.last() != Screen.Home) androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+                androidx.compose.material3.SnackbarHost(
+                    undoSnackbar,
+                    Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
+                        .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.systemBars)
+                        .padding(bottom = 16.dp),
+                )
+            }
+            }
             }
             // Long jobs, like making context, show over every screen while they run.
             JobsBar()
@@ -250,4 +325,34 @@ private fun depth(s: Screen) = when (s) {
     Screen.Listen -> 2
     is Screen.Template -> 2
     is Screen.Browser -> 1
+}
+
+/** A new version is ready: what changed, drawn as the notes are written, then Install or Not now. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun UpdateSheet(info: app.obsi.core.update.UpdateInfo, onInstall: () -> Unit, onLater: () -> Unit, onSkip: () -> Unit) {
+    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    SmoothSheet(onDismissRequest = onLater, sheetState = sheet) {
+        androidx.compose.foundation.layout.Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Space.l).padding(bottom = Space.l),
+        ) {
+            SheetHeader("Update ready", info.version)
+            androidx.compose.foundation.layout.Box(
+                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = Space.xs, vertical = Space.s),
+            ) {
+                MarkdownText(info.notes.trim().ifBlank { "A new version is ready." })
+            }
+            androidx.compose.foundation.layout.Spacer(Modifier.height(Space.m))
+            PillButton("Install", onInstall)
+            androidx.compose.foundation.layout.Spacer(Modifier.height(Space.s))
+            PillButton("Not now", onLater, tone = PillTone.Quiet)
+            androidx.compose.material3.Text(
+                "Skip this version",
+                Modifier.fillMaxWidth().padding(top = Space.s).clip(androidx.compose.foundation.shape.CircleShape)
+                    .clickable(onClick = onSkip).padding(vertical = Space.m),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
+    }
 }
