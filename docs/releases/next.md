@@ -24,3 +24,9 @@
 - An update that needs your OK while the app is in the background shows a Tap to install notice.
 - Skip on an update means not now: it stays away for a day.
 - The app checks for updates whenever it comes to the front.
+- A fresh install saves notes under Obsi/ObsiRead and no longer names someone else's vault.
+- When the app loses access to your vault folder, Settings says so and lets you pick the folder again.
+- Backups: putting one back never saves over it half-way; the file picker opens at Obsi Backups; it tells you which keys to type again.
+- Permissions are asked only for the features you use, at most once a week, and never while another sheet is open.
+- Settings › Updates uses the same parts as the rest of Settings, and release notes show as proper text.
+- What's new shows its heading once.
