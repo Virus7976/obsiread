@@ -40,3 +40,10 @@
 - Picking the vault folder now checks it is an Obsidian vault. If it is not, it says so and offers Pick again or Use anyway.
 - The vault step of the first-run guide tells people without Obsidian that their highlights stay in the app and can be shared or exported, with a Get Obsidian link.
 - Importing clipper settings no longer freezes the screen while the file is read.
+- A link shared with no internet is no longer lost: it goes into your library at once with a quiet "Waiting for internet" line, and the page is read by itself when the phone is online again (no checking on a timer). A shared link also keeps loading if you leave the app.
+- Saving a book's note no longer copies the whole book into your vault, and opening Save or a background note update no longer reads the whole book first. A book's note is its highlights (or its description when it has none); only a template that asks for {{article}} gets the full text.
+- New installs start with the Default template (not Big Idea), tagged obsiread/article or obsiread/book. Your own templates are not touched.
+- With three or more phones syncing, highlights made on each are all kept, and reading on its own no longer rewrites the sync file every minute.
+- Android backup and moving to a new phone now keep your library, highlights, notes, places, settings, review cards, lists, feeds and saved words (book files, caches and AI keys stay out).
+- Dates on highlights follow your phone's language ("Dec 3" in the US), book counts read "1,204 books", and "Mark done" is now "Mark as done".
+- Faster search freshness checks on big libraries: one file looked at per article instead of the whole folder.
