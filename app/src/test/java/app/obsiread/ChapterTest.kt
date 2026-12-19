@@ -32,7 +32,7 @@ class ChapterTest {
         val pic = Highlight("p1", 10.0, 11.0, "Picture", w0 = 10, w1 = 10, pictures = listOf("file:///pics/a%20b.png"), picture = true, note = "my note")
         val line = NoteBuilder.highlightEntry(book(hs = listOf(pic)), pic, AppSettings())
         assertTrue(line, line.startsWith("> ![](file:///pics/a%20b.png) [Chapter 2 ↗]("))
-        assertTrue(line, line.endsWith("my note"))
+        assertTrue(line, line.endsWith("my note\n\n^hl-p1"))
         assertTrue(line, !line.contains("Picture"))
     }
 
@@ -45,7 +45,8 @@ class ChapterTest {
     @Test fun anOldNoteGetsItsChapterOnceAndKeepsEverythingElse() {
         val b = book().let { it.copy(meta = it.meta.copy(id = "book0000002")) }
         val plain = NoteBuilder.highlightEntry(b, inTwo, AppSettings(), withChapter = false)
-        val old = "---\ntitle: x\n---\n\nmy own words\n\n$plain\n"
+        // Written before chapters and before ids: the quote line alone.
+        val old = "---\ntitle: x\n---\n\nmy own words\n\n${plain.substringBefore("\n\n^hl-")}\n"
         val t = ClipTemplate(id = "t", name = "T", properties = emptyList())
         val built = NoteBuilder.build(t, b, "", AppSettings())
         val m = Updater.merge(old, built, b, AppSettings())
