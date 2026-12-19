@@ -1,5 +1,6 @@
 package app.obsiread.ui
 
+import app.obsi.core.lock.PrivateMarks
 import app.obsi.core.ui.HighlightNoteBar
 import app.obsi.core.data.ReadCounter
 import app.obsi.core.data.Epub.LINK as BOOK_LINK
@@ -204,7 +205,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     val s by LocalApp.current.settings.state.collectAsState()
     // Time spent reading, for the shared stats, by the article's title.
     val title = LocalApp.current.library.articles.collectAsState().value.firstOrNull { it.meta.id == videoId }?.meta?.title.orEmpty()
-    app.obsi.core.ui.CountTime(item = title)
+    // A private one counts its time without its title.
+    app.obsi.core.ui.CountTime(item = if (PrivateMarks.isPrivate("article", videoId)) "" else title)
     ReaderTheme(s.readerTheme) { ReaderBody(videoId, onBack) }
 }
 

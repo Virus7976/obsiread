@@ -1,5 +1,6 @@
 package app.obsiread.ui
 
+import app.obsi.core.ui.notPrivate
 import app.obsi.core.ui.Dictionary
 import app.obsi.core.ui.lookUpWord
 import app.obsi.core.ai.Meaning
@@ -94,7 +95,8 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
     val settings by app.settings.state.collectAsState()
     val allVideos by app.library.articles.collectAsState()
     val removing by app.removing.collectAsState()
-    val videos = remember(allVideos, removing) { allVideos.filter { it.meta.id !in removing } }
+    // Private things are never found here: Settings › Private has them.
+    val videos = remember(allVideos, removing) { allVideos.filter { it.meta.id !in removing } }.notPrivate("article") { it.meta.id }
     val byId = remember(videos) { videos.associateBy { it.meta.id } }
     val playlists by app.playlists.all.collectAsState()
     val scheme = MaterialTheme.colorScheme

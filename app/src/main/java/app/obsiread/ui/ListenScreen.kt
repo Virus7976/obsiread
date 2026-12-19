@@ -1,5 +1,6 @@
 package app.obsiread.ui
 
+import app.obsi.core.ui.notPrivate
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -23,7 +24,8 @@ fun ListenSettingsScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val app = ctx.applicationContext as ObsiReadApp
     val engine = remember { ReadAloud.get(ctx) }
-    val articles by app.library.articles.collectAsState()
+    // A private article's name does not show here.
+    val articles = app.library.articles.collectAsState().value.notPrivate("article") { it.meta.id }
     val items = remember(articles) {
         articles.sortedByDescending { it.addedAt }.map { a ->
             OfflineItem(a.meta.id, a.meta.title, a.meta.siteName) { app.listenDoc(a.meta.id) }

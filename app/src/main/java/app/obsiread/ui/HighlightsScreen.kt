@@ -1,5 +1,6 @@
 package app.obsiread.ui
 
+import app.obsi.core.ui.notPrivate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -16,7 +17,8 @@ import app.obsi.core.ui.HighlightsLibrary
 fun HighlightsScreen(onBack: () -> Unit) {
     val app = LocalApp.current
     val nav = LocalNav.current
-    val items by app.library.articles.collectAsState()
+    // Highlights from private articles and books stay in Settings › Private.
+    val items = app.library.articles.collectAsState().value.notPrivate("article") { it.meta.id }
     val sources = remember(items) { items.map { HighlightSource(it.meta.id, it.meta.title, it.meta.author, it.addedAt, it.highlights, url = it.meta.url) } }
     // Each row finds its article by id, not by a walk through the whole library.
     val byId = remember(items) { items.associateBy { it.meta.id } }

@@ -1,5 +1,6 @@
 package app.obsiread
 
+import app.obsi.core.ui.AppLockGate
 import app.obsi.core.widget.WidgetActions
 
 import app.obsi.core.*
@@ -44,7 +45,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) filesFrom(intent).takeIf { it.isNotEmpty() }?.let { addDocs(app, it) }
         if (intent?.getBooleanExtra(ReviewReminder.EXTRA_REVIEW, false) == true) app.openReview.value = true
         setContent {
-            AppRoot(app, incoming) { incoming = null }
+            // Settings › Private: the whole-app lock, when it is on, and the lock setup for a first "Make private".
+            AppLockGate(app.settings) { AppRoot(app, incoming) { incoming = null } }
         }
     }
 

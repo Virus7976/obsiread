@@ -1,5 +1,7 @@
 package app.obsiread.ui
 
+import app.obsi.core.ui.PrivateListRow
+import app.obsi.core.lock.PrivateMarks
 import app.obsi.core.ai.HighlightContext
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.SelectAll
@@ -397,6 +399,10 @@ fun VideoActionsSheet(
                 if (inPlaylist) {
                     RowDivider()
                     ListRow(Icons.Rounded.Add, "Move to library") { app.library.edit(videoId) { it.copy(playlistId = "") }; onDismiss() }
+                }
+                if (!PrivateMarks.isPrivate("article", videoId)) {
+                    RowDivider()
+                    PrivateListRow("article", videoId) { onDismiss() }
                 }
                 RowDivider()
                 // An article goes at once, with Undo on Home. A book still asks first.

@@ -1,5 +1,6 @@
 package app.obsiread
 
+import app.obsi.core.lock.withoutPrivate
 import app.obsi.core.widget.ContinueText
 import app.obsi.core.widget.WidgetSource
 import app.obsi.core.widget.widgetDeck
@@ -107,12 +108,12 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         app.obsi.core.share.SharedStyle.source = { app.obsi.core.share.ObsiStyle.of(settings.value) }
         app.obsi.core.share.SharedSettings.source = { settings.value }
         // Asked by the other Obsi apps, off the main thread: they wait for the library file to be read.
-        app.obsi.core.share.SharedReview.due = { settings.state.value.let { st -> reviews.today(library.loadedArticles(), st.reviewNewPerDay, st.reviewMaxPerDay) }.map { shared(it.item, it.highlight) } }
+        app.obsi.core.share.SharedReview.due = { settings.state.value.let { st -> reviews.today(shown(library.loadedArticles()), st.reviewNewPerDay, st.reviewMaxPerDay) }.map { shared(it.item, it.highlight) } }
         app.obsi.core.share.SharedReview.act = { key, action -> reviews.act(key, action) }
         app.obsi.core.share.SharedSearch.source = { q ->
-            app.obsiread.data.LibrarySearch.search(q, library.loadedArticles(), playlists.all.value).mapNotNull { h ->
+            app.obsiread.data.LibrarySearch.search(q, shown(library.loadedArticles()), playlists.all.value).mapNotNull { h ->
                 when (h.kind) { app.obsiread.data.HitKind.Video -> hitFor(h, "item"); app.obsiread.data.HitKind.Highlight -> hitFor(h, "highlight"); else -> null }
-            } + runCatching { textIndex.search(q, library.articles.value.map { app.obsi.core.data.TextIndex.Item(it.meta.id, true) }, perItem = 2, limit = 20) }.getOrDefault(emptyList()).mapNotNull { f ->
+            } + runCatching { textIndex.search(q, shown(library.articles.value).map { app.obsi.core.data.TextIndex.Item(it.meta.id, true) }, perItem = 2, limit = 20) }.getOrDefault(emptyList()).mapNotNull { f ->
                 val v = library.get(f.id) ?: return@mapNotNull null
                 app.obsi.core.share.SharedHit(app.obsi.core.ObsiApp.Read, "text", v.meta.title, "", f.snippet, f.id, f.at.toString(), 30.0)
             }
@@ -1131,7 +1132,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     // ---------- the home-screen widgets (the work is in obsi-core) ----------
 
     /** What Home lists under "Reading now": articles and books you started, the newest first. */
-    override suspend fun recent(context: android.content.Context, n: Int) = library.also { it.awaitLoaded() }.articles.value
+    override suspend fun recent(context: android.content.Context, n: Int) = shown(library.also { it.awaitLoaded() }.articles.value)
         .filter { a ->
             !a.done && if (a.meta.isBook) a.positionSec > 30 else a.playlistId.isEmpty() && a.positionSec > 5 && a.resumeSec > 0.0
         }
@@ -1142,7 +1143,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             else ContinueText.timed(a.meta.id, a.meta.title, a.positionSec, a.meta.durationSec.toDouble(), extra)
         }
 
-    override fun reviewDeck() = reviews.widgetDeck(library.articles.value) { it.meta.title }
+    override fun reviewDeck() = reviews.widgetDeck(shown(library.articles.value)) { it.meta.title }
 
     override fun sampleVariables(s: app.obsi.core.data.AppSettings): Map<String, String> {
         val v = library.articles.value.maxByOrNull { maxOf(it.playedAt, it.updatedAt) } ?: return emptyMap()
@@ -1215,6 +1216,20 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
 
     /** Every highlight, for the other Obsi apps to show. */
 
+    // ---------- Settings › Private ----------
+
+    /** [list] without private articles and books: for widgets, other Obsi apps, review. */
+    private fun shown(list: List<Article>) = list.withoutPrivate("article") { it.meta.id }
+
+    override fun privateItems(): List<app.obsi.core.lock.PrivateItem> = library.articles.value
+        .filter { app.obsi.core.lock.PrivateMarks.isPrivate("article", it.meta.id) }
+        .map { a ->
+            app.obsi.core.lock.PrivateItem(
+                "article", a.meta.id, a.meta.title, if (a.meta.isBook) "Books" else "Articles",
+                a.meta.author.ifBlank { a.meta.siteName }, a.meta.image,
+            )
+        }
+
     /** This app's answer when another Obsi app searches. */
     private fun hitFor(h: app.obsiread.data.Hit, kind: String) = app.obsi.core.share.SharedHit(
         app = app.obsi.core.ObsiApp.Read, kind = kind, title = h.title, subtitle = h.subtitle, snippet = h.snippet.orEmpty(),
@@ -1223,7 +1238,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     )
 
     private fun sharedHighlights(): List<app.obsi.core.share.SharedHighlight> =
-        library.loadedArticles().flatMap { a -> a.highlights.map { h -> shared(a, h) } }
+        shown(library.loadedArticles()).flatMap { a -> a.highlights.map { h -> shared(a, h) } }
 
     private fun shared(a: Article, h: app.obsi.core.data.Highlight) = app.obsi.core.share.SharedHighlight(
         app = app.obsi.core.ObsiApp.Read, itemId = a.meta.id, itemTitle = a.meta.title, text = h.text, note = h.note,

@@ -1,5 +1,6 @@
 package app.obsiread.ui
 
+import app.obsi.core.lock.PrivateUi
 import app.obsi.core.widget.WidgetActions
 
 import app.obsiread.web.WebReader
@@ -172,6 +173,13 @@ fun AppRoot(app: ObsiReadApp, incomingLink: String?, onLinkConsumed: () -> Unit)
                 )
             }
 
+            // An article or book tapped in Settings › Private.
+            val privateAsk by PrivateUi.opening.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(privateAsk) {
+                val p = privateAsk ?: return@LaunchedEffect
+                PrivateUi.opening.value = null
+                nav.openVideo(p.id)
+            }
             // An article another Obsi app asked to open.
             val openItem by app.openItem.collectAsState()
             androidx.compose.runtime.LaunchedEffect(openItem) {

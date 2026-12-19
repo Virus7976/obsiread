@@ -1,5 +1,6 @@
 package app.obsiread.ui
 
+import app.obsi.core.ui.notPrivate
 import app.obsi.core.ui.rememberReviewSession
 import app.obsi.core.ui.ReviewSessionState
 import app.obsi.core.data.Highlight
@@ -14,7 +15,8 @@ import app.obsi.core.ui.HighlightReviewScreen
 fun ReviewScreen(onBack: () -> Unit, session: ReviewSessionState = rememberReviewSession()) {
     val app = LocalApp.current
     val nav = LocalNav.current
-    val items by app.library.articles.collectAsState()
+    // Highlights from private articles and books stay in Settings › Private.
+    val items = app.library.articles.collectAsState().value.notPrivate("article") { it.meta.id }
     // Highlights deleted from Review, kept for Undo.
     val deleted = androidx.compose.runtime.remember { HashMap<String, Highlight>() }
     HighlightReviewScreen(

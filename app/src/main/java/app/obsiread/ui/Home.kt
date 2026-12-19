@@ -1,5 +1,6 @@
 package app.obsiread.ui
 
+import app.obsi.core.ui.notPrivate
 import app.obsi.core.data.ReviewCards
 import app.obsi.core.ReviewCount
 import app.obsi.core.widget.WidgetActions
@@ -149,7 +150,9 @@ fun HomeScreen(
     val allVideos by app.library.articles.collectAsState()
     // An article removed a moment ago is hidden while its Undo is offered.
     val removing by app.removing.collectAsState()
+    // Private articles and books show only in Settings › Private.
     val videos = remember(allVideos, removing) { if (removing.isEmpty()) allVideos else allVideos.filter { it.meta.id !in removing } }
+        .notPrivate("article") { it.meta.id }
     val byId = remember(videos) { videos.associateBy { it.meta.id } }
     // Read aloud: what plays now shows above the tabs, and the queue plays one article after another.
     val listen = remember { ReadAloud.get(ctx) }
@@ -159,7 +162,7 @@ fun HomeScreen(
     val clipping by app.clipping.collectAsState()
     // New posts from the sites you follow.
     val feedState by app.feeds.state.collectAsState()
-    val fresh = remember(feedState, videos) { FeedStore.fresh(feedState, videos.map { it.meta.id }.toSet()) }
+    val fresh = remember(feedState, allVideos) { FeedStore.fresh(feedState, allVideos.map { it.meta.id }.toSet()) }
     // The app's own scope, so leaving Home does not stop a check half way. The store runs one check at a time.
     LaunchedEffect(Unit) { app.appScope.launch { runCatching { app.feeds.check() } } }
 
