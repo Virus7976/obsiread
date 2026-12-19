@@ -15,3 +15,9 @@
 - Everything else is under More: Select, Move to end of Up next, Make context, Open note, Edit details, Export highlights, Export the file, Save audio for offline, Open the web page, Pin, Move to library, Make private. A book's Start over is there too.
 - Edit details holds name, picture, category and tags in one place; the menu has no text boxes any more. For a book: all its details plus category.
 - A folder's menu: Open, Listen to all next, Add all to Up next, More; Delete at the bottom. New folder, rename, move, order, export and private are under More.
+- Read aloud uses much less battery with the screen off or the reader closed. The spoken word is only followed while the page is on screen, and then it checks once per word instead of 20 times a second.
+- The lit word still follows the voice smoothly while you read along. The sleep timer and "end of the chapter" still stop at the exact spot.
+- Shaking the phone to add sleep-timer time now uses a low-power sensor mode, so a long sleep timer barely touches the battery.
+- The lock screen picture is made once and kept. Starting an article no longer stalls the screen, and the next sentence no longer redraws the notification picture.
+- Your listening place is saved at most every 30 seconds while playing, and always at once when you pause or stop.
+- With a phone voice or saved audio, read aloud no longer keeps Wi-Fi awake.
