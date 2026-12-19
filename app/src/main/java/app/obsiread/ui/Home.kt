@@ -249,6 +249,8 @@ fun HomeScreen(
     // New books in the folders you added come in once each time the app opens the tab.
     var booksChecked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    // "Added to Up next" with the other place (Listen next or the end) and Undo, from anywhere on this screen.
+    QueueAddedHost(app.queue, snackbar)
     LaunchedEffect(showBooks) {
         if (showBooks && !booksChecked) {
             booksChecked = true
@@ -672,10 +674,12 @@ fun HomeScreen(
             onCancel = { lib.stopPicking() },
             actions = listOf(
                 SelectAction(Icons.Rounded.CheckCircle, "Mark as done", main = true) { setDoneWithUndo(pickedIds, true); lib.stopPicking() },
-                SelectAction(Icons.Rounded.QueueMusic, "Add to Up next", main = true) {
-                    val ids = pickedIds.toList()
-                    app.queue.add(*ids.toTypedArray())
-                    scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(if (ids.size == 1) "Added to Up next" else "Added ${ids.size} to Up next") }
+                // The bar says where they went, and offers the other place and Undo. Holding the icon asks where.
+                SelectAction(
+                    Icons.Rounded.QueueMusic, "Add to Up next", main = true,
+                    queueAt = { at -> app.queue.put(pickedIds.toList(), at); lib.stopPicking() },
+                ) {
+                    app.queue.add(*pickedIds.toList().toTypedArray())
                     lib.stopPicking()
                 },
                 SelectAction(Icons.Rounded.DriveFileMove, "Move to a folder", main = true) { if (pickedIds.isNotEmpty()) movePicked = pickedIds },
@@ -706,7 +710,7 @@ fun HomeScreen(
             snackbar,
             Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.systemBars)
                 .padding(bottom = (if (nowId != null) 64.dp else 8.dp) + (if (tabbed) 72.dp else 4.dp)),
-        )
+        ) { ObsiSnackbar(it) }
         androidx.compose.material3.SnackbarHost(
             undoSnackbar,
             Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.systemBars)

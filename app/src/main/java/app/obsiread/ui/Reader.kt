@@ -227,6 +227,8 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         return
     }
     val snackbar = remember { SnackbarHostState() }
+    // "Added to Up next" from the article's menu, with the other place and Undo.
+    QueueAddedHost(app.queue, snackbar)
     // A page saved before the app knew check pages: it is the site's "Just a moment…", not the article.
     LaunchedEffect(videoId) {
         if (Regex("^(just a moment|attention required|security check|are you a robot)", RegexOption.IGNORE_CASE).containsMatchIn(video.meta.title.trim())) {
@@ -1134,7 +1136,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         SnackbarHost(
             snackbar,
             Modifier.align(Alignment.BottomCenter).padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 72.dp),
-        )
+        ) { ObsiSnackbar(it) }
         // Speed reading and paragraph mode cover the page. Closing one leaves the page where you stopped.
         speedFrom?.let { from ->
             val d = doc

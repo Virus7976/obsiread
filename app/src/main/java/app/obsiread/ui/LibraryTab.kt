@@ -72,6 +72,7 @@ import app.obsi.core.ui.SheetPages
 import app.obsi.core.ui.SheetHeader
 import app.obsi.core.ui.GroupCard
 import app.obsi.core.ui.ListRow
+import app.obsi.core.ui.QueueChoiceSheet
 import app.obsi.core.ui.ExportPanel
 import app.obsi.core.ui.TextStep
 import app.obsi.core.ui.QuickPickPanel
@@ -466,7 +467,13 @@ fun LibraryFolderSheet(path: String, st: LibraryState, view: FolderView, onDismi
         sort = folderSortFor(settings.librarySort),
         extra = { close ->
             if (inside.isNotEmpty()) {
-                ListRow(Icons.Rounded.QueueMusic, "Add all to Up next", subtitle = articleCount(inside.size)) { app.queue.add(*inside.toTypedArray()); close() }
+                // A tap adds at the place set in Settings › Up next; holding asks: Listen next or Add to end.
+                var queueChoice by remember { mutableStateOf(false) }
+                ListRow(Icons.Rounded.QueueMusic, "Add all to Up next", subtitle = articleCount(inside.size), onLongClick = { queueChoice = true }) { app.queue.add(*inside.toTypedArray()); close() }
+                if (queueChoice) QueueChoiceSheet(
+                    onPick = { place -> app.queue.put(inside, place); close() },
+                    onDismiss = { queueChoice = false }, picks = false,
+                )
                 ListRow(Icons.Rounded.IosShare, "Export this folder", subtitle = "Its articles, or their highlights") { exporting = path }
             }
         },

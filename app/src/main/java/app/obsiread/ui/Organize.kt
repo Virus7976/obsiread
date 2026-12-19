@@ -182,6 +182,7 @@ fun VideoActionsSheet(
     // Looking costs nothing. A choice that needs the video in the library puts it there first.
     fun act(block: () -> Unit) { if (inLib) block() }
     var step by remember(videoId) { mutableStateOf<String?>(null) }
+    var queueChoice by remember(videoId) { mutableStateOf(false) }
     val book = v.meta.isBook
 
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
@@ -239,9 +240,14 @@ fun VideoActionsSheet(
                 ActionTile(Icons.Rounded.IosShare, "Export", false, Modifier.weight(1f)) { step = "export" }
             } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Up next is read aloud, one after another.
-                ActionTile(Icons.Rounded.PlayArrow, "Listen next", false, Modifier.weight(1f)) { act { app.queue.playNext(videoId); onDismiss() } }
-                ActionTile(Icons.Rounded.QueueMusic, if (inQueue) "In Up next" else "Up next", inQueue, Modifier.weight(1f)) {
-                    act { if (inQueue) app.queue.remove(videoId) else app.queue.add(videoId) }
+                // The bar under the screen says where it went, and offers the other place and Undo.
+                ActionTile(Icons.Rounded.PlayArrow, "Listen next", false, Modifier.weight(1f)) { act { app.queue.playNext(listOf(videoId), tell = true); onDismiss() } }
+                // A tap adds at the place set in Settings › Up next; holding asks where.
+                ActionTile(
+                    Icons.Rounded.QueueMusic, if (inQueue) "In Up next" else "Up next", inQueue, Modifier.weight(1f),
+                    onLongClick = { queueChoice = true },
+                ) {
+                    act { if (inQueue) app.queue.remove(videoId) else { app.queue.add(videoId); onDismiss() } }
                 }
                 val later = playlists.firstOrNull { it.id == WATCH_LATER }?.videoIds?.contains(videoId) == true
                 ActionTile(if (later) Icons.Rounded.CheckCircle else Icons.Rounded.WatchLater, if (later) "On the list" else "Read later", later, Modifier.weight(1f)) {
@@ -254,6 +260,19 @@ fun VideoActionsSheet(
                         }
                     }
                 }
+            }
+
+            if (queueChoice) QueueChoiceSheet(
+                onPick = { at -> act { app.queue.put(listOf(videoId), at); onDismiss() } },
+                onDismiss = { queueChoice = false },
+            )
+
+            // In Up next: move it without dragging, or take it out.
+            val qAt = queue.indexOf(videoId)
+            if (qAt >= 0 && !book) GroupCard {
+                if (qAt > 0) ListRow(Icons.Rounded.VerticalAlignTop, "Listen next") { app.queue.playNext(videoId) }
+                if (qAt < queue.size - 1) ListRow(Icons.Rounded.ArrowDownward, "Move to end") { app.queue.moveToEnd(videoId) }
+                ListRow(Icons.Rounded.Close, "Remove from Up next") { app.queue.remove(videoId); onDismiss() }
             }
 
             // Most used first: where it lives. Each article is in one folder, like a file; a tap moves it.
@@ -764,20 +783,32 @@ private fun ActionTile(
     active: Boolean,
     modifier: Modifier = Modifier,
     busy: Float? = null,
+    /** Holding the tile, for a second choice. */
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     androidx.compose.material3.Surface(
-        onClick = {
-            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick)
-            onClick()
-        },
         modifier = modifier,
         shape = RoundedCornerShape(22.dp),
         color = if (active) selectedFill() else scheme.surfaceContainerHigh,
     ) {
-        Column(Modifier.padding(vertical = 14.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            Modifier.fillMaxWidth()
+                .combinedClickable(
+                    role = androidx.compose.ui.semantics.Role.Button,
+                    onLongClickLabel = if (onLongClick != null) "Choose where" else null,
+                    onLongClick = onLongClick?.let { hold ->
+                        { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); hold() }
+                    },
+                    onClick = {
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick)
+                        onClick()
+                    },
+                )
+                .padding(vertical = 14.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val tint = if (active) scheme.primary else scheme.onSurface
             if (busy != null) {
                 if (busy >= 0f) androidx.compose.material3.CircularProgressIndicator(progress = { busy }, modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
