@@ -4,3 +4,8 @@
 - Read aloud starts sooner on a big book, and a highlight's context in Highlights shows sooner.
 - Highlights list in the reader: the note box is the app's own text box, opens with the keyboard up, and has a Done tick. Hold a highlight for its menu, which can now add or change the note.
 - The "Reading now" page with nothing on it says so, instead of "Nothing is pinned".
+- Small text pop-ups (default subject, Obsi folder, tags, template name) open as a sheet from the bottom with a Save button.
+- The Save to Obsidian sheet and the highlight note box use the app's one text box look.
+- The Install button for an update says how much mobile data it uses when you are not on Wi-Fi, and a download that was already done is not fetched again.
+- Highlights from the other Obsi apps and their Review count no longer blink empty each time you open a page.
+- Putting a backup back can no longer be undone by a save landing at the same moment.
