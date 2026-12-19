@@ -19,3 +19,8 @@
 - Big books no longer build their text twice when saved to Obsidian. The word count is the same in the library and the reader.
 - The Review count no longer recounts every few seconds while you read, which saves battery.
 - Long PDFs open at once instead of measuring every page first.
+- Updates carry on after you allow installs from this app, without opening Settings again.
+- If you turn down the update approval, the download stops instead of hanging.
+- An update that needs your OK while the app is in the background shows a Tap to install notice.
+- Skip on an update means not now: it stays away for a day.
+- The app checks for updates whenever it comes to the front.
