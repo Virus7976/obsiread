@@ -314,6 +314,13 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         mainScope.launch {
             listen.ui.map { it.playing || it.loading }.distinctUntilChanged().collect { going -> if (!going) savePlace(write = true) }
         }
+        // Chinese, Japanese and Thai pages get real words, except pages that already had highlights or a place.
+        appScope.launch {
+            library.awaitLoaded()
+            ArticleDoc.keepOldCut(java.io.File(filesDir, "article-old-cut.txt")) {
+                library.articles.value.filter { it.highlights.isNotEmpty() || it.positionSec > 0 }.map { it.meta.id }
+            }
+        }
         // Books read by an older book reader are read again, for chapters, pictures and covers.
         appScope.launch { kotlinx.coroutines.delay(8_000); upgradeBooks() }
         keepNotesUpdated()
@@ -762,7 +769,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
                     val at = place?.updatedAt?.takeIf { it > 0 } ?: b.updatedAt
                     // The book's chapters are read once, for its place and its highlights both.
                     val chapters = lazy { file?.let { readestChapters(a, it) } }
-                    val word = file?.let { f -> wordForReadest(a, f, place, b.progress) { chapters.value } }
+                    val word = file?.let { f -> runCatching { wordForReadest(a, f, place, b.progress) { chapters.value } }.getOrNull() }
                     // Readest's place wins unless you read on here after it.
                     if (word != null && word > 0 && (a.positionSec <= 0 || a.playedAt < at)) {
                         library.edit(id) { it.copy(positionSec = word.toDouble(), playedAt = maxOf(it.playedAt, at), startedAt = if (it.startedAt > 0) it.startedAt else at) }
@@ -867,7 +874,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     /** Each chapter of an EPUB, by its reading-order place, with its number of words. Null for a PDF. */
     private fun readestChapters(a: Article, file: java.io.File): List<Pair<Int, Int>>? {
         if (a.meta.docExt != "epub") return null
-        val book = app.obsi.core.data.Epub.read(file, app.obsiread.data.DocStore.pictureDir(this, a.meta.id)) ?: return null
+        // One book too big to read is left out; the rest of the import goes on.
+        val book = runCatching { app.obsi.core.data.Epub.read(file, app.obsiread.data.DocStore.pictureDir(this, a.meta.id)) }.getOrNull() ?: return null
         return book.chapters.map { it.spine to app.obsiread.data.Markdown.from(it.html).split(Regex("\\s+")).count { w -> w.isNotBlank() } }
     }
 
@@ -1236,7 +1244,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
 
     override fun sampleVariables(s: app.obsi.core.data.AppSettings): Map<String, String> {
         val v = library.articles.value.maxByOrNull { maxOf(it.playedAt, it.updatedAt) } ?: return emptyMap()
-        val lines = library.loadBody(v.meta.id)?.let { app.obsiread.data.Markdown.from(it) }.orEmpty()
+        // A preview: the start of the text is enough, so a whole book is never read or turned into text for it.
+        val lines = library.loadBodyStart(v.meta.id, 60_000)?.let { app.obsiread.data.Markdown.from(it) }.orEmpty()
         return app.obsiread.obsidian.NoteBuilder.variables(v, lines, s)
     }
 

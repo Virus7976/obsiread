@@ -210,6 +210,21 @@ class Library(private val context: Context) :
     fun loadBody(id: String): String? = runCatching {
         StoreFiles.read(File(bodyDir(), "$id.html"), File(bodyDir(), "$id.html.bak")) { it }
     }.getOrNull()
+
+    /** At most the first [chars] letters of the body, for a preview: a whole book is never read for it. */
+    fun loadBodyStart(id: String, chars: Int): String? = runCatching {
+        val f = File(bodyDir(), "$id.html").takeIf { it.isFile } ?: return@runCatching null
+        f.bufferedReader(Charsets.UTF_8).use { r ->
+            val buf = CharArray(chars)
+            var n = 0
+            while (n < chars) {
+                val got = r.read(buf, n, chars - n)
+                if (got < 0) break
+                n += got
+            }
+            String(buf, 0, n)
+        }
+    }.getOrNull()
 }
 
 /** Why a file could not be saved on the phone, in plain words. */
