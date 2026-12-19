@@ -302,7 +302,7 @@ fun AppRoot(app: ObsiReadApp, incomingLink: String?, onLinkConsumed: () -> Unit)
                 androidx.compose.material3.SnackbarHost(
                     undoSnackbar,
                     Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
-                        .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.systemBars)
+                        .navigationBarsPadding()
                         .padding(bottom = 16.dp),
                 )
             }
