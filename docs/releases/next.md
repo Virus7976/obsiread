@@ -23,3 +23,12 @@
 - With a phone voice or saved audio, read aloud no longer keeps Wi-Fi awake.
 - A quote from a book, file, picture or note now links back into ObsiRead at that quote (obsiread://open?id=<id>&w=<word>), instead of an empty [↗]() link.
 - Templates can use {{appLink}}: a link that opens the saved copy in ObsiRead. Web quotes still link to the web page, at the quote.
+- A note written on Windows is updated in place: no second block of properties, no duplicate note, line ends kept.
+- Saving never makes "Title 1.md" for a book or article that already has a note, even right after sync; a moved or renamed note is still found, and a gone one asks "Note not found. Save again?" once.
+- File names work for Chinese, Japanese and emoji titles, and # ^ [ ] | no longer break links.
+- No more "Auto-save skipped: pick your vault folder" at every highlight: it shows once a session, and waiting notes show as one line in Settings › Vaults with Pick again and Try again.
+- A note change is never lost to a closed app, a restart or a vault that cannot be reached: it waits and is written later.
+- Linking a vault offers "Save N items with highlights but no note", and turns on Save by itself for new users.
+- Highlights from your other device through sync are written by that device only.
+- Private articles and books (and those in a private folder) are no longer sent to the AI service or Find the source, and their notes get nothing new.
+- Word notes go to Obsi/Words, not a new Words folder at the top of the vault (the Spaced Writing plugin's folder is used when the plugin is in the vault).
