@@ -536,12 +536,11 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
             .putExtra(Intent.EXTRA_TEXT, video.meta.url)
         runCatching { ctx.startActivity(Intent.createChooser(send, null)) }
     }
-    fun shareQuote(text: String) {
-        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-            .putExtra(Intent.EXTRA_SUBJECT, video.meta.title)
-            .putExtra(Intent.EXTRA_TEXT, quoteText(text, video.meta.title, video.meta.author, video.meta.url))
-        runCatching { ctx.startActivity(Intent.createChooser(send, null)) }
-    }
+    // Picked words: Share as a card, Share as text or Copy, the same sheet as every quote.
+    val quoteSharer = rememberQuoteShare()
+    fun shareQuote(text: String) = quoteSharer.menu(
+        QuoteShare(text, video.meta.title, speaker = video.meta.author, link = video.meta.url.takeIf { it.startsWith("http") }.orEmpty()),
+    )
     // A book or file whose own file is gone: pick it on the phone, and it is read again from there.
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
