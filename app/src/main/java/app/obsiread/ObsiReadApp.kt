@@ -262,7 +262,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             }
         }
         seedFromBundledClipperSettings()
-        updates.checkIfDue()
+        // No update check here: SelfUpdate looks when the app comes to the front, so a start by a widget or the
+        // player in the background never goes to the network.
         // Up next is read aloud one after another: when one article ends, the next starts.
         val listen = app.obsi.core.speech.ReadAloud.get(this)
         listen.upNext = { finished ->
