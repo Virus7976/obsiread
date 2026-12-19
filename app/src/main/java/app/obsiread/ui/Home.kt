@@ -402,6 +402,14 @@ fun HomeScreen(
             lastTab[0] = tabIndex
             tabIn.animateTo(1f, androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0.9f, 0.1f, 1f)))
         }
+        // Worked out again only when the library changes, not on every redraw of the screen. Books live in their own tab.
+        val libraryVideos = remember(videos) { videos.filter { it.playlistId.isEmpty() && !it.meta.isBook } }
+        val bookList = remember(videos) { videos.filter { it.meta.isBook } }
+        // What is playing now is in the bar at the bottom already.
+        val resumeAll = remember(libraryVideos, nowId) {
+            libraryVideos.filter { !it.done && it.positionSec > 5 && it.resumeSec > 0.0 && it.meta.id != nowId }.sortedByDescending { maxOf(it.playedAt, it.updatedAt) }
+        }
+        val pinned = remember(libraryVideos) { libraryVideos.filter { it.pinned } }
         LazyColumn(
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 alpha = tabIn.value
@@ -432,14 +440,8 @@ fun HomeScreen(
                 }
             }
 
-            // Books live in their own tab.
-            val libraryVideos = videos.filter { it.playlistId.isEmpty() && !it.meta.isBook }
-            val bookList = videos.filter { it.meta.isBook }
             val searching = query.isNotBlank()
             val browsing = showLibrary && !lib.deep && !searching && page == null
-            // What is playing now is in the bar at the bottom already.
-            val resumeAll = libraryVideos.filter { !it.done && it.positionSec > 5 && it.resumeSec > 0.0 && it.meta.id != nowId }.sortedByDescending { maxOf(it.playedAt, it.updatedAt) }
-            val pinned = libraryVideos.filter { it.pinned }
             val onMoreVideo: (String) -> Unit = { actionsInPlaylist = false; actionsFor = it }
             val rowPad = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)
 
