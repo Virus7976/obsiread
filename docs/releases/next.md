@@ -1,0 +1,4 @@
+- A highlight's note bar has a Share button: Share as a card, Share as text or Copy.
+- Share on picked words opens the same menu, so a passage can become a card.
+- Share as a card opens a card editor with a live preview: background, font, size, alignment, quote marks, what shows, and the shape (Story, Square, Portrait). Then Share, Save to photos or Copy image.
+- The Highlights page and Review offer "Share as a card" next to "Share as text".
