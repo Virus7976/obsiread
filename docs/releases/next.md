@@ -32,3 +32,11 @@
 - Highlights from your other device through sync are written by that device only.
 - Private articles and books (and those in a private folder) are no longer sent to the AI service or Find the source, and their notes get nothing new.
 - Word notes go to Obsi/Words, not a new Words folder at the top of the vault (the Spaced Writing plugin's folder is used when the plugin is in the vault).
+- Page places and times in notes and links are always written with plain digits, even when the phone is set to Arabic, Persian or Bengali.
+- Search ignores accents and apostrophes: "cafe" finds "Café", "dont" finds "don’t". This works for titles, authors, sites, tags, highlights and notes.
+- Search also finds a highlight by what AI wrote about it, and ranks whole-word matches first.
+- Chinese and Japanese full stops (。！？) now end a sentence, so the text around a highlight is cut in the right place.
+- A book too big for the phone now says "This book is too big to open." instead of crashing or saying it has no text. A single huge picture inside a book is left out and the book still opens.
+- Picking the vault folder now checks it is an Obsidian vault. If it is not, it says so and offers Pick again or Use anyway.
+- The vault step of the first-run guide tells people without Obsidian that their highlights stay in the app and can be shared or exported, with a Get Obsidian link.
+- Importing clipper settings no longer freezes the screen while the file is read.
