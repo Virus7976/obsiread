@@ -1,0 +1,6 @@
+- Each Home tab keeps its own scroll place. Going to Books and back to Library lands where you were, and so does closing a list, folder or feed. A search still starts at the top.
+- A new book or file opens faster the first time: it is laid out once, not twice. Books and files no longer show "min read" under the title.
+- New articles no longer jump a moment after they open.
+- Read aloud starts sooner on a big book, and a highlight's context in Highlights shows sooner.
+- Highlights list in the reader: the note box is the app's own text box, opens with the keyboard up, and has a Done tick. Hold a highlight for its menu, which can now add or change the note.
+- The "Reading now" page with nothing on it says so, instead of "Nothing is pinned".
