@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
         WidgetActions.take(intent)
         // A PDF shared from Files or any other app: read it, then open it.
         if (savedInstanceState == null) fileFrom(intent)?.let { addDoc(app, it) }
+        if (savedInstanceState == null) filesFrom(intent).takeIf { it.isNotEmpty() }?.let { addDocs(app, it) }
         if (intent?.getBooleanExtra(ReviewReminder.EXTRA_REVIEW, false) == true) app.openReview.value = true
         setContent {
             AppRoot(app, incoming) { incoming = null }
@@ -66,6 +67,41 @@ class MainActivity : ComponentActivity() {
         openFrom(intent)
         WidgetActions.take(intent)
         fileFrom(intent)?.let { addDoc(application as ObsiReadApp, it) }
+        filesFrom(intent).takeIf { it.isNotEmpty() }?.let { addDocs(application as ObsiReadApp, it) }
+    }
+
+    /** The files of a share of several at once (SEND_MULTIPLE). Empty for anything else. */
+    private fun filesFrom(intent: Intent?): List<android.net.Uri> {
+        if (intent?.action != Intent.ACTION_SEND_MULTIPLE) return emptyList()
+        @Suppress("DEPRECATION")
+        val list = intent.getParcelableArrayListExtra<android.os.Parcelable>(Intent.EXTRA_STREAM).orEmpty().mapNotNull { it as? android.net.Uri }
+        // Some apps put the files only in the clip.
+        return list.ifEmpty { intent.clipData?.let { c -> (0 until c.itemCount).mapNotNull { c.getItemAt(it).uri } }.orEmpty() }.distinct()
+    }
+
+    /**
+     * Several files shared at once: each is read in turn, then one line says how it went. A single one opens
+     * when it is ready, like one file shared alone.
+     */
+    private fun addDocs(app: ObsiReadApp, uris: List<android.net.Uri>) {
+        if (uris.size == 1) { addDoc(app, uris.first()); return }
+        app.appScope.launch {
+            var added = 0; var had = 0; var failed = 0
+            var lastError: Throwable? = null
+            uris.forEachIndexed { i, uri ->
+                val name = fileName(uri)
+                app.bookWork.value = "Adding ${i + 1} of ${uris.size} files…"
+                runCatching { app.addDocFrom(uri, name) }
+                    .onSuccess { (_, isNew) -> if (isNew) added++ else had++ }
+                    .onFailure { failed++; lastError = it }
+            }
+            app.bookWork.value = null
+            app.say(listOfNotNull(
+                if (added > 0) "Added $added." else null,
+                if (had > 0) "$had already in your library." else null,
+                if (failed > 0) (if (failed == 1 && added + had == 0) HttpWords.error(lastError, "Could not read that file.") else "$failed could not be read.") else null,
+            ).joinToString(" "))
+        }
     }
 
     /** Reads a PDF another app shared, then opens it. A file that cannot be read says why. */

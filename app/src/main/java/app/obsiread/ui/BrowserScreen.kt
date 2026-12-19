@@ -129,7 +129,8 @@ fun BrowserScreen(startUrl: String, note: String?, onBack: () -> Unit, onRead: (
         scope.launch {
             runCatching {
                 if (Defuddle.isCheck(v)) throw java.io.IOException("Do the check on the page first.")
-                val found = Defuddle.run(v)
+                // The page you see is read as it is: no buttons tapped, no scrolling.
+                val found = Defuddle.run(v, expand = false)
                 app.addFound(found, v.url ?: url)
             }.onSuccess { id -> onRead(id) }
                 .onFailure { snackbar.showSnackbar(HttpWords.error(it, "Could not read this page.")) }

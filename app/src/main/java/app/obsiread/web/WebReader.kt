@@ -36,10 +36,14 @@ object Defuddle {
     private fun script(context: Context): String =
         script ?: context.assets.open("defuddle.js").bufferedReader().use { it.readText() }.also { script = it }
 
-    /** Reads the page [view] shows now. Returns the JSON Defuddle gave, as text. Call on the main thread. */
-    suspend fun run(view: WebView): String {
+    /**
+     * Reads the page [view] shows now. Returns the JSON Defuddle gave, as text. Call on the main thread.
+     * [expand] taps "more comments" buttons and scrolls first. It is only for the hidden reading WebView: on
+     * the page you are looking at in the browser it would scroll it and click things under your finger.
+     */
+    suspend fun run(view: WebView, expand: Boolean = true): String {
         val ctx = view.context
-        expandComments(view)
+        if (expand) expandComments(view)
         val loaded = eval(view, "typeof window.Defuddle === 'function'")
         // The script registers with a page's own module loader when it finds one (PMC has one), and then never
         // shows up as window.Defuddle. Run it with define, exports and module hidden, so it always does.
