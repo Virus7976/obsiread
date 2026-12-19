@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.RemoveDone
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.NoteAdd
@@ -107,6 +108,13 @@ import app.obsiread.ObsiReadApp
 import app.obsiread.data.Article
 import app.obsiread.data.BookAuthors
 import app.obsiread.data.Shelves
+import app.obsi.core.folder.FolderTree
+import app.obsi.core.folder.FolderView
+import app.obsi.core.ui.FolderHeader
+import app.obsi.core.ui.FolderOptionsSheet
+import app.obsi.core.ui.FolderPickSheet
+import app.obsi.core.ui.FolderRow
+import app.obsi.core.ui.NewFolderSheet
 import kotlinx.coroutines.launch
 
 /** What the Books tab shows: its view, the folder, author or series you opened, and how books are sorted. */
@@ -129,6 +137,8 @@ class BooksState(
     val folderFor: MutableState<String?> = mutableStateOf(null),
     /** Books removed a moment ago: hidden until Undo has passed, then removed for good. */
     val removing: MutableState<Set<String>> = mutableStateOf(emptySet()),
+    /** Where a new folder goes, while its name is asked for. */
+    val newFolderIn: MutableState<String?> = mutableStateOf(null),
 ) {
     /** True when something is opened inside the tab, so Back closes it first. */
     val deep: Boolean get() = folder.value.isNotEmpty() || author.value != null || series.value != null
@@ -137,7 +147,7 @@ class BooksState(
         when {
             author.value != null -> author.value = null
             series.value != null -> series.value = null
-            folder.value.isNotEmpty() -> folder.value = folder.value.substringBeforeLast('/', "")
+            folder.value.isNotEmpty() -> folder.value = FolderTree.parent(folder.value)
         }
     }
 
@@ -260,7 +270,8 @@ private fun deriveShelf(books: List<Article>, st: BooksState, query: String): Sh
             filtered.map { it.meta.shelf }.filter { it.startsWith(prefix) && it.length > prefix.length }
                 .map { it.removePrefix(prefix).substringBefore('/') }.groupingBy { it }.eachCount().toSortedMap(byName)
                 .forEach { (name, k) -> groups += Group("f", prefix + name, name, n(k)) }
-            val inHere = filtered.filter { it.meta.shelf == here }
+            // "Fantasy" and "fantasy" are one folder, as everywhere.
+            val inHere = filtered.filter { FolderTree.same(it.meta.shelf, here) }
             // A folder that holds one series keeps the series order.
             val oneSeries = inHere.map { it.meta.series }.distinct().singleOrNull()?.takeIf { it.isNotBlank() }
             if (oneSeries != null) inHere.sortedWith(bySeries) else inHere.sortedBooks(st)
@@ -303,6 +314,8 @@ fun LazyListScope.booksTab(
     work: String?,
     query: String,
     onOpen: (String) -> Unit,
+    /** The folders of books. Private ones, and what is in them, are left out until unlocked in Settings › Private. */
+    folders: FolderView,
 ) {
     if (work != null) item("bk-work") {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -311,7 +324,7 @@ fun LazyListScope.booksTab(
             Text(work, style = MaterialTheme.typography.bodyMedium)
         }
     }
-    if (books.isEmpty()) {
+    if (books.isEmpty() && folders.paths.isEmpty()) {
         item("bk-empty") { EmptyBooks(st) }
         return
     }
@@ -350,14 +363,34 @@ fun LazyListScope.booksTab(
             grid(shelf.grid, "r", open, more, picked)
         }
         st.view.value == "folders" -> {
-            val here = st.folder.value
-            if (here.isNotEmpty()) item("bk-folder-head") { BackRow(here.substringAfterLast('/'), { st.back() }, here.substringBeforeLast('/', "").ifEmpty { null }) }
-            shelf.groups.forEach { g ->
-                item("bk-f-${g.key}") { GroupRow(Icons.Rounded.Folder, g.title, g.subtitle, onLongClick = { st.folderFor.value = g.key }) { st.folder.value = g.key } }
+            // A folder that is gone (deleted here, or on another phone): up to the nearest one still there.
+            var at = st.folder.value
+            while (at.isNotEmpty() && !folders.has(at)) at = FolderTree.parent(at)
+            if (at != st.folder.value) st.folder.value = at
+            val here = folders.spell(at)
+            val byId = books.associateBy { it.meta.id }
+            if (here.isNotEmpty()) item("bk-folder-head") {
+                FolderHeader(
+                    "Books", here, folders.label(here, "book", "books"), onBack = { st.back() }, onGo = { st.folder.value = it },
+                    trailing = { androidx.compose.material3.IconButton(onClick = { st.folderFor.value = here }) { Icon(Icons.Rounded.MoreHoriz, "Folder options") } },
+                )
             }
-            if (shelf.groups.isNotEmpty() && shelf.grid.isNotEmpty()) item("bk-fgap") { Spacer(Modifier.height(8.dp)) }
+            val kids = folders.children(here, if (st.sort.value == "title") "az" else "")
+            items(kids, key = { "bk-f-" + it.lowercase() }) { p ->
+                FolderRow(
+                    FolderTree.name(p), folders.label(p, "book", "books"),
+                    folders.coverIds(p).mapNotNull { id -> byId[id]?.meta?.image?.takeIf { it.isNotBlank() } },
+                    onClick = { st.folder.value = p }, onLongClick = { st.folderFor.value = p },
+                    // Books are tall, so their folder pictures are too.
+                    thumb = Modifier.width(52.dp).aspectRatio(2f / 3f),
+                )
+            }
+            if (kids.isNotEmpty() && shelf.grid.isNotEmpty()) item("bk-fgap") { Spacer(Modifier.height(8.dp)) }
             grid(shelf.grid, "f", open, more, picked)
-            if (shelf.groups.isEmpty() && shelf.grid.isEmpty()) item("bk-fnone") { Hint(if (filtered.isEmpty() && here.isEmpty()) "No book matches this filter." else "Nothing in this folder.") }
+            if (kids.isEmpty() && shelf.grid.isEmpty()) item("bk-fnone") {
+                if (here.isNotEmpty() && folders.count(here) == 0) app.obsi.core.ui.EmptyState(Icons.Rounded.Folder, "This folder is empty", "Hold a book and tap Move to a folder.")
+                else Hint(if (here.isEmpty()) "No book matches this filter." else "Nothing in this folder matches this filter.")
+            }
         }
         st.view.value == "authors" -> shelf.groups.forEach { g ->
             item("bk-au-${g.key}") { GroupRow(Icons.Rounded.Person, g.title, g.subtitle) { st.author.value = g.key } }
@@ -674,7 +707,7 @@ fun BookSheet(id: String, onOpen: (String) -> Unit, onDismiss: () -> Unit, onSel
  * plus a folder's own sheet (rename, move, remove). [books] is every book.
  */
 @Composable
-fun BooksOverlays(st: BooksState, books: List<Article>, query: String, snackbar: androidx.compose.material3.SnackbarHostState) {
+fun BooksOverlays(st: BooksState, books: List<Article>, query: String, snackbar: androidx.compose.material3.SnackbarHostState, folders: FolderView) {
     val app = LocalApp.current
     val scope = rememberCoroutineScope()
     val picked = st.picked.value
@@ -738,21 +771,27 @@ fun BooksOverlays(st: BooksState, books: List<Article>, query: String, snackbar:
     }
 
     if (moving) {
-        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        SmoothSheet(onDismissRequest = { moving = false }, sheetState = sheet) {
-            QuickPickPanel(
-                title = "Move ${count(n)} to a folder",
-                items = listOf(PickItem("", "No folder", "The top of Books")) + Shelves.all(books.map { it.meta.shelf }).map { PickItem(it, it.substringAfterLast('/'), it.substringBeforeLast('/', "")) },
-                selected = null,
-                onPick = { f -> moving = false; bulk("Moved ${count(n)} to ${f.id.ifBlank { "the top" }}") { app.setShelf(it, f.id) } },
-                placeholder = "Type a folder, like Fantasy/Tolkien",
-                allowTyped = true,
-                ready = { sheet.awaitOpen() },
-            )
-        }
+        val ids = picked.orEmpty()
+        FolderPickSheet(
+            "Move ${count(n)} to a folder", folders.paths,
+            now = ids.map { folders.folderOf(it) }.distinct().singleOrNull(),
+            onDismiss = { moving = false },
+            onPick = { to ->
+                moving = false
+                // Undo puts every book back where it was.
+                bulk("Moved ${count(n)} to ${FolderTree.name(to).ifEmpty { "Books" }}") { }
+                app.bookFolders.moveItems(ids, to)
+            },
+            newIn = st.folder.value,
+        )
     }
 
-    st.folderFor.value?.let { path -> FolderSheet(st, path, books, snackbar, onDismiss = { st.folderFor.value = null }) }
+    st.folderFor.value?.let { path -> FolderSheet(st, path, folders, snackbar, onDismiss = { st.folderFor.value = null }) }
+    st.newFolderIn.value?.let { inside ->
+        NewFolderSheet(inside, onDismiss = { st.newFolderIn.value = null }) { name ->
+            if (app.bookFolders.create(inside, name).isNotEmpty()) { st.view.value = "folders"; st.folder.value = inside }
+        }
+    }
 }
 
 /** Hides [ids] at once, offers Undo, and removes them for good when Undo has passed. */
@@ -766,64 +805,27 @@ private fun removeWithUndo(
     app.removeSoon(ids)
 }
 
-/** A folder's sheet: rename it, move it into another folder, or remove it (its books move up a level). */
+/**
+ * A folder's sheet, the same in every Obsi app: open, rename, move, reorder, make private, delete. Deleting
+ * keeps every book: they move up a level.
+ */
 @Composable
-private fun FolderSheet(st: BooksState, path: String, books: List<Article>, snackbar: androidx.compose.material3.SnackbarHostState, onDismiss: () -> Unit) {
+private fun FolderSheet(st: BooksState, path: String, folders: FolderView, snackbar: androidx.compose.material3.SnackbarHostState, onDismiss: () -> Unit) {
     val app = LocalApp.current
     val scope = rememberCoroutineScope()
-    var step by remember(path) { mutableStateOf<String?>(null) }
-    val inIt = books.filter { it.meta.shelf == path || it.meta.shelf.startsWith("$path/") }
-    /** Moves the folder, keeps the tab showing it, and offers Undo. */
-    fun move(to: String, said: String) {
-        val before = inIt.associate { it.meta.id to it.meta.shelf }
-        app.moveBookFolder(path, to)
-        if (st.folder.value == path || st.folder.value.startsWith("$path/")) st.folder.value = Shelves.moved(st.folder.value, path, to).orEmpty()
-        onDismiss()
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            val r = snackbar.showSnackbar(said, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) before.forEach { (id, shelf) -> app.setShelf(id, shelf) }
-        }
-    }
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-    SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-        SheetPages(step, onBack = { step = null }) { page ->
-            when (page) {
-                "rename" -> TextStep("Rename the folder", Shelves.name(path), "A folder name", onBack = { step = null }) { name ->
-                    val parent = Shelves.parent(path)
-                    val to = (if (parent.isEmpty()) "" else "$parent/") + name.replace('/', '-').trim()
-                    move(to, "Renamed to ${name.trim()}")
-                }
-                "move" -> QuickPickPanel(
-                    title = "Move into",
-                    items = listOf(PickItem("", "The top of Books", "")) + Shelves.all(books.map { it.meta.shelf })
-                        .filter { it != path && !it.startsWith("$path/") && it != Shelves.parent(path) }
-                        .map { PickItem(it, it.substringAfterLast('/'), it.substringBeforeLast('/', "")) },
-                    selected = null,
-                    onPick = { f ->
-                        val to = (if (f.id.isBlank()) "" else f.id.trim('/') + "/") + Shelves.name(path)
-                        move(to, "Moved to ${f.id.ifBlank { "the top" }}")
-                    },
-                    placeholder = "Type a folder, like Fantasy/Tolkien",
-                    allowTyped = true,
-                    onBack = { step = null },
-                )
-                else -> Column(
-                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    SheetHeader(Shelves.name(path), "${inIt.size} book${if (inIt.size == 1) "" else "s"}" + Shelves.parent(path).takeIf { it.isNotEmpty() }?.let { " · in $it" }.orEmpty())
-                    GroupCard {
-                        ListRow(Icons.Rounded.Edit, "Rename") { step = "rename" }
-                        RowDivider()
-                        ListRow(Icons.Rounded.DriveFileMove, "Move into another folder") { step = "move" }
-                        RowDivider()
-                        ListRow(Icons.Rounded.FolderOff, "Remove the folder", MaterialTheme.colorScheme.error, subtitle = "Its books move up a level") {
-                            move(Shelves.parent(path), "Removed the folder ${Shelves.name(path)}")
-                        }
-                    }
-                }
+    FolderOptionsSheet(
+        space = app.bookFolders, view = folders, path = path, onDismiss = onDismiss,
+        onOpen = if (st.view.value == "folders" && FolderTree.same(st.folder.value, path)) null else ({ st.view.value = "folders"; st.author.value = null; st.series.value = null; st.folder.value = path }),
+        onNewInside = { st.newFolderIn.value = path },
+        onMoved = { from, to -> FolderTree.moved(st.folder.value, from, to)?.let { st.folder.value = it } },
+        onDeleted = { name, undo ->
+            FolderTree.moved(st.folder.value, path, FolderTree.parent(path))?.let { st.folder.value = it }
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val r = snackbar.showSnackbar("Deleted $name", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
+                if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) undo()
             }
-        }
-    }
+        },
+        sort = if (st.sort.value == "title") "az" else "",
+    )
 }

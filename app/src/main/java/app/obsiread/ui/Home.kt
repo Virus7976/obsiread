@@ -5,7 +5,12 @@ import app.obsi.core.data.ReviewCards
 import app.obsi.core.ReviewCount
 import app.obsi.core.widget.WidgetActions
 
-import app.obsi.core.data.ListTree
+import app.obsi.core.folder.FolderShelf
+import app.obsi.core.folder.FolderTree
+import app.obsi.core.lock.PrivateLock
+import app.obsi.core.lock.PrivateMarks
+import androidx.compose.material.icons.rounded.DriveFileMove
+import app.obsiread.ObsiReadApp
 import app.obsiread.web.WebReader
 import app.obsi.core.ui.rememberOtherHits
 import app.obsi.core.ui.rememberOthersDue
@@ -150,9 +155,16 @@ fun HomeScreen(
     val allVideos by app.library.articles.collectAsState()
     // An article removed a moment ago is hidden while its Undo is offered.
     val removing by app.removing.collectAsState()
-    // Private articles and books show only in Settings › Private.
-    val videos = remember(allVideos, removing) { if (removing.isEmpty()) allVideos else allVideos.filter { it.meta.id !in removing } }
+    // Private articles and books, and what sits in a private folder, show only in Settings › Private.
+    val hiddenMarks by PrivateMarks.hidden.collectAsState()
+    val present = remember(allVideos, removing) { if (removing.isEmpty()) allVideos else allVideos.filter { it.meta.id !in removing } }
+    val videos = remember(present, hiddenMarks) { present.filterNot { app.inPrivateFolder(it) } }
         .notPrivate("article") { it.meta.id }
+    // Folders: worked out once per change. Private items count only while the lock is open.
+    val folderRecords by FolderShelf.all.collectAsState()
+    val unlocked by PrivateLock.unlocked.collectAsState()
+    val articleFolders = remember(present, folderRecords, hiddenMarks, unlocked) { app.folderView(false, present, folderRecords, hiddenMarks, unlocked) }
+    val bookFolders = remember(present, folderRecords, hiddenMarks, unlocked) { app.folderView(true, present, folderRecords, hiddenMarks, unlocked) }
     val byId = remember(videos) { videos.associateBy { it.meta.id } }
     // Read aloud: what plays now shows above the tabs, and the queue plays one article after another.
     val listen = remember { ReadAloud.get(ctx) }
@@ -214,12 +226,24 @@ fun HomeScreen(
     val showQueue = tab == "queue"
     val showBooks = tab == "books"
     val books = rememberBooksState()
-    // A list opens inside the Library tab, like a folder.
+    // A folder or list found by search opens where it lives: a folder of articles or of books, or Read later.
     fun openList(id: String) {
-        val p = app.playlists.get(id) ?: return
         page = null
-        tabRequest = "library"
-        lib.openList(p.title)
+        when {
+            id.startsWith("folder:") -> { tabRequest = "library"; lib.openFolder(id.removePrefix("folder:")) }
+            id.startsWith("bookfolder:") -> {
+                tabRequest = "books"
+                books.view.value = "folders"
+                books.author.value = null
+                books.series.value = null
+                books.folder.value = id.removePrefix("bookfolder:")
+            }
+            else -> {
+                val p = app.playlists.get(id) ?: return
+                tabRequest = "library"
+                if (p.id == WATCH_LATER) lib.openLater() else lib.openFolder(p.title)
+            }
+        }
     }
     val bookWork by app.bookWork.collectAsState()
     // New books in the folders you added come in once each time the app opens the tab.
@@ -334,7 +358,7 @@ fun HomeScreen(
     // Removing, deleting a list or a tag, and the like: the app's one Undo line (App.kt) shows here, above the tabs.
     val undoSnackbar = LocalUndoSnackbar.current
     // Picking several articles: what the bar at the top does with them.
-    var addPickedToList by remember { mutableStateOf<Set<String>?>(null) }
+    var movePicked by remember { mutableStateOf<Set<String>?>(null) }
     val pickedIds = lib.picked.value
 
     Box(Modifier.fillMaxSize()) {
@@ -454,7 +478,7 @@ fun HomeScreen(
                 },
             )
 
-            if (showBooks) booksTab(bookList, books, bookWork, query, onOpen)
+            if (showBooks) booksTab(bookList, books, bookWork, query, onOpen, bookFolders)
 
             // The card above already shows this video, so it is not repeated here.
             val pinnedRow = pinned.filter { it.meta.id != resumeAll.firstOrNull()?.meta?.id }
@@ -556,7 +580,9 @@ fun HomeScreen(
                 libraryTab(
                     lib,
                     LibraryInput(
-                        articles = libraryVideos, everything = videos, playlists = playlists, query = query, layout = settings.libraryLayout,
+                        articles = libraryVideos, everything = videos, folders = articleFolders,
+                        later = playlists.firstOrNull { it.id == WATCH_LATER }?.videoIds.orEmpty().distinct().mapNotNull { byId[it] },
+                        query = query, layout = settings.libraryLayout,
                         sort = sortChoice.id, down = sortChoice.firstDown != settings.librarySortReversed, pinnedAbove = pinnedRow.isNotEmpty(),
                     ),
                     onLayout = { l -> app.settings.update { it.copy(libraryLayout = l) } },
@@ -574,25 +600,32 @@ fun HomeScreen(
         }
         }
 
-        lib.newListIn.value?.let { inside ->
-            NewPlaylistDialog(
-                onDismiss = { lib.newListIn.value = null },
-                onCreate = { name ->
-                    val title = ListTree.clean(if (inside.isEmpty()) name.replace('/', ' ') else "$inside/${name.replace('/', ' ')}")
-                    // Two lists never share a name: the one you have is kept.
-                    if (ListTree.find(app.playlists.all.value, title) != null) app.say("You have a list called ${ListTree.leaf(title)} already.")
-                    else app.playlists.create(title)
-                    lib.newListIn.value = null
-                },
-            )
+        lib.newFolderIn.value?.let { inside ->
+            NewFolderSheet(inside, onDismiss = { lib.newFolderIn.value = null }) { name ->
+                // A name a folder here has already is that folder: two folders never share a name.
+                if (app.articleFolders.create(inside, name).isNotEmpty()) lib.openFolder(inside)
+            }
         }
-        lib.listFor.value?.let { path -> ListOptionsSheet(path, lib, onDismiss = { lib.listFor.value = null }) }
+        lib.folderFor.value?.let { path -> LibraryFolderSheet(path, lib, articleFolders, onDismiss = { lib.folderFor.value = null }) }
         lib.tagFor.value?.let { tag -> TagOptionsSheet(tag, lib, onDismiss = { lib.tagFor.value = null }) }
         lib.groupFor.value?.let { (view, name) -> GroupOptionsSheet(view, name, lib, onDismiss = { lib.groupFor.value = null }) }
-        addPickedToList?.let { ids ->
-            SmoothSheet(onDismissRequest = { addPickedToList = null }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
-                AddToListPanel(ids, onDone = { addPickedToList = null; lib.stopPicking() })
-            }
+        movePicked?.let { ids ->
+            FolderPickSheet(
+                if (ids.size == 1) "Move to a folder" else "Move ${ids.size} to a folder",
+                articleFolders.paths,
+                now = ids.map { articleFolders.folderOf(it) }.distinct().singleOrNull(),
+                onDismiss = { movePicked = null },
+                onPick = { to ->
+                    val before = ids.associateWith { id -> app.library.get(id)?.meta?.shelf.orEmpty() }
+                    app.articleFolders.moveItems(ids, to)
+                    lib.stopPicking()
+                    val where = FolderTree.name(to).ifEmpty { "Library" }
+                    app.undoable.value = ObsiReadApp.Undoable(if (ids.size == 1) "Moved to $where" else "Moved ${ids.size} to $where") {
+                        app.library.editMany(before.keys) { a -> a.copy(meta = a.meta.copy(shelf = before[a.meta.id] ?: a.meta.shelf)) }
+                    }
+                },
+                newIn = lib.path.value,
+            )
         }
 
         if (searchOpen) LibrarySearchSheet(
@@ -610,7 +643,7 @@ fun HomeScreen(
             onMessage = { m -> scope.launch { snackbar.showSnackbar(m) } },
         )
         books.bookFor.value?.let { id -> BookSheet(id, onOpen = onOpen, onDismiss = { books.bookFor.value = null }, onSelect = { books.picked.value = setOf(id) }) }
-        if (showBooks) BooksOverlays(books, remember(videos) { videos.filter { it.meta.isBook } }, query, snackbar)
+        if (showBooks) BooksOverlays(books, remember(videos) { videos.filter { it.meta.isBook } }, query, snackbar, bookFolders)
 
         // Held in the Library: the sheet's first row starts picking several, with this one picked.
         postFor?.let { (f, isNew) ->
@@ -645,7 +678,7 @@ fun HomeScreen(
                     scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(if (ids.size == 1) "Added to Up next" else "Added ${ids.size} to Up next") }
                     lib.stopPicking()
                 },
-                SelectAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to a list", main = true) { if (pickedIds.isNotEmpty()) addPickedToList = pickedIds },
+                SelectAction(Icons.Rounded.DriveFileMove, "Move to a folder", main = true) { if (pickedIds.isNotEmpty()) movePicked = pickedIds },
                 SelectAction(Icons.Outlined.CheckCircle, "Mark as not done") { setDoneWithUndo(pickedIds, false); lib.stopPicking() },
                 SelectAction(Icons.Rounded.SelectAll, "Select all") { lib.picked.value = lib.shownIds },
                 SelectAction(Icons.Rounded.Delete, "Remove from ObsiRead") {
@@ -695,7 +728,7 @@ private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, d
  * [picked] is null when the list is not picking, else whether this one is picked.
  */
 @Composable
-internal fun VideoRow(v: Article, onMore: (String) -> Unit, onLongPress: (String) -> Unit = onMore, picked: Boolean? = null, progress: Float? = null, onClick: () -> Unit) {
+internal fun VideoRow(v: Article, onMore: (String) -> Unit, onLongPress: (String) -> Unit = onMore, picked: Boolean? = null, progress: Float? = null, folder: String = "", onClick: () -> Unit) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
     Row(
@@ -721,6 +754,8 @@ internal fun VideoRow(v: Article, onMore: (String) -> Unit, onLongPress: (String
             Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             // One quiet line with what matters about it.
             val facts = listOfNotNull(
+                // In search and Every article, where it lives, since the folder is not open.
+                FolderTree.where(folder).takeIf { it.isNotEmpty() },
                 byLine(v).takeIf { it.isNotBlank() },
                 v.highlights.size.takeIf { it > 0 }?.let { if (it == 1) "1 highlight" else "$it highlights" },
                 "Done".takeIf { v.done },

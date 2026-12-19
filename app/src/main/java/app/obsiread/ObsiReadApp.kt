@@ -18,6 +18,11 @@ import app.obsiread.data.Article
 import app.obsiread.data.Clipper
 import app.obsiread.data.Library
 import app.obsi.core.data.Playlists
+import app.obsi.core.folder.Filed
+import app.obsi.core.folder.Folder
+import app.obsi.core.folder.FolderSpace
+import app.obsi.core.folder.FolderTree
+import app.obsi.core.folder.FolderView
 import app.obsi.core.data.PlayQueue
 import app.obsi.core.data.SettingsStore
 import app.obsi.core.data.VaultStore
@@ -66,6 +71,70 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     /** The sites you follow. */
     lateinit var feeds: app.obsiread.data.FeedStore
         private set
+
+    /** The folders of articles, and of books. Each one keeps the path of its one folder in [app.obsiread.data.ArticleMeta.shelf]. */
+    val articleFolders: FolderSpace by lazy { folderSpace(books = false) }
+    val bookFolders: FolderSpace by lazy { folderSpace(books = true) }
+
+    private fun folderSpace(books: Boolean) = FolderSpace(
+        space = if (books) "books" else "articles",
+        noun = if (books) "book" else "article",
+        nouns = if (books) "books" else "articles",
+        top = if (books) "Books" else "Library",
+        read = { library.articles.value.filter { it.meta.isBook == books }.map { Filed(it.meta.id, it.meta.shelf) } },
+        write = { moves -> library.editMany(moves.keys) { a -> moves[a.meta.id]?.let { a.copy(meta = a.meta.copy(shelf = it)) } ?: a } },
+    )
+
+    /** The folders of articles or books as the screens show them: private ones and what is in them left out. */
+    fun folderView(books: Boolean, all: List<Article>, records: List<Folder>, hidden: Set<String>, unlocked: Boolean): FolderView {
+        val space = if (books) "books" else "articles"
+        val list = all.filter { it.meta.isBook == books }
+        return FolderView(
+            space,
+            list.map { Filed(it.meta.id, it.meta.shelf) },
+            list.filter { app.obsi.core.lock.PrivateMark.keyOf("article", it.meta.id) !in hidden }.mapTo(HashSet()) { it.meta.id },
+            records.filter { it.space == space },
+            app.obsi.core.lock.PrivateRules.ids(hidden, FolderTree.KIND),
+            unlocked,
+        )
+    }
+
+    /** True when [a] sits in a private folder, so it shows only in Settings › Private. */
+    fun inPrivateFolder(a: Article): Boolean {
+        val marks = app.obsi.core.lock.PrivateMarks.ids(FolderTree.KIND)
+        if (marks.isEmpty() || a.meta.shelf.isBlank()) return false
+        return FolderTree.hiddenBy(a.meta.shelf, FolderTree.privatePaths(if (a.meta.isBook) "books" else "articles", marks))
+    }
+
+    /**
+     * Lists are folders now. Once on each phone, every article and book on a list goes into the folder of the
+     * list's name ("Work/Research" nests), and an empty list becomes an empty folder. Read later stays a list.
+     * Nothing is deleted: the lists stay saved as they were, and an item that was on more lists than the one
+     * folder it got is written down in folders-from-lists.txt. The choice is the same on every phone.
+     */
+    private fun listsToFolders() {
+        val prefs = getSharedPreferences("folders", MODE_PRIVATE)
+        if (prefs.getBoolean("fromLists", false)) return
+        val all = library.loadedArticles()
+        val m = FolderTree.fromLists(playlists.all.value, all.associate { it.meta.id to it.meta.shelf }, skip = setOf(WATCH_LATER))
+        m.folders.filter { f -> m.items.values.none { FolderTree.same(it, f) } }.forEach { articleFolders.ensure(it) }
+        if (m.items.isNotEmpty()) library.editMany(m.items.keys) { a -> m.items[a.meta.id]?.let { a.copy(meta = a.meta.copy(shelf = it)) } ?: a }
+        if (m.alsoIn.isNotEmpty()) runCatching {
+            val byId = all.associateBy { it.meta.id }
+            val text = buildString {
+                append("Lists became folders. Each of these was on more than one list, and went into one folder.\n\n")
+                m.alsoIn.forEach { (id, others) ->
+                    val a = byId[id] ?: return@forEach
+                    val home = m.items[id] ?: a.meta.shelf
+                    append("- ").append(a.meta.title).append(": in ").append(FolderTree.where(home).ifEmpty { "no folder" })
+                        .append("; also on ").append(others.joinToString(", ")).append('\n')
+                }
+            }
+            java.io.File(filesDir, "folders-from-lists.txt").writeText(text)
+        }
+        prefs.edit().putBoolean("fromLists", true).apply()
+        if (m.items.isNotEmpty() || m.folders.isNotEmpty()) say("Your lists are folders now.")
+    }
 
     override val recentTags: kotlinx.coroutines.flow.StateFlow<List<String>> by lazy {
         settings.state.map { it.recentTags }.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, settings.value.recentTags)
@@ -127,6 +196,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         reviews = app.obsiread.data.Reviews(this)
         feeds = app.obsiread.data.FeedStore(this)
         playlists = Playlists(this)
+        // Lists became folders: once, when the library has been read.
+        appScope.launch(Dispatchers.IO) { runCatching { listsToFolders() } }
         // The same library on every device, through files in the vault.
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("playlists", app.obsi.core.data.Playlist.serializer(), { it.id }, { playlists.all.value }, { playlists.replaceAll(it) }, playlists.all))
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("review", app.obsi.core.data.ReviewCard.serializer(), { it.id }, { reviews.cards.value.values.toList() }, { reviews.replaceAll(it) }, reviews.cards))
@@ -1189,7 +1260,7 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         kind = if (a.meta.isBook) "Book" else if (a.meta.doc) a.meta.docExt.uppercase() else "Article",
         added = a.addedAt, done = a.done,
         progress = if (a.meta.words > 0) (a.positionSec * 100 / a.meta.words).toInt().coerceIn(0, 100) else 0,
-        tags = a.tags, lists = playlists.all.value.filter { a.meta.id in it.videoIds }.map { it.title },
+        tags = a.tags, lists = listOfNotNull(a.meta.shelf.ifBlank { null }) + playlists.all.value.filter { it.id == WATCH_LATER && a.meta.id in it.videoIds }.map { it.title },
         highlights = a.highlights.size,
     )
 
@@ -1219,16 +1290,30 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     // ---------- Settings › Private ----------
 
     /** [list] without private articles and books: for widgets, other Obsi apps, review. */
-    private fun shown(list: List<Article>) = list.withoutPrivate("article") { it.meta.id }
+    private fun shown(list: List<Article>) = list.withoutPrivate("article") { it.meta.id }.filterNot { inPrivateFolder(it) }
 
-    override fun privateItems(): List<app.obsi.core.lock.PrivateItem> = library.articles.value
-        .filter { app.obsi.core.lock.PrivateMarks.isPrivate("article", it.meta.id) }
-        .map { a ->
+    override fun privateItems(): List<app.obsi.core.lock.PrivateItem> {
+        val all = library.articles.value
+        fun item(a: Article) = app.obsi.core.lock.PrivateItem(
+            "article", a.meta.id, a.meta.title, if (a.meta.isBook) "Books" else "Articles",
+            a.meta.author.ifBlank { a.meta.siteName }, a.meta.image,
+        )
+        val items = all.filter { app.obsi.core.lock.PrivateMarks.isPrivate("article", it.meta.id) }.map(::item)
+        // A private folder shows with everything in it, which opens from here.
+        val folders = app.obsi.core.lock.PrivateMarks.ids(FolderTree.KIND).mapNotNull { id ->
+            val space = id.substringBefore('|')
+            val path = id.substringAfter('|')
+            if (space != "articles" && space != "books" || FolderTree.clean(path).isEmpty()) return@mapNotNull null
+            val books = space == "books"
+            val inside = all.filter { it.meta.isBook == books && it.meta.shelf.isNotBlank() && FolderTree.isIn(it.meta.shelf, path) }
             app.obsi.core.lock.PrivateItem(
-                "article", a.meta.id, a.meta.title, if (a.meta.isBook) "Books" else "Articles",
-                a.meta.author.ifBlank { a.meta.siteName }, a.meta.image,
+                FolderTree.KIND, id, FolderTree.name(path), "Folders",
+                subtitle = listOf(if (books) "Books" else "Library", FolderTree.label(0, inside.size, if (books) "book" else "article", if (books) "books" else "articles")).joinToString(" · "),
+                children = inside.map(::item), opens = false,
             )
         }
+        return items + folders
+    }
 
     /** This app's answer when another Obsi app searches. */
     private fun hitFor(h: app.obsiread.data.Hit, kind: String) = app.obsi.core.share.SharedHit(

@@ -59,8 +59,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.obsi.core.data.ListTree
-import app.obsi.core.data.Playlist
+import app.obsi.core.folder.FolderTree
+import app.obsi.core.folder.FolderView
+import app.obsi.core.ui.EmptyState
+import app.obsi.core.ui.FolderHeader
+import app.obsi.core.ui.FolderOptionsSheet
+import app.obsi.core.ui.FolderRow
+import androidx.compose.material.icons.rounded.WatchLater
+import androidx.compose.material3.IconButton
 import app.obsi.core.ui.BackRow
 import app.obsi.core.ui.SheetPages
 import app.obsi.core.ui.SheetHeader
@@ -82,20 +88,20 @@ import app.obsiread.data.Article
 import app.obsiread.ObsiReadApp
 
 /**
- * What the Library tab shows, like the Books tab: its view (all, lists, sites, tags, categories), the list
- * folder or the site, tag or category you opened, and which articles by how far you are.
+ * What the Library tab shows, like the Books tab: its view (folders, every article, sites, tags, categories),
+ * the folder or the site, tag or category you opened, and which articles by how far you are.
  */
 class LibraryState(
     val view: MutableState<String>,
-    /** The list you are in, as a name like "Work/Research". "" is the top. */
+    /** The folder you are in, as a path like "Work/Research". "" is the top. */
     val path: MutableState<String>,
     /** The site, tag or category you opened, in the matching view. */
     val group: MutableState<String?>,
     val status: MutableState<String>,
-    /** The list or folder whose options are open. */
-    val listFor: MutableState<String?>,
-    /** Where a new list goes, while its name is asked for. */
-    val newListIn: MutableState<String?>,
+    /** The folder whose options are open. */
+    val folderFor: MutableState<String?>,
+    /** Where a new folder goes, while its name is asked for. */
+    val newFolderIn: MutableState<String?>,
     /** True while you pick several articles to act on them at once. */
     val picking: MutableState<Boolean> = mutableStateOf(false),
     /** The articles picked, by id. */
@@ -106,7 +112,10 @@ class LibraryState(
     val groupFor: MutableState<Pair<String, String>?> = mutableStateOf(null),
 ) {
     /** True when something is opened inside the tab, so Back closes it first. */
-    val deep: Boolean get() = group.value != null || (view.value == "lists" && path.value.isNotEmpty())
+    val deep: Boolean get() = group.value != null || view.value == LATER || (isFolders && path.value.isNotEmpty())
+
+    /** True in the Folders view: folders first, then the articles in no folder. */
+    val isFolders: Boolean get() = view.value == FOLDERS || view.value == "lists"
 
     /** Every article the tab shows now, for Select all. Set while the list is laid out. */
     var shownIds: Set<String> = emptySet()
@@ -138,22 +147,34 @@ class LibraryState(
     fun back() {
         when {
             group.value != null -> group.value = null
-            path.value.isNotEmpty() -> path.value = ListTree.parent(path.value)
+            view.value == LATER -> view.value = FOLDERS
+            path.value.isNotEmpty() -> path.value = FolderTree.parent(path.value)
         }
     }
 
-    /** Opens a list by its name, from anywhere. */
-    fun openList(title: String) {
-        view.value = "lists"
+    /** Opens a folder by its path, from anywhere. */
+    fun openFolder(folder: String) {
+        view.value = FOLDERS
         group.value = null
-        path.value = ListTree.clean(title)
+        path.value = FolderTree.clean(folder)
+    }
+
+    /** Opens Read later, the one list kept apart from folders. */
+    fun openLater() {
+        group.value = null
+        view.value = LATER
+    }
+
+    companion object {
+        const val FOLDERS = "all"
+        const val LATER = "later"
     }
 }
 
 /** [status] is the state filter you used last; blank follows the older "hide done" setting. */
 @Composable
 fun rememberLibraryState(status: String, hideDone: Boolean) = LibraryState(
-    rememberSaveable { mutableStateOf("all") },
+    rememberSaveable { mutableStateOf(LibraryState.FOLDERS) },
     rememberSaveable { mutableStateOf("") },
     rememberSaveable { mutableStateOf<String?>(null) },
     rememberSaveable { mutableStateOf(status.ifBlank { if (hideDone) "notdone" else "all" }) },
@@ -185,6 +206,9 @@ val LibrarySortChoices = listOf(
     SortChoice("highlights", "Most highlights"),
 )
 
+/** How folders are listed for an article sort: A to Z with Title, else your own order (Move up, Move down). */
+internal fun folderSortFor(sort: String) = if (sort == "title") "az" else ""
+
 /** Where an article is from, for the Sites view. A file is grouped by its type, like "PDF", not by its page count. */
 internal fun Article.site(): String =
     if (meta.doc) meta.docExt.uppercase().ifBlank { "Files" }
@@ -193,9 +217,12 @@ internal fun Article.site(): String =
 /** Everything the Library tab needs from the screen around it. */
 class LibraryInput(
     val articles: List<Article>,
-    /** Every item, also ones only in a list, so a list can show them all. */
+    /** Every item, so a folder's pictures can be found. */
     val everything: List<Article>,
-    val playlists: List<Playlist>,
+    /** The folders of articles, as they are now. */
+    val folders: FolderView,
+    /** Read later: the one list kept apart from folders. */
+    val later: List<Article>,
     val query: String,
     val layout: String,
     val sort: String,
@@ -205,8 +232,8 @@ class LibraryInput(
 )
 
 /**
- * The library, like the Books tab: one row of chips, then the articles as you picked to see them.
- * Lists are folders: a list can hold lists ("Work/Research"), and a list can be opened like a folder.
+ * The library, like the Books tab: one row of chips, then the articles as you picked to see them. In the
+ * Folders view it is a file manager: the folders where you are, then the articles in no folder.
  */
 fun LazyListScope.libraryTab(
     st: LibraryState,
@@ -221,11 +248,11 @@ fun LazyListScope.libraryTab(
 ) {
     val articles = input.articles
     val searching = input.query.isNotBlank()
-    if (articles.isEmpty() && input.playlists.isEmpty()) {
+    if (articles.isEmpty() && input.folders.paths.isEmpty() && input.later.isEmpty()) {
         item("lib-empty") { EmptyShelf() }
         return
     }
-    if (!searching) item("lib-views") { LibraryViews(st, input, onLayout, onSort, onStatus) }
+    if (!searching && st.view.value != LibraryState.LATER) item("lib-views") { LibraryViews(st, input, onLayout, onSort, onStatus) }
 
     fun sorted(list: List<Article>) = list.sortedFor(LibrarySortChoices.firstOrNull { it.id == input.sort }, input.down) { it.sortedBy(input.sort) }
     // While picking, a tap picks. A long press opens the article's actions, like everywhere in the app; picking
@@ -234,12 +261,19 @@ fun LazyListScope.libraryTab(
     val picked = st.picked.value
     val tap: (String) -> Unit = { id -> if (st.picking.value) st.toggle(id) else onOpen(id) }
     st.shownIds = emptySet()
-    fun shown(all: List<Article>, tag: String, more: (String) -> Unit = onMore) {
+    /** [where]: each row also says which folder it is in, for search, where the folder is not open. */
+    fun shown(all: List<Article>, tag: String, more: (String) -> Unit = onMore, where: Boolean = false) {
         val hold: (String) -> Unit = { id -> if (st.picking.value) st.toggle(id) else more(id) }
         // An article can be in a list twice after a sync merge; each shows once, so no two rows share a key.
         val list = all.distinctBy { it.meta.id }
         st.shownIds = st.shownIds + list.map { it.meta.id }
         if (list.isEmpty()) return
+        if (where) {
+            items(list, key = { "lw$tag" + it.meta.id }) { v ->
+                VideoRow(v, more, onLongPress = hold, picked = if (picking) v.meta.id in picked else null, folder = input.folders.folderOf(v.meta.id)) { tap(v.meta.id) }
+            }
+            return
+        }
         when (input.layout) {
             "grid" -> items(list.chunked(2), key = { "lg$tag" + it.first().meta.id }) { pair -> VideoGridRow(pair, tap, more, onLongPress = hold, picked = picked) }
             "compact" -> items(list, key = { "lc$tag" + it.meta.id }) { v -> VideoCompactRow(v, tap, more, onLongPress = hold, picked = v.meta.id in picked) }
@@ -257,14 +291,26 @@ fun LazyListScope.libraryTab(
     val inStatus = articles.filter { it.inStatus(status) }
 
     if (searching) {
+        // Search looks in every folder, and each row says where it is.
         val hits = articles.filter { it.matchesQuery(input.query) }
         if (hits.isEmpty()) item("lib-none") { Hint("Nothing matches \"${input.query}\".") }
-        shown(sorted(hits), "s")
+        shown(sorted(hits), "s", where = true)
         return
     }
 
     when (st.view.value) {
-        "lists" -> listsView(st, input) { list -> shown(sorted(list), "l", onMoreInList) }
+        LibraryState.LATER -> {
+            item("lw-head") { BackRow("Read later", { st.back() }, articleCount(input.later.size)) }
+            if (input.later.isEmpty()) item("lw-none") { Hint("Nothing to read later. Hold an article and tap Read later.") }
+            shown(sorted(input.later), "w", onMoreInList)
+        }
+        "every" -> {
+            val list = inStatus.filter { !(input.pinnedAbove && it.pinned) }
+            if (list.isEmpty()) item("lib-none") {
+                Hint(if (articles.isNotEmpty() && articles.all { it.pinned } && input.pinnedAbove) "Everything here is pinned." else "No article matches this filter.")
+            }
+            shown(sorted(list), "e")
+        }
         "sites", "tags", "categories" -> {
             val v = st.view.value
             val groups: Map<String, List<Article>> = when (v) {
@@ -298,105 +344,59 @@ fun LazyListScope.libraryTab(
                 shown(sorted(list), "g")
             }
         }
-        else -> {
-            val list = inStatus.filter { !(input.pinnedAbove && it.pinned) }
-            if (list.isEmpty()) item("lib-none") {
-                Hint(if (articles.isNotEmpty() && articles.all { it.pinned } && input.pinnedAbove) "Everything here is pinned." else "No article matches this filter.")
-            }
-            shown(sorted(list), "a")
-        }
+        else -> foldersView(st, input, inStatus) { list -> shown(sorted(list), "a") }
     }
 }
 
-/** One list folder: the lists inside it, then the articles in the list of the same name, shown by [articlesOf]. */
-private fun LazyListScope.listsView(st: LibraryState, input: LibraryInput, articlesOf: (List<Article>) -> Unit) {
-    val here = st.path.value
-    val names = input.playlists.map { it.title }
-    val list = input.playlists.firstOrNull { ListTree.clean(it.title) == here && here.isNotEmpty() }
-    val kids = ListTree.children(names, here)
+/**
+ * The Folders view, like a file manager: where you are, the folders in it, then its articles. At the top,
+ * Read later comes first, and the articles below are the ones in no folder.
+ */
+private fun LazyListScope.foldersView(st: LibraryState, input: LibraryInput, inStatus: List<Article>, articlesOf: (List<Article>) -> Unit) {
+    val fv = input.folders
+    // A folder that is gone (deleted, or emptied on another phone): up to the nearest one still there.
+    var at = st.path.value
+    while (at.isNotEmpty() && !fv.has(at)) at = FolderTree.parent(at)
+    if (at != st.path.value) st.path.value = at
+    val here = fv.spell(at)
     val byId = input.everything.associateBy { it.meta.id }
-    if (here.isNotEmpty()) {
-        val inside = list?.videoIds?.distinct()?.size ?: 0
-        item("ls-head") {
-            // The path above it is in the title, so the line under it can say what it holds, like every other list.
-            BackRow(ListTree.leaf(here), { st.back() }, listOfNotNull(ListTree.parent(here).ifEmpty { null }, countsLabel(inside, kids.size)).joinToString(" · "))
-        }
-        item("ls-actions") {
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item("new") { AssistChip(onClick = { st.newListIn.value = here }, label = { Text("New list here") }, leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) }) }
-                item("more") { AssistChip(onClick = { st.listFor.value = here }, label = { Text("Options") }, leadingIcon = { Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(18.dp)) }) }
-            }
-        }
-    } else {
-        item("ls-new") {
-            TextButton(onClick = { st.newListIn.value = "" }, modifier = Modifier.padding(horizontal = 10.dp)) {
-                Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("New list")
-            }
-        }
-    }
-    kids.forEach { (path, below) ->
-        val node = input.playlists.firstOrNull { ListTree.clean(it.title) == path }
-        val subLists = below.count { it != path }
-        item("ls-k-$path") {
-            ListNodeRow(node, byId, ListTree.leaf(path), countsLabel(node?.videoIds?.distinct()?.size ?: 0, subLists), subLists > 0,
-                onClick = { st.path.value = path }, onLongClick = { st.listFor.value = path })
-        }
-    }
-    val inList = list?.videoIds.orEmpty().distinct().mapNotNull { byId[it] }.filter { it.inStatus(st.status.value) }
-    if (inList.isNotEmpty()) {
-        if (kids.isNotEmpty()) item("ls-gap") { Spacer(Modifier.padding(top = 8.dp)) }
-        articlesOf(inList)
-    }
-    if (kids.isEmpty() && inList.isEmpty()) item("ls-none") {
-        Hint(
-            when {
-                here.isEmpty() -> "No lists yet. Tap New list to make one. A list can hold other lists, like folders."
-                (list?.videoIds?.isNotEmpty() == true) -> "Nothing in this list matches this filter."
-                else -> "This list is empty. Hold an article and tap Add to a list."
-            },
+    if (here.isNotEmpty()) item("lf-head") {
+        FolderHeader(
+            "Library", here, fv.label(here, "article", "articles"), onBack = { st.back() }, onGo = { st.path.value = it },
+            trailing = { IconButton(onClick = { st.folderFor.value = here }) { Icon(Icons.Rounded.MoreHoriz, "Folder options") } },
         )
+    }
+    if (here.isEmpty() && input.later.isNotEmpty()) item("lf-later") {
+        HoldGroupRow(Icons.Rounded.WatchLater, "Read later", articleCount(input.later.size), null) { st.openLater() }
+    }
+    val kids = fv.children(here, folderSortFor(input.sort))
+    items(kids, key = { "lf-f-" + it.lowercase() }) { p ->
+        FolderRow(
+            FolderTree.name(p), fv.label(p, "article", "articles"),
+            fv.coverIds(p).mapNotNull { id -> byId[id]?.meta?.image?.takeIf { it.isNotBlank() } },
+            onClick = { st.path.value = p }, onLongClick = { st.folderFor.value = p },
+        )
+    }
+    val inHere = fv.itemsIn(here).toHashSet()
+    val list = inStatus.filter { it.meta.id in inHere && !(here.isEmpty() && input.pinnedAbove && it.pinned) }
+    if (list.isNotEmpty()) {
+        if (kids.isNotEmpty()) item("lf-gap") { Spacer(Modifier.padding(top = 8.dp)) }
+        articlesOf(list)
+    }
+    if (kids.isEmpty() && list.isEmpty()) item("lf-none") {
+        when {
+            here.isNotEmpty() && fv.count(here) == 0 ->
+                EmptyState(Icons.Rounded.Folder, "This folder is empty", "Hold an article and tap Move to a folder. Or pick several, then Move.")
+            here.isNotEmpty() -> Hint("Nothing in this folder matches this filter.")
+            input.articles.isNotEmpty() && input.articles.all { it.pinned } && input.pinnedAbove -> Hint("Everything here is pinned.")
+            else -> Hint("No article matches this filter.")
+        }
     }
 }
 
 private fun articleCount(n: Int) = "$n article${if (n == 1) "" else "s"}"
 
-private fun countsLabel(articles: Int, lists: Int): String = listOfNotNull(
-    if (articles > 0 || lists == 0) articleCount(articles) else null,
-    if (lists > 0) "$lists list${if (lists == 1) "" else "s"}" else null,
-).joinToString(" · ")
-
-/** A list in the lists view: its first article's picture, or a folder when it holds other lists. */
-@Composable
-private fun ListNodeRow(node: Playlist?, videos: Map<String, Article>, title: String, subtitle: String, folder: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val source = remember { MutableInteractionSource() }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))
-            .combinedClickable(source, null, onLongClick = {
-                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongClick()
-            }, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (node != null && !folder && node.videoIds.isNotEmpty()) {
-            PlaylistThumb(node, videos, Modifier.width(72.dp))
-        } else {
-            Box(Modifier.width(72.dp).androidxAspect().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-                Icon(if (folder) Icons.Rounded.Folder else Icons.Rounded.QueueMusic, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            }
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** One row: the view, which articles by how far you are, the sort, and how they are laid out. */
+/** One row: the view, which articles by how far you are, the sort, how they are laid out, and New folder. */
 @Composable
 private fun LibraryViews(st: LibraryState, input: LibraryInput, onLayout: (String) -> Unit, onSort: (String, Boolean) -> Unit, onStatus: (String) -> Unit) {
     val a = input.articles
@@ -405,13 +405,13 @@ private fun LibraryViews(st: LibraryState, input: LibraryInput, onLayout: (Strin
         item("view") {
             MenuChip(
                 listOfNotNull(
-                    MenuChoice("all", "All articles"),
-                    MenuChoice("lists", "Lists", input.playlists.size),
+                    MenuChoice(LibraryState.FOLDERS, "Folders"),
+                    MenuChoice("every", "Every article"),
                     MenuChoice("sites", "Sites"),
                     MenuChoice("tags", "Tags"),
                     if (hasCategories || st.view.value == "categories") MenuChoice("categories", "Categories") else null,
                 ),
-                st.view.value, { id -> st.view.value = id; st.path.value = ""; st.group.value = null },
+                if (st.isFolders) LibraryState.FOLDERS else st.view.value, { id -> st.view.value = id; st.path.value = ""; st.group.value = null },
             )
         }
         item("status") {
@@ -433,106 +433,58 @@ private fun LibraryViews(st: LibraryState, input: LibraryInput, onLayout: (Strin
                 input.layout.takeIf { it in setOf("grid", "compact") } ?: "list", onLayout,
             )
         }
+        if (st.isFolders) item("new-folder") {
+            AssistChip(
+                onClick = { st.newFolderIn.value = st.path.value },
+                label = { Text(if (st.path.value.isEmpty()) "New folder" else "New folder here") },
+                leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, null, Modifier.size(18.dp)) },
+            )
+        }
     }
 }
 
 /**
- * What you can do with a list or a folder of lists: open it, read it all aloud, rename it, move it into another
- * list, make a list inside it, and delete it. Renaming or moving takes the lists inside it along.
+ * A folder's options, from holding it or from Options in it: the folder things everyone has (core's
+ * [FolderOptionsSheet]), plus Add all to Up next and Export. Deleting it keeps every article.
  */
 @Composable
-fun ListOptionsSheet(path: String, st: LibraryState, onDismiss: () -> Unit) {
+fun LibraryFolderSheet(path: String, st: LibraryState, view: FolderView, onDismiss: () -> Unit) {
     val app = LocalApp.current
-    val playlists by app.playlists.all.collectAsState()
-    val videos by app.library.articles.collectAsState()
-    val list = playlists.firstOrNull { ListTree.clean(it.title) == path }
-    val below = playlists.filter { ListTree.clean(it.title).let { t -> t == path || t.startsWith("$path/") } }
-    // Rename, move and export slide in inside this sheet. Back slides back to the list's rows.
-    var step by remember { mutableStateOf<String?>(null) }
-    val back = { step = null }
-    val scheme = MaterialTheme.colorScheme
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    /** Renames or moves the list, and says so when it joined a list that already had the name. */
-    fun moveTo(to: String) {
-        val merges = app.playlists.wouldMerge(path, to)
-        app.playlists.renamePath(path, to)
-        if (merges) android.widget.Toast.makeText(ctx, "Joined with ${ListTree.leaf(to)}", android.widget.Toast.LENGTH_SHORT).show()
-        if (st.path.value == path || st.path.value.startsWith("$path/")) st.path.value = to + st.path.value.removePrefix(path)
-        onDismiss()
-    }
-    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
-      SheetPages(step, onBack = back) { page -> when (page) {
-        null -> Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            SheetHeader(ListTree.leaf(path), ListTree.parent(path).ifEmpty { "Lists" })
-            val all = below.flatMap { it.videoIds }.distinct()
-            GroupCard {
-                ListRow(Icons.Rounded.Folder, "Open", subtitle = countsLabel(list?.videoIds?.distinct()?.size ?: 0, below.count { it.id != list?.id })) { st.openList(path); onDismiss() }
-                if (all.isNotEmpty()) ListRow(Icons.Rounded.QueueMusic, "Add all to Up next", subtitle = "${articleCount(all.size)}, lists inside it too") { app.queue.add(*all.toTypedArray()); onDismiss() }
-                if (list != null) ListRow(
-                    Icons.Rounded.CheckCircle,
-                    if (list.removeWhenWatched) "Keep articles I finish" else "Remove articles as I finish them",
-                    subtitle = if (list.removeWhenWatched) "Now a finished article leaves this list." else "Now finished articles stay in this list.",
-                ) { app.playlists.setRemoveWhenWatched(list.id, !list.removeWhenWatched) }
+    val settings by app.settings.state.collectAsState()
+    var exporting by remember { mutableStateOf<String?>(null) }
+    val inside = view.itemsUnder(path)
+    val ex = exporting
+    if (ex == null) FolderOptionsSheet(
+        space = app.articleFolders, view = view, path = path, onDismiss = onDismiss,
+        onOpen = if (st.isFolders && FolderTree.same(st.path.value, path)) null else ({ st.openFolder(path) }),
+        onNewInside = { st.newFolderIn.value = path },
+        onMoved = { from, to -> FolderTree.moved(st.path.value, from, to)?.let { st.path.value = it } },
+        onDeleted = { name, undo ->
+            FolderTree.moved(st.path.value, path, FolderTree.parent(path))?.let { st.path.value = it }
+            app.undoable.value = ObsiReadApp.Undoable("Deleted $name", undo)
+        },
+        sort = folderSortFor(settings.librarySort),
+        extra = { close ->
+            if (inside.isNotEmpty()) {
+                ListRow(Icons.Rounded.QueueMusic, "Add all to Up next", subtitle = articleCount(inside.size)) { app.queue.add(*inside.toTypedArray()); close() }
+                ListRow(Icons.Rounded.IosShare, "Export this folder", subtitle = "Its articles, or their highlights") { exporting = path }
             }
-            GroupCard {
-                ListRow(Icons.Rounded.CreateNewFolder, "New list inside", subtitle = "It goes in ${ListTree.leaf(path)}") { st.newListIn.value = path; onDismiss() }
-                ListRow(Icons.Rounded.Edit, "Rename", subtitle = "Lists inside it keep their place") { step = "rename" }
-                ListRow(Icons.Rounded.DriveFileMove, "Move into a list", subtitle = ListTree.parent(path).ifEmpty { "Now at the top" }) { step = "move" }
-                if (all.isNotEmpty()) ListRow(Icons.Rounded.IosShare, "Export this list", subtitle = "As a file: its articles, or their highlights") { step = "export" }
-            }
-            // A folder that only holds lists can go too. The articles always stay in your library, and Undo brings the lists back.
-            if (below.isNotEmpty()) GroupCard {
-                val inside = below.count { it.id != list?.id }
-                ListRow(
-                    Icons.Rounded.Delete, if (inside > 0) "Delete with the lists inside" else "Delete this list", scheme.error,
-                    "The articles stay in your library",
-                ) {
-                    val gone = below
-                    app.playlists.removePath(path)
-                    val n = gone.size
-                    app.undoable.value = ObsiReadApp.Undoable(if (n == 1) "Deleted ${ListTree.leaf(path)}" else "Deleted $n lists") {
-                        app.playlists.editAll { now -> now + gone.filter { g -> now.none { it.id == g.id } } }
-                    }
-                    if (st.path.value == path || st.path.value.startsWith("$path/")) st.path.value = ListTree.parent(path)
-                    onDismiss()
-                }
-            }
-        }
-        "export" -> {
-            val byId = videos.associateBy { it.meta.id }
-            val items = below.flatMap { it.videoIds }.distinct().mapNotNull { byId[it] }
-            val name = ListTree.leaf(path)
-            ExportPanel(
-                "Export $name",
-                buildList {
-                    add(ExportChoice("items", "Articles", name, count = items.size, rows = { items.map(app::exportRow) }))
-                    val marked = items.filter { it.highlights.isNotEmpty() }
-                    if (marked.isNotEmpty()) add(ExportChoice("hl", "Highlights", "$name highlights", count = marked.sumOf { it.highlights.size }, highlights = { marked.map(app::exportSource) }))
-                },
-                onDone = onDismiss, onBack = back,
-            )
-        }
-        "rename" -> TextStep("Rename", ListTree.leaf(path), "A name you will know", onBack = back) { name ->
-            moveTo(ListTree.clean(ListTree.parent(path).let { if (it.isEmpty()) name.replace('/', ' ') else "$it/${name.replace('/', ' ')}" }))
-        }
-        "move" -> {
-            val targets = ListTree.allPaths(playlists.map { it.title }).filter { it != path && !it.startsWith("$path/") && it != ListTree.parent(path) }
-            QuickPickPanel(
-                title = "Move into a list",
-                items = (if (ListTree.parent(path).isNotEmpty()) listOf(PickItem("", "The top", "Not inside a list")) else emptyList()) +
-                    targets.map { PickItem(it, ListTree.leaf(it), ListTree.parent(it)) },
-                selected = ListTree.parent(path),
-                onPick = { pick -> moveTo(ListTree.clean(if (pick.id.isEmpty()) ListTree.leaf(path) else "${ListTree.clean(pick.id)}/${ListTree.leaf(path)}")) },
-                placeholder = "Type a list, like Work/Research",
-                allowTyped = true,
-                onBack = back,
-            )
-        }
-        else -> androidx.compose.runtime.LaunchedEffect(page) { step = null }
-      } }
+        },
+    ) else {
+        // The options sheet steps aside for the export sheet, which closes both when done.
+        val videos by app.library.articles.collectAsState()
+        val ids = view.itemsUnder(ex).toHashSet()
+        val items = videos.filter { it.meta.id in ids }
+        val name = FolderTree.name(ex)
+        val marked = items.filter { it.highlights.isNotEmpty() }
+        ExportSheet(
+            "Export $name",
+            buildList {
+                add(ExportChoice("items", "Articles", name, count = items.size, rows = { items.map(app::exportRow) }))
+                if (marked.isNotEmpty()) add(ExportChoice("hl", "Highlights", "$name highlights", count = marked.sumOf { it.highlights.size }, highlights = { marked.map(app::exportSource) }))
+            },
+            onDismiss = { exporting = null; onDismiss() },
+        )
     }
 }
 
@@ -665,46 +617,4 @@ fun GroupOptionsSheet(view: String, name: String, st: LibraryState, onDismiss: (
             else -> androidx.compose.runtime.LaunchedEffect(page) { step = null }
         } }
     }
-}
-
-/**
- * Puts [ids] on a list, picked like Obsidian's quick switcher: a few letters find it, and typing a new name,
- * like "Work/New", makes that list. With one article a list it is already on is marked, and picking it takes it off.
- */
-@Composable
-fun AddToListPanel(ids: Set<String>, onDone: () -> Unit, onBack: (() -> Unit)? = null) {
-    val app = LocalApp.current
-    val playlists by app.playlists.all.collectAsState()
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val items = remember(playlists, ids) {
-        ListTree.allPaths(playlists.map { it.title }).map { p ->
-            val node = playlists.firstOrNull { ListTree.clean(it.title) == p }
-            val inIt = node != null && ids.all { it in node.videoIds }
-            PickItem(p, ListTree.leaf(p), ListTree.parent(p), tag = if (inIt) "Added" else "")
-        }
-    }
-    QuickPickPanel(
-        title = if (ids.size == 1) "Add to a list" else "Add ${ids.size} to a list",
-        items = items,
-        selected = null,
-        onPick = { pick ->
-            val path = ListTree.clean(pick.id)
-            if (path.isNotEmpty()) {
-                val node = ListTree.find(playlists, path)
-                if (node != null && ids.size == 1 && ids.first() in node.videoIds) {
-                    app.playlists.removeVideo(node.id, ids.first())
-                    android.widget.Toast.makeText(ctx, "Taken off ${ListTree.leaf(path)}", android.widget.Toast.LENGTH_SHORT).show()
-                } else {
-                    val p = node ?: app.playlists.create(path)
-                    app.playlists.addVideos(p.id, ids.toList())
-                    android.widget.Toast.makeText(ctx, "Added to ${ListTree.leaf(p.title)}", android.widget.Toast.LENGTH_SHORT).show()
-                }
-            }
-            onDone()
-        },
-        placeholder = "Find a list, or type a new one like Work/New",
-        empty = "No lists yet. Type a name to make one.",
-        allowTyped = true,
-        onBack = onBack,
-    )
 }

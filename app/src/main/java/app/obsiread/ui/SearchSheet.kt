@@ -41,6 +41,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import app.obsi.core.data.TextIndex
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Folder
+import app.obsi.core.folder.FolderShelf
+import app.obsi.core.folder.FolderTree
+import app.obsi.core.lock.PrivateLock
+import app.obsi.core.lock.PrivateMarks
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
@@ -96,9 +101,20 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
     val allVideos by app.library.articles.collectAsState()
     val removing by app.removing.collectAsState()
     // Private things are never found here: Settings › Private has them.
-    val videos = remember(allVideos, removing) { allVideos.filter { it.meta.id !in removing } }.notPrivate("article") { it.meta.id }
+    val hiddenMarks by PrivateMarks.hidden.collectAsState()
+    val videos = remember(allVideos, removing, hiddenMarks) { allVideos.filter { it.meta.id !in removing && !app.inPrivateFolder(it) } }.notPrivate("article") { it.meta.id }
     val byId = remember(videos) { videos.associateBy { it.meta.id } }
-    val playlists by app.playlists.all.collectAsState()
+    val allLists by app.playlists.all.collectAsState()
+    // Folders are found like lists were: by name, each with what is in it. Read later is the one list left.
+    val folderRecords by FolderShelf.all.collectAsState()
+    val unlocked by PrivateLock.unlocked.collectAsState()
+    val playlists = remember(allLists, allVideos, folderRecords, hiddenMarks, unlocked) {
+        val articleFolders = app.folderView(false, allVideos, folderRecords, hiddenMarks, unlocked)
+        val bookFolders = app.folderView(true, allVideos, folderRecords, hiddenMarks, unlocked)
+        allLists.filter { it.id == WATCH_LATER } +
+            articleFolders.paths.map { p -> Playlist("folder:$p", FolderTree.where(p), videoIds = articleFolders.itemsUnder(p)) } +
+            bookFolders.paths.map { p -> Playlist("bookfolder:$p", "Books › " + FolderTree.where(p), videoIds = bookFolders.itemsUnder(p)) }
+    }
     val scheme = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf<HitKind?>(null) }
@@ -200,7 +216,7 @@ private fun kindLabel(k: HitKind) = when (k) {
     HitKind.Video -> "Articles"
     HitKind.Highlight -> "Highlights"
     HitKind.Text -> "In articles"
-    HitKind.Playlist -> "Lists"
+    HitKind.Playlist -> "Folders"
     HitKind.Channel -> "Channels"
 }
 
@@ -278,7 +294,7 @@ private fun HitRow(h: Hit, meta: app.obsiread.data.ArticleMeta? = null, onClick:
             }
             HitKind.Text -> Box(Modifier.padding(top = 3.dp).size(width = 4.dp, height = 34.dp).clip(RoundedCornerShape(2.dp)).background(scheme.outlineVariant))
             HitKind.Playlist -> Box(Modifier.size(38.dp).clip(CircleShape).background(scheme.tertiaryContainer), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.QueueMusic, null, tint = scheme.onTertiaryContainer, modifier = Modifier.size(20.dp))
+                Icon(if (h.ref == WATCH_LATER) Icons.Rounded.QueueMusic else Icons.Rounded.Folder, null, tint = scheme.onTertiaryContainer, modifier = Modifier.size(20.dp))
             }
             HitKind.Channel -> Box(Modifier.size(38.dp).clip(CircleShape).background(scheme.secondaryContainer), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Person, null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
@@ -304,8 +320,13 @@ private fun HitRow(h: Hit, meta: app.obsiread.data.ArticleMeta? = null, onClick:
                 )
             } else {
                 Text(marked(h.title, h.matched, scheme.primary), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (h.subtitle.isNotBlank()) Text(
-                    h.subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                // An article says which folder it is in.
+                val sub = listOfNotNull(
+                    meta?.shelf?.takeIf { h.kind == HitKind.Video }?.let { FolderTree.where(it) }?.ifBlank { null },
+                    h.subtitle.ifBlank { null },
+                ).joinToString("  ·  ")
+                if (sub.isNotBlank()) Text(
+                    sub, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }

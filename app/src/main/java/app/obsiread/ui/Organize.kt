@@ -2,6 +2,8 @@ package app.obsiread.ui
 
 import app.obsi.core.ui.PrivateListRow
 import app.obsi.core.lock.PrivateMarks
+import app.obsi.core.folder.FolderShelf
+import app.obsi.core.folder.FolderTree
 import app.obsi.core.ai.HighlightContext
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.SelectAll
@@ -254,26 +256,9 @@ fun VideoActionsSheet(
                 }
             }
 
-            // Most used first: put it on a playlist. Everything below opens with a swipe up.
-            // The lists it is on, as chips a tap takes it off. Any other list is found by typing, like a quick switcher.
-            if (inLib) GroupCard {
-                FieldBlock("Lists") {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        playlists.filter { videoId in it.videoIds }.forEach { p ->
-                            FilterChip(
-                                selected = true,
-                                onClick = { app.playlists.removeVideo(p.id, videoId) },
-                                label = { Text(ListTree.leaf(p.title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                trailingIcon = { Icon(Icons.Rounded.Close, "Take off ${p.title}", Modifier.size(16.dp)) },
-                            )
-                        }
-                        androidx.compose.material3.AssistChip(
-                            onClick = { step = "lists" },
-                            label = { Text("Add to a list") },
-                            leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) },
-                        )
-                    }
-                }
+            // Most used first: where it lives. Each article is in one folder, like a file; a tap moves it.
+            if (inLib && !book) GroupCard {
+                ListRow(Icons.Rounded.DriveFileMove, "Move to a folder", subtitle = FolderTree.where(v.meta.shelf).ifEmpty { "Not in a folder" }) { step = "move" }
             }
 
             val nav = LocalNav.current
@@ -411,7 +396,6 @@ fun VideoActionsSheet(
                 }
             }
         }
-        "lists" -> AddToListPanel(setOf(videoId), onDone = { step = null }, onBack = { step = null })
         "remove" -> if (book) ConfirmStep(
             "Remove this book?", "The book, its highlights and its notes leave this phone. Notes already in Obsidian stay.", "Remove",
             onBack = { step = null },
@@ -448,16 +432,16 @@ fun VideoActionsSheet(
         "edit" -> BookEditStep(v, onBack = { step = null })
         "edit-article" -> ArticleEditStep(v, onBack = { step = null })
         "move" -> {
-            val shelves = videos.filter { it.meta.isBook }.map { it.meta.shelf }.filter { it.isNotBlank() }
-                .flatMap { s -> s.split('/').runningReduce { a, c -> "$a/$c" } }.distinct().sorted()
-            QuickPickPanel(
-                title = "Move to a folder",
-                items = listOf(PickItem("", "No folder", "The top of Books")) + shelves.map { PickItem(it, it.substringAfterLast('/'), it.substringBeforeLast('/', "")) },
-                selected = v.meta.shelf,
-                onPick = { app.setShelf(videoId, it.id); step = null },
-                placeholder = "Type a folder, like Fantasy/Tolkien",
-                allowTyped = true,
+            // Articles and books each have their own folders. Typing a new name makes that folder.
+            val space = if (book) app.bookFolders else app.articleFolders
+            val records by FolderShelf.all.collectAsState()
+            val hidden by PrivateMarks.hidden.collectAsState()
+            val fv = remember(videos, records, hidden) { app.folderView(book, videos, records, hidden, false) }
+            FolderPickPanel(
+                "Move to a folder", fv.paths, now = fv.folderOf(videoId),
+                onPick = { to -> space.moveItems(listOf(videoId), to); step = null },
                 onBack = { step = null },
+                newIn = fv.folderOf(videoId),
             )
         }
         else -> androidx.compose.runtime.LaunchedEffect(page) { step = null }
