@@ -1,1 +1,21 @@
 - Shared parts from the Obsi core: fixes and polish that came with the other apps.
+- Highlights, notes and bookmarks made on two phones now all stay after sync. Before, one phone's copy of the article replaced the other's.
+- Removing an article no longer crashes the app, and its files are deleted without freezing the screen.
+- Removing the article you are reading closes it right away, and Undo shows on every screen.
+- The library loads in the background when the app opens, so a big library no longer stalls the start.
+- The screen you were on comes back after Android closes the app in the background.
+- Holding an article, book, site, category, tag, feed post or followed feed always opens its actions. "Select" in that sheet picks several.
+- Picked rows and tiles use the same soft shade everywhere.
+- The update pop-up is now a sheet showing what changed, with Install, Not now and Skip this version.
+- The add sheet, search, find in page, new list, empty Books and "text is missing" screens use the app's own fields and buttons.
+- Find in page lists every match, not only the first 500.
+- Feeds: tap a followed feed to see all its posts. Hold a post to save it without opening, share it, or open it in the browser. A followed feed says "12 posts · checked 5m ago", and leaves out "0 posts".
+- The article tiles say "Listen next" and "Up next".
+- Reading a page from the in-app browser no longer scrolls it or taps its buttons.
+- Links to PDFs and other documents that do not end in .pdf are now saved as documents.
+- Download errors say what went wrong (not found, blocked, empty file, no internet) instead of one general line.
+- A full phone says "Your phone is full" instead of failing silently.
+- You can share several files at once from Files or another app. Each is added, and one line says how it went.
+- Big books no longer build their text twice when saved to Obsidian. The word count is the same in the library and the reader.
+- The Review count no longer recounts every few seconds while you read, which saves battery.
+- Long PDFs open at once instead of measuring every page first.
