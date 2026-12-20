@@ -1,0 +1,1 @@
+- Tap the Highlight widget and the highlight shows as a card: share it as a picture or text, copy it, open it where it is, or go to Review.
