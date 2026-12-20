@@ -1,5 +1,6 @@
 package app.obsiread.ui
 
+import app.obsi.core.phone.Haptics
 import app.obsi.core.ui.TimeChip
 import app.obsi.core.time.TimeClient
 import app.obsi.core.lock.PrivateMarks
@@ -1012,7 +1013,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             leadingIcon = { Icon(Icons.Rounded.TaskAlt, null) },
                             trailingIcon = { if (video.done) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
                             // A soft tick as an article is finished.
-                            onClick = { if (!video.done) app.obsi.core.phone.Haptics.stop(view); app.setDone(videoId, !video.done) },
+                            onClick = { if (!video.done) Haptics.stop(view); app.setDone(videoId, !video.done) },
                         )
                         ContextMenuItem(video.meta.id, video.highlights.any { it.text.isNotBlank() }) { menu = false }
                         MenuItem(
