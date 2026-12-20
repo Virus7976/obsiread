@@ -1,0 +1,1 @@
+- Read aloud follows along with a smooth glide instead of jumping down the page.
