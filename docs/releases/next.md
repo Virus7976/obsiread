@@ -6,3 +6,4 @@
 - Settings: "Sync settings" is now "Shared settings", with its own icon. It was easy to mix up with Sync.
 - Turning off "Show sync in notifications" now also removes a sync notice that is already showing.
 - The highlight bar is tidier. Find the source and Remove highlight are now in the ⋮ menu, so the row fits the screen.
+- Very big books no longer crash the reader with "out of memory". ObsiRead now asks Android for more memory.
