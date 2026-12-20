@@ -1,0 +1,3 @@
+- The ObsiTime timer in the top bar now slides out of ⋮ now and then for a few seconds, then goes back, instead of always taking room.
+- Settings › Look › "Show the running timer now and then" turns it off.
+- "Your Obsi apps" in Settings shows each app's full name at any text size.
