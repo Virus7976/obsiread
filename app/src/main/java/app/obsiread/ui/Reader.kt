@@ -1011,7 +1011,8 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             text = { Text("Mark as done") },
                             leadingIcon = { Icon(Icons.Rounded.TaskAlt, null) },
                             trailingIcon = { if (video.done) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
-                            onClick = { app.setDone(videoId, !video.done) },
+                            // A soft tick as an article is finished.
+                            onClick = { if (!video.done) app.obsi.core.phone.Haptics.stop(view); app.setDone(videoId, !video.done) },
                         )
                         ContextMenuItem(video.meta.id, video.highlights.any { it.text.isNotBlank() }) { menu = false }
                         MenuItem(

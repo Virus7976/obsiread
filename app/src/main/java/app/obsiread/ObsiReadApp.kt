@@ -38,7 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 
-class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.core.ObsiHost, app.obsi.core.widget.WidgetPlayerApp, WidgetSource {
+class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.core.ObsiHost, app.obsi.core.widget.WidgetPlayerApp, WidgetSource, app.obsi.core.notify.NoticeHost {
     /**
      * Pictures are downloaded with the app's own name. Some sites, such as Wikipedia, refuse a download
      * that does not say who is asking.
@@ -278,6 +278,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             }
             next
         }
+        // Read aloud to the very end with nothing after it, while you are away: "Finished" with a box for a thought.
+        listen.onStoppedAtEnd = { id, _ -> appScope.launch { runCatching { finishedNotice(id) } } }
         // Listening saves your place like reading does, so the article and the queue start there next time.
         // What the voice reads is what you are reading, so it is also "Where you were reading".
         // At most one save each 10 s, and the last paragraph heard is always saved: 10 s after it, or at
@@ -1242,6 +1244,64 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
 
     override fun reviewDeck() = reviews.widgetDeck(shown(library.articles.value)) { it.meta.title }
 
+    /** The app icon's Continue says what you do here, and offers what you usually read at this hour. */
+    override val continueWord = "Read"
+
+    // ---------- the shade: Finished, a thought, Add to note ----------
+
+    /**
+     * "Finished · <article>" after Read aloud reached the end and nothing more plays, with you away from the app:
+     * "Add a thought" (typed in the shade, saved as a note in the article's Obsidian note) and, when the sleep
+     * timer stopped it with Up next waiting, "Up next" to open that one. Never for a private article.
+     */
+    private fun finishedNotice(id: String) {
+        if (app.obsi.core.notify.NoticeKit.appOnShow()) return
+        val a = library.get(id) ?: return
+        if (shown(listOf(a)).isEmpty()) return
+        val next = queue.ids.value.firstOrNull { it != id }?.let { library.get(it) }?.takeIf { shown(listOf(it)).isNotEmpty() }
+        app.obsi.core.notify.ItemNotices.post(
+            this,
+            app.obsi.core.notify.ItemNotice(
+                id = app.obsi.core.notify.NoticeIds.DONE,
+                tag = id,
+                title = "Finished",
+                text = app.obsi.core.notify.NoticeRules.itemTitle(a.meta.title, false, "Finished"),
+                lockTitle = "Finished reading",
+                open = app.obsi.core.notify.ObsiNotify.openItem(this, id),
+                reply = app.obsi.core.notify.NoticeReply(KIND_THOUGHT, id, label = "Add a thought", hint = "What stayed with you?"),
+                acts = listOfNotNull(next?.let { n ->
+                    app.obsi.core.notify.NoticeAct("upnext", n.meta.id, label = "Up next", open = app.obsi.core.notify.ObsiNotify.openItem(this, n.meta.id))
+                }),
+            ),
+        )
+    }
+
+    /**
+     * A thought typed under "Finished", or text shared in with "Add to note": a note at your place in the article,
+     * with no words highlighted. It goes into the article's Obsidian note like any other note.
+     */
+    override suspend fun noticeReply(context: android.content.Context, kind: String, item: String, ref: String, text: String): String? {
+        if (kind != KIND_THOUGHT && kind != app.obsi.core.notify.AddToNoteActivity.KIND_SHARE) return null
+        library.awaitLoaded()
+        val a = library.get(item) ?: return null
+        val at = a.placeWord.coerceAtLeast(0).toDouble()
+        val note = app.obsi.core.data.Highlight(
+            java.util.UUID.randomUUID().toString(), at, at, "", text.trim(), settings.value.highlightColor, createdAt = System.currentTimeMillis(),
+        )
+        library.edit(item) { x -> x.copy(highlights = (x.highlights + note).sortedWith(compareBy({ it.startSec }, { -it.endSec }))) }
+        return if (kind == KIND_THOUGHT) "Thought saved" else "Added"
+    }
+
+    /** "Add to note" goes to the article being read aloud, else the one you read last. */
+    override suspend fun noteTarget(context: android.content.Context): app.obsi.core.notify.NoteTarget? {
+        library.awaitLoaded()
+        val id = app.obsi.core.speech.ReadAloud.get(this).current?.id?.takeIf { library.get(it) != null }
+            ?: shown(library.articles.value).maxByOrNull { maxOf(it.playedAt, it.updatedAt) }?.meta?.id
+            ?: return null
+        val a = library.get(id)?.takeIf { shown(listOf(it)).isNotEmpty() } ?: return null
+        return app.obsi.core.notify.NoteTarget(a.meta.id, a.meta.title)
+    }
+
     override fun sampleVariables(s: app.obsi.core.data.AppSettings): Map<String, String> {
         val v = library.articles.value.maxByOrNull { maxOf(it.playedAt, it.updatedAt) } ?: return emptyMap()
         // A preview: the start of the text is enough, so a whole book is never read or turned into text for it.
@@ -1417,3 +1477,6 @@ private const val OWN_COVER = "own-cover-"
 
 /** How long Undo is offered before a removed article is gone for good. */
 const val UNDO_MS = 7_000L
+
+/** The kind of a thought typed under "Finished". */
+private const val KIND_THOUGHT = "thought"
