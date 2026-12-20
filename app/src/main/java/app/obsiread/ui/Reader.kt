@@ -993,6 +993,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             onPicked = { keys -> app.settings.update { it.copy(quickButtons = keys) } },
                             pages = pages,
                             always = listOf("reading"),
+                            close = { menu = false },
                         ) { open ->
                         MenuGroupRow("Ways to read", Icons.Rounded.ViewAgenda, if (autoOn) "Auto scroll is on" else "Auto scroll, speed reading, brightness") { open("ways") }
                         if (video.meta.docExt == "pdf" && Docs.hasPages(video.meta.docExt)) MenuItem(
