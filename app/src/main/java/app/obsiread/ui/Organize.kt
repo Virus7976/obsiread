@@ -708,7 +708,12 @@ private fun CategoryTagsCard(v: Article, videos: List<Article>, tags: Boolean = 
                     }
                 }
             }
-            TagIdeasRow(v.meta.title, everyTag, v.tags, { addTag(it) })
+            // Auto (Settings › AI service): the ideas are added by themselves, with Undo.
+            TagIdeasRow(
+                v.meta.title, everyTag, v.tags, { addTag(it) },
+                onAutoAdd = { more -> app.library.edit(videoId) { x -> x.copy(tags = (x.tags + more).distinctBy { it.lowercase() }) } },
+                onUndo = { back -> app.library.edit(videoId) { x -> x.copy(tags = x.tags.filterNot { t -> back.any { it.equals(t, true) } }) } },
+            )
         }
     }
 }
