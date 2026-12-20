@@ -1,7 +1,8 @@
 package app.obsiread.ui
 
 import app.obsi.core.phone.Haptics
-import app.obsi.core.ui.TimeChip
+import app.obsi.core.ui.TimePeekAnchor
+import app.obsi.core.ui.rememberTimePeek
 import app.obsi.core.time.TimeClient
 import app.obsi.core.lock.PrivateMarks
 import app.obsi.core.ui.HighlightNoteBar
@@ -890,6 +891,13 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         }
 
 
+        // ObsiTime: now and then what you track slides out of ⋮, or "Track Reading/<site or book>?" once. Kept out
+        // here so the row sliding away and back does not count as a new screen. Waits while the row is hidden.
+        // Nothing when ObsiTime is not on the phone.
+        val peek = rememberTimePeek(
+            TimeClient.suggestion("Reading", if (video.meta.isBook) video.meta.title else video.meta.siteName.ifBlank { video.meta.title }, null),
+            busy = menu || searching || barsHidden,
+        )
         // The top row: back, where it is from, find, and the menu. It slides away while you read down.
         AnimatedVisibility(
             visible = !barsHidden,
@@ -903,11 +911,6 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                     if (video.meta.isBook) video.meta.title else video.meta.siteName, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall, color = scheme.onSurfaceVariant,
                 )
-                // ObsiTime: what you are tracking, or "Track Reading/<site or book>?". Nothing when ObsiTime is not on the phone.
-                TimeChip(
-                    Modifier.widthIn(max = 170.dp),
-                    suggest = TimeClient.suggestion("Reading", if (video.meta.isBook) video.meta.title else video.meta.siteName.ifBlank { video.meta.title }, null),
-                )
                 // A bookmark for this place: filled when the screen holds one. A tap adds it or takes it off.
                 val markHere = bookmarkHere(video.bookmarks, atWord, lookWord)
                 IconButton(onClick = {
@@ -916,7 +919,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 }) { Icon(if (markHere != null) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, if (markHere != null) "Remove bookmark" else "Bookmark this place", tint = if (markHere != null) scheme.primary else scheme.onSurfaceVariant) }
                 IconButton(onClick = { marksOnNotes = false; showMarks = true }) { Icon(Icons.Rounded.CollectionsBookmark, "Bookmarks and highlights") }
                 IconButton(onClick = { searching = !searching }) { Icon(Icons.Rounded.Search, "Find in this article") }
-                Box {
+                TimePeekAnchor(peek) { Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                     DrawerMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(24.dp)) {
                         val quick = listOf(
@@ -1025,7 +1028,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                         MenuGroupRow("This $thing", Icons.Rounded.Sell, if (video.meta.url.isNotBlank()) "Share, tags, read it again" else "Tags, read it again") { open("item") }
                         }
                     }
-                }
+                } }
             }
         }
 
