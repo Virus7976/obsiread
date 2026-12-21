@@ -100,9 +100,9 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
     val settings by app.settings.state.collectAsState()
     val allVideos by app.library.articles.collectAsState()
     val removing by app.removing.collectAsState()
-    // Private things are never found here: Settings › Private has them.
-    val hiddenMarks by PrivateMarks.hidden.collectAsState()
-    val videos = remember(allVideos, removing, hiddenMarks) { allVideos.filter { it.meta.id !in removing && !app.inPrivateFolder(it) } }.notPrivate("article") { it.meta.id }
+    // Private things are found here only while Settings › Private is open.
+    val hiddenMarks by PrivateMarks.inLists.collectAsState()
+    val videos = remember(allVideos, removing, hiddenMarks) { allVideos.filter { it.meta.id !in removing && !app.inPrivateFolder(it, hiddenMarks) } }.notPrivate("article") { it.meta.id }
     val byId = remember(videos) { videos.associateBy { it.meta.id } }
     val allLists by app.playlists.all.collectAsState()
     // Folders are found like lists were: by name, each with what is in it. Read later is the one list left.

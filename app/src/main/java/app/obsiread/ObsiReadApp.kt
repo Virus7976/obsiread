@@ -99,9 +99,13 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         )
     }
 
-    /** True when [a] sits in a private folder, so it shows only in Settings › Private. */
-    fun inPrivateFolder(a: Article): Boolean {
-        val marks = app.obsi.core.lock.PrivateMarks.ids(FolderTree.KIND)
+    /**
+     * True when [a] sits in a private folder, so it shows only in Settings › Private. [hidden] is the set of
+     * private keys to go by: screens pass [app.obsi.core.lock.PrivateMarks.inLists], so while Private is open
+     * the folder's articles show like any other. The default (every mark) is for widgets, sync and the vault.
+     */
+    fun inPrivateFolder(a: Article, hidden: Set<String> = app.obsi.core.lock.PrivateMarks.hidden.value): Boolean {
+        val marks = app.obsi.core.lock.PrivateRules.ids(hidden, FolderTree.KIND)
         if (marks.isEmpty() || a.meta.shelf.isBlank()) return false
         return FolderTree.hiddenBy(a.meta.shelf, FolderTree.privatePaths(if (a.meta.isBook) "books" else "articles", marks))
     }
@@ -266,6 +270,10 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         // player in the background never goes to the network.
         // Up next is read aloud one after another: when one article ends, the next starts.
         val listen = app.obsi.core.speech.ReadAloud.get(this)
+        // A private article (or one in a private folder) says "Private" on the notification, the lock screen and the widget.
+        listen.isPrivate = { id ->
+            app.obsi.core.lock.PrivateMarks.isPrivate("article", id) || library.get(id)?.let { inPrivateFolder(it) } == true
+        }
         listen.upNext = { finished ->
             queue.remove(finished)
             // An article that can no longer be opened leaves the queue, so it never blocks the rest.

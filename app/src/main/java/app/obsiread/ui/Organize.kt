@@ -379,7 +379,8 @@ fun VideoActionsSheet(
                 if (inLib && inPlaylist) {
                     if (any) RowDivider(); ListRow(Icons.Rounded.Add, "Move to library") { app.library.edit(videoId) { it.copy(playlistId = "") }; onDismiss() }; any = true
                 }
-                if (inLib && !PrivateMarks.isPrivate("article", videoId)) {
+                // Make private; on a private one (seen while Settings › Private is open), Make not private.
+                if (inLib) {
                     if (any) RowDivider(); PrivateListRow("article", videoId) { onDismiss() }; any = true
                 }
             }
@@ -424,7 +425,8 @@ fun VideoActionsSheet(
             // Articles and books each have their own folders. Typing a new name makes that folder.
             val space = if (book) app.bookFolders else app.articleFolders
             val records by FolderShelf.all.collectAsState()
-            val hidden by PrivateMarks.hidden.collectAsState()
+            // A private folder is a place to move to only while Settings › Private is open.
+            val hidden by PrivateMarks.inLists.collectAsState()
             val fv = remember(videos, records, hidden) { app.folderView(book, videos, records, hidden, false) }
             FolderPickPanel(
                 "Move to a folder", fv.paths, now = fv.folderOf(videoId),

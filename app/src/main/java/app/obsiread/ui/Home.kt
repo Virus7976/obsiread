@@ -156,10 +156,11 @@ fun HomeScreen(
     val allVideos by app.library.articles.collectAsState()
     // An article removed a moment ago is hidden while its Undo is offered.
     val removing by app.removing.collectAsState()
-    // Private articles and books, and what sits in a private folder, show only in Settings › Private.
-    val hiddenMarks by PrivateMarks.hidden.collectAsState()
+    // Private articles and books, and what sits in a private folder, show only in Settings › Private, and
+    // here too while it is open, with every action.
+    val hiddenMarks by PrivateMarks.inLists.collectAsState()
     val present = remember(allVideos, removing) { if (removing.isEmpty()) allVideos else allVideos.filter { it.meta.id !in removing } }
-    val videos = remember(present, hiddenMarks) { present.filterNot { app.inPrivateFolder(it) } }
+    val videos = remember(present, hiddenMarks) { present.filterNot { app.inPrivateFolder(it, hiddenMarks) } }
         .notPrivate("article") { it.meta.id }
     // Folders: worked out once per change. Private items count only while the lock is open.
     val folderRecords by FolderShelf.all.collectAsState()
@@ -767,6 +768,11 @@ fun HomeScreen(
                         bulkMakePrivate("article", pickedIds) { said, undo -> bulkNotice(said, undo) }
                         lib.stopPicking()
                     },
+                    // Private ones show here while Settings › Private is open.
+                    makeNotPrivate = if (PrivateLock.revealed.value && pickedIds.any { PrivateMarks.isPrivate("article", it) }) ({
+                        bulkMakeNotPrivate("article", pickedIds) { said, undo -> bulkNotice(said, undo) }
+                        lib.stopPicking()
+                    }) else null,
                     selectAll = { lib.picked.value = lib.shownIds },
                     // Books are not in the Library tab, so everything picked here goes with Undo.
                     remove = { app.removeSoon(pickedIds); lib.stopPicking() },

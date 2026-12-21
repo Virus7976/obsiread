@@ -123,6 +123,9 @@ import app.obsi.core.ui.FolderPickSheet
 import app.obsi.core.ui.FolderRow
 import app.obsi.core.ui.NewFolderSheet
 import kotlinx.coroutines.launch
+import app.obsi.core.ui.bulkMakeNotPrivate
+import app.obsi.core.lock.PrivateMarks
+import app.obsi.core.lock.PrivateLock
 
 /** What the Books tab shows: its view, the folder, author or series you opened, and how books are sorted. */
 class BooksState(
@@ -777,6 +780,11 @@ fun BooksOverlays(st: BooksState, books: List<Article>, query: String, snackbar:
                         bulkMakePrivate("article", picked.orEmpty()) { said, undo -> notice(said, undo) }
                         st.picked.value = null
                     },
+                    // Private books show here while Settings › Private is open.
+                    makeNotPrivate = if (PrivateLock.revealed.value && picked.orEmpty().any { PrivateMarks.isPrivate("article", it) }) ({
+                        bulkMakeNotPrivate("article", picked.orEmpty()) { said, undo -> notice(said, undo) }
+                        st.picked.value = null
+                    }) else null,
                     extra = listOfNotNull(
                         // Edit details is for one book; with one picked it is here too.
                         if (n == 1) SelectAction(Icons.Rounded.Info, "Book details") {
