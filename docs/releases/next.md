@@ -4,3 +4,7 @@
 - While Private is open, a private article or book has Make not private in its hold menu and the select bar.
 - Settings › Private has Lock now.
 - Listening to a private article says "Private" on the notification, the Now playing widget and in Stats, with no cover.
+- With Auto on (Settings › AI service), articles and books with no tags get a few tags by themselves: when you save one, and the ones saved before, one every few seconds while the app is open. Your own tags are used first, so the Tags view fills with a few shared tags.
+- Library › Tags shows "Tagging your articles: 12 of 52" while it runs.
+- Settings › AI service: "Tag untagged articles now", and Undo for the last run. Private articles and those in a private folder are never sent.
+- Open an article's Edit sheet after it was tagged this way: "Added #a #b · Undo" shows once.
