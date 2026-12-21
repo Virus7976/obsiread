@@ -1,2 +1,6 @@
 - The Highlight of the day and Review widgets now use your phone's colours, like the other Obsi widgets.
 - Groundwork for Auto track.
+- Opening Settings › Private now puts your private articles, books and private folders into the normal library, search and folders, with read, listen, queue and every hold-menu action, until it locks again.
+- While Private is open, a private article or book has Make not private in its hold menu and the select bar.
+- Settings › Private has Lock now.
+- Listening to a private article says "Private" on the notification, the Now playing widget and in Stats, with no cover.
