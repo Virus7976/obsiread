@@ -4,3 +4,4 @@
 - One Now playing widget for all Obsi apps. Read aloud shows there too, next to ObsiTube and ObsiLearn.
 - One Continue widget for all Obsi apps: what you were reading, watching or learning, newest first. Each row opens in its own app.
 - Both widgets now look like ObsiTime's widgets: your phone's colours, round buttons, a coloured dot for each app.
+- The Now playing widget has a new look: a cover, a big Play button with its word, sentence buttons on each side, and the time and a bar below.
