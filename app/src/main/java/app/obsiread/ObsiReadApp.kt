@@ -247,6 +247,32 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             override fun knownTags() = shown(library.articles.value).flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
         }
         app.obsi.core.ai.HighlightContext.start(this, library.articles)
+        // Tags for articles and books with none: when saved, and the ones saved before, slowly. Settings > AI.
+        app.obsi.core.ai.AutoTags.host = object : app.obsi.core.ai.AutoTags.Host {
+            override val nouns = "articles"
+            override fun items() = library.articles.value.map { a ->
+                app.obsi.core.ai.AutoTags.Item(
+                    a.meta.id, a.meta.title, a.tags, added = a.addedAt,
+                    // Private articles and books (and those in a private folder) never go to the AI service.
+                    private = app.obsi.core.lock.PrivateMarks.isPrivate("article", a.meta.id) || inPrivateFolder(a),
+                    waiting = a.waitingSince > 0L,
+                )
+            }
+            override fun about(id: String): String {
+                val a = library.get(id) ?: return ""
+                // The start of the text, without its markup: enough to tell what it is about.
+                val start = library.loadBodyStart(id, 12_000).orEmpty()
+                    .replace(Regex("""(?is)<(script|style|figure|figcaption|nav)\b.*?</\1>"""), " ")
+                    .replace(Regex("""<[^>]*(>|$)"""), " ")
+                    .replace("&nbsp;", " ").replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
+                return listOf(a.meta.siteName, a.meta.description, a.meta.subjects.joinToString(", "), start)
+                    .filter { it.isNotBlank() }.joinToString("\n")
+            }
+            override fun knownTags() = shown(library.articles.value).flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+            override fun addTags(id: String, tags: List<String>) { library.edit(id) { x -> x.copy(tags = (x.tags + tags).distinctBy { it.lowercase() }) } }
+            override fun removeTags(id: String, tags: List<String>) { library.edit(id) { x -> x.copy(tags = x.tags.filterNot { t -> tags.any { it.equals(t, true) } }) } }
+        }
+        app.obsi.core.ai.AutoTags.start(this, library.articles)
         // Find the source: who first said a quote in an article or book, from Wikiquote. See SourceFinder.
         app.obsi.core.source.SourceFinder.host = object : app.obsi.core.source.SourceFinder.Host {
             // Private ones are never looked up on the web.

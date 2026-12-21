@@ -322,6 +322,11 @@ fun LazyListScope.libraryTab(
             }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
             val open = st.group.value
             if (open == null) {
+                // Tags being added in the background, to articles saved before (Settings > AI service).
+                if (v == "tags") item("lib-g-tagging") {
+                    val p by app.obsi.core.ai.AutoTags.progress.collectAsState()
+                    p?.takeIf { it.worthShowing }?.let { Hint(app.obsi.core.ai.AutoTags.progressLine(it, "articles")) }
+                }
                 if (groups.isEmpty()) item("lib-g-none") {
                     val anyAtAll = when (v) { "tags" -> articles.any { it.tags.isNotEmpty() }; "categories" -> articles.any { it.category.isNotBlank() }; else -> articles.isNotEmpty() }
                     Hint(when {
