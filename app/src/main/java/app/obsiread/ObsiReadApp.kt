@@ -1238,8 +1238,9 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         .sortedByDescending { maxOf(it.playedAt, it.updatedAt) }.take(n)
         .map { a ->
             val extra = if (a.meta.isBook) "Book" else ""
-            if (a.meta.words > 0) ContinueText.read(a.meta.id, a.meta.title, a.positionSec.toInt(), a.meta.words, extra)
-            else ContinueText.timed(a.meta.id, a.meta.title, a.positionSec, a.meta.durationSec.toDouble(), extra)
+            val at = maxOf(a.playedAt, a.updatedAt)
+            if (a.meta.words > 0) ContinueText.read(a.meta.id, a.meta.title, a.positionSec.toInt(), a.meta.words, extra, at)
+            else ContinueText.timed(a.meta.id, a.meta.title, a.positionSec, a.meta.durationSec.toDouble(), extra, at)
         }
 
     override fun reviewDeck() = reviews.widgetDeck(shown(library.articles.value)) { it.meta.title }
