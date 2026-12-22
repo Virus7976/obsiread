@@ -229,18 +229,31 @@ class FeedStore(context: Context) : JsonFileStore<FeedState>(File(context.filesD
      * Only its newest few posts show as new. Returns it, or throws with a message.
      */
     suspend fun follow(url: String): Feed {
-        val (at, body) = get(url)
-        var feedUrl = at
-        var parsed = FeedParser.parse(body, at)
+        var feedUrl = url
+        var parsed: FeedParser.Parsed? = null
+        // A subreddit, a Medium writer, a Mastodon account: sites whose feed is in a known place. Some, like
+        // Reddit, turn apps away from the page but not from the feed, so the known place is tried first.
+        for (k in app.obsi.core.data.KnownFeeds.guess(url)) {
+            val got = runCatching { get(k) }.getOrNull() ?: continue
+            parsed = FeedParser.parse(got.second, got.first) ?: continue
+            feedUrl = got.first
+            break
+        }
         if (parsed == null) {
-            val tries = listOfNotNull(FeedParser.discover(body, at)) + FeedParser.usualPlaces(at)
-            for (t in tries.distinct()) {
-                val got = runCatching { get(t) }.getOrNull() ?: continue
-                parsed = FeedParser.parse(got.second, got.first) ?: continue
-                feedUrl = got.first
-                break
+            val (at, body) = get(url)
+            feedUrl = at
+            parsed = FeedParser.parse(body, at)
+            if (parsed == null) {
+                // The feed the page names, then the one of the section it is in, then the site's own.
+                val tries = listOfNotNull(FeedParser.discover(body, at)) + app.obsi.core.data.KnownFeeds.sections(at) + FeedParser.usualPlaces(at)
+                for (t in tries.distinct()) {
+                    val got = runCatching { get(t) }.getOrNull() ?: continue
+                    parsed = FeedParser.parse(got.second, got.first) ?: continue
+                    feedUrl = got.first
+                    break
+                }
+                if (parsed == null) throw IOException("That page has no feed.")
             }
-            if (parsed == null) throw IOException("That page has no feed.")
         }
         val now = System.currentTimeMillis()
         val old = _state.value.feeds.firstOrNull { it.url == feedUrl }
