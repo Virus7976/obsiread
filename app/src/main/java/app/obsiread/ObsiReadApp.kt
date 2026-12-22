@@ -1163,6 +1163,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         val found = app.obsiread.web.WebReader(this).read(a.meta.url)
         val clipped = withContext(Dispatchers.Default) { Clipper.fromDefuddle(found, a.meta.url) }
         saveReread(id, clipped.meta, clipped.html)
+        // A waiting link read by hand: its text is here now, so it waits no more.
+        if ((library.get(id)?.waitingSince ?: 0L) > 0L) library.edit(id) { it.copy(waitingSince = 0L) }
     }
 
     /**

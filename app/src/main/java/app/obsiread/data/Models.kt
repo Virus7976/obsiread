@@ -124,6 +124,11 @@ data class Article(
      * then the page is read and takes its place (WaitingLinks). 0 for everything else.
      */
     val waitingSince: Long = 0L,
+    /**
+     * The app a saved list was brought in from, like "Pocket", while its page is not read yet. Empty for
+     * everything else. A page you had read there comes in as done and is read only when you open it.
+     */
+    val savedFrom: String = "",
 ) {
     /** Pictures on or off here: this one's own choice, else the one in Settings. */
     fun picturesOn(settings: app.obsi.core.data.AppSettings): Boolean = showPictures ?: settings.showPictures

@@ -158,6 +158,16 @@ class Library(private val context: Context) :
         save()
     }
 
+    /** Adds many at once with one write, like a saved list brought in. Ones already here are left as they are. */
+    fun addAll(items: List<Article>) {
+        if (items.isEmpty()) return
+        _state.update { list ->
+            val have = list.mapTo(HashSet()) { it.meta.id }
+            list + items.filter { have.add(it.meta.id) }
+        }
+        save()
+    }
+
     /** Change one video in place without moving it to the top. */
     fun edit(id: String, block: (Article) -> Article) {
         _state.update { list -> list.map { if (it.meta.id == id) PlaceGuard.keep(it, block(it)) else it } }

@@ -752,6 +752,18 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             noted?.let { tv.applyNotes(it) }
                         },
                     )
+                } else if (settled && built == null && bodyMissing && video.savedFrom.isNotBlank()) {
+                    // A page from a saved list that is not read yet: it is read now, when the phone is online.
+                    LaunchedEffect(videoId) { if (WaitingLinks.online(app)) readAgain(null) }
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        EmptyState(
+                            Icons.Rounded.Refresh,
+                            Waiting.NOT_READ,
+                            if (WaitingLinks.online(app)) "Reading the page…" else "Saved in ${video.savedFrom}. It is read when your phone is online.",
+                            action = "Try again",
+                            onAction = { if (WaitingLinks.online(app)) readAgain(null) else app.say("Still no internet.") },
+                        )
+                    }
                 } else if (settled && built == null && bodyMissing && Waiting.isWaiting(video)) {
                     // A link shared with no internet: it is read by itself when the phone is online.
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

@@ -73,6 +73,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -95,6 +96,7 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var input by remember { mutableStateOf(initial.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
+    var busyText by remember { mutableStateOf("Reading the page…") }
     var error by remember { mutableStateOf<String?>(null) }
     var failedLink by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
@@ -167,6 +169,22 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit) {
         }
     }
 
+    // A saved list from Pocket, Instapaper, Omnivore, Readwise, Raindrop or a browser's bookmarks.
+    val pickList = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        error = null
+        busyText = "Reading the list…"
+        busy = true
+        val name = fileName(ctx, uri)
+        app.appScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            runCatching { app.obsiread.data.SavedImport.bringIn(app, uri, name) }
+                .onSuccess { r -> toast(app.obsiread.data.SavedImport.said(r)); if (open.get()) onDismiss() }
+                .onFailure { if (open.get()) error = HttpWords.error(it, "Could not read that list.") else toast(HttpWords.error(it, "Could not read that list.")) }
+            busy = false
+            busyText = "Reading the page…"
+        }
+    }
+
     LaunchedEffect(Unit) {
         if (!initial.isNullOrBlank()) go(initial)
         else { sheet.awaitOpen(); runCatching { focus.requestFocus() } }
@@ -182,7 +200,7 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit) {
             if (busy) Row(Modifier.padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                 LoadingIndicator(Modifier.size(40.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Reading the page…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(busyText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             error?.let { Text(it, Modifier.padding(horizontal = Space.xs), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             GroupCard {
@@ -198,6 +216,10 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit) {
                 } else ListRow(Icons.Rounded.RssFeed, "Follow this site", subtitle = "New posts show on Home") { if (!busy) follow(input) }
                 // A PDF, a book or another file: from the phone, or one saved in another app.
                 ListRow(Icons.Rounded.Description, "Add a file") { if (!busy) pickPdf.launch(docTypes) }
+                // Years of saved pages from another app come along in one go.
+                if (input.isBlank()) ListRow(Icons.Rounded.LibraryBooks, "Bring in a saved list", subtitle = "From Pocket, Instapaper, Omnivore or bookmarks") {
+                    if (!busy) pickList.launch(arrayOf("*/*"))
+                }
             }
             // The sheet's one main action.
             if (input.isNotBlank()) PillButton("Add", { go(input) }, enabled = !busy)

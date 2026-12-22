@@ -27,6 +27,11 @@ object Waiting {
 
     fun isWaiting(a: Article): Boolean = a.waitingSince > 0
 
+    /** What a waiting one says under its title. One from a saved list is read soon, online or not yet. */
+    fun lineFor(a: Article): String = if (a.savedFrom.isNotBlank()) NOT_READ else LINE
+
+    const val NOT_READ = "Not read yet"
+
     fun waiting(list: List<Article>): List<Article> = list.filter(::isWaiting)
 
     /** The stand-in for [url]: its address as the title, until the page is read. */
@@ -69,6 +74,41 @@ object Waiting {
 
     /** The stand-in after a failed read: no longer waiting, with the reason where its description goes. */
     fun failed(a: Article, reason: String): Article = a.copy(waitingSince = 0L, meta = a.meta.copy(description = reason))
+
+    /**
+     * Stand-ins for a saved list brought in from another app ([app.obsi.core.data.SavedLinks]). A page not read
+     * there waits to be read in the background, like a link shared with no internet. A page read there comes
+     * in as done and is read only when you open it, so years of old reading cost no data. Pages already in
+     * the library ([have] holds their ids) are left out.
+     */
+    fun standIns(links: List<app.obsi.core.data.SavedLinks.Link>, have: Set<String>, from: String, now: Long): List<Article> =
+        links.mapNotNull { l ->
+            if (Clipper.idFor(l.url) in have || idFor(l.url) in have) return@mapNotNull null
+            val p = placeholder(l.url, now)
+            val at = if (l.addedAt in 1..now) l.addedAt else now
+            p.copy(
+                meta = if (l.title.isNotBlank()) p.meta.copy(title = l.title.take(300)) else p.meta,
+                tags = l.tags,
+                addedAt = at,
+                waitingSince = if (l.done) 0L else now,
+                doneAt = if (l.done) at else 0L,
+                savedFrom = from,
+            )
+        }
+
+    /** The page once read takes what you gave its stand-in: tags, pin, list, when it was saved, and done. */
+    fun carry(from: Article, to: Article, isNew: Boolean): Article =
+        if (!isNew) to.copy(tags = (to.tags + from.tags).distinct())
+        else to.copy(
+            tags = (to.tags + from.tags).distinct(),
+            pinned = to.pinned || from.pinned,
+            category = to.category.ifBlank { from.category },
+            addedAt = if (from.addedAt > 0) from.addedAt else to.addedAt,
+            doneAt = if (to.doneAt > 0) to.doneAt else from.doneAt,
+        )
+
+    /** Newest saved first, so the pages you saved last are ready first. */
+    fun order(list: List<Article>): List<Article> = waiting(list).sortedByDescending { it.addedAt }
 }
 
 /**
@@ -95,6 +135,11 @@ object WaitingLinks {
         return p.meta.id
     }
 
+    /** Starts reading the waiting links once the phone is online, like after a saved list is brought in. */
+    fun start(app: ObsiReadApp) {
+        if (Waiting.waiting(app.library.articles.value).isNotEmpty()) listen(app)
+    }
+
     /** When the app opens: listens again for the links still waiting from before. */
     suspend fun resume(app: ObsiReadApp) {
         app.library.awaitLoaded()
@@ -103,15 +148,28 @@ object WaitingLinks {
 
     /** Reads every waiting link, one at a time. */
     suspend fun readAll(app: ObsiReadApp): Unit = running.withLock {
-        for (a in Waiting.waiting(app.library.articles.value)) {
+        val todo = Waiting.order(app.library.articles.value)
+        // Many at once (a saved list): the ring on Home's Add button fills as they are read.
+        val ring = todo.size > 1 && app.obsiread.ui.LinkBatch.progress.value == null
+        if (ring) app.obsiread.ui.LinkBatch.start(todo.size)
+        try { readEach(app, todo, ring) } finally { if (ring) app.obsiread.ui.LinkBatch.end() }
+        if (Waiting.waiting(app.library.articles.value).isEmpty()) stop(app)
+    }
+
+    private suspend fun readEach(app: ObsiReadApp, todo: List<Article>, ring: Boolean) {
+        for ((i, listed) in todo.withIndex()) {
+            if (ring) app.obsiread.ui.LinkBatch.step(i)
+            // Removed, or read by hand, since the list was taken.
+            val a = app.library.get(listed.meta.id)?.takeIf { Waiting.isWaiting(it) } ?: continue
             if (!online(app)) break
             // Read again by hand from the reader while it waited: its text is here, so it waits no more.
             if (app.library.bodyVersion(a.meta.id) != null) {
                 app.library.edit(a.meta.id) { it.copy(waitingSince = 0L) }
                 continue
             }
+            var read: Pair<String, Boolean>? = null
             val error = try {
-                app.addLink(a.meta.url)
+                read = app.addLink(a.meta.url)
                 null
             } catch (e: CancellationException) {
                 throw e
@@ -119,12 +177,14 @@ object WaitingLinks {
                 e
             }
             when (Waiting.outcome(error)) {
-                Waiting.Outcome.Read -> app.library.remove(a.meta.id)
+                Waiting.Outcome.Read -> {
+                    read?.let { (id, isNew) -> app.library.edit(id) { Waiting.carry(app.library.get(a.meta.id) ?: a, it, isNew) } }
+                    app.library.remove(a.meta.id)
+                }
                 Waiting.Outcome.Wait -> break
                 Waiting.Outcome.Failed -> app.library.edit(a.meta.id) { Waiting.failed(it, HttpWords.error(error, "Could not read it by itself.")) }
             }
         }
-        if (Waiting.waiting(app.library.articles.value).isEmpty()) stop(app)
     }
 
     private fun listen(app: ObsiReadApp) {
