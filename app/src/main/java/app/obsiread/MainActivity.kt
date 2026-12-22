@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.obsiread.data.Clipper
+import app.obsiread.data.SavedImport
 import app.obsiread.ui.AppRoot
 import app.obsiread.ui.LinkBatch
 import kotlinx.coroutines.Dispatchers
@@ -130,6 +131,11 @@ class MainActivity : ComponentActivity() {
         val key = name ?: "A file"
         val book = name?.endsWith(".epub", true) == true
         app.appScope.launch {
+            // A saved list from Pocket, Instapaper and the like, opened with the app: its pages come in.
+            if (SavedImport.mayBeList(name)) {
+                val list = runCatching { SavedImport.bringIn(app, uri, name, onlyKnown = true) }.getOrNull()
+                if (list != null) { app.say(SavedImport.said(list)); return@launch }
+            }
             app.clipping.update { it + (key to "Reading the file…") }
             if (book) app.bookWork.value = "Reading the book…"
             runCatching { app.addDocFrom(uri, name) }

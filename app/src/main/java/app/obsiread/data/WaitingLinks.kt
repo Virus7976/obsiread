@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import app.obsi.core.data.HttpWords
 import app.obsiread.ObsiReadApp
 import app.obsiread.web.WebWords
+import app.obsiread.ui.LinkBatch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -150,15 +151,15 @@ object WaitingLinks {
     suspend fun readAll(app: ObsiReadApp): Unit = running.withLock {
         val todo = Waiting.order(app.library.articles.value)
         // Many at once (a saved list): the ring on Home's Add button fills as they are read.
-        val ring = todo.size > 1 && app.obsiread.ui.LinkBatch.progress.value == null
-        if (ring) app.obsiread.ui.LinkBatch.start(todo.size)
-        try { readEach(app, todo, ring) } finally { if (ring) app.obsiread.ui.LinkBatch.end() }
+        val ring = todo.size > 1 && LinkBatch.progress.value == null
+        if (ring) LinkBatch.start(todo.size)
+        try { readEach(app, todo, ring) } finally { if (ring) LinkBatch.end() }
         if (Waiting.waiting(app.library.articles.value).isEmpty()) stop(app)
     }
 
     private suspend fun readEach(app: ObsiReadApp, todo: List<Article>, ring: Boolean) {
         for ((i, listed) in todo.withIndex()) {
-            if (ring) app.obsiread.ui.LinkBatch.step(i)
+            if (ring) LinkBatch.step(i)
             // Removed, or read by hand, since the list was taken.
             val a = app.library.get(listed.meta.id)?.takeIf { Waiting.isWaiting(it) } ?: continue
             if (!online(app)) break

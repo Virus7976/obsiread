@@ -16,7 +16,11 @@ object SavedImport {
     /** A list bigger than this is not a list. */
     private const val MAX_BYTES = 80L * 1024 * 1024
 
-    suspend fun bringIn(app: ObsiReadApp, uri: android.net.Uri, name: String?): Result = withContext(Dispatchers.IO) {
+    /**
+     * Brings in the list in the file at [uri]. With [onlyKnown], a file that is not plainly another app's
+     * export (a CSV of something else, any web page) gives null and nothing is added, so it can be read as a file.
+     */
+    suspend fun bringIn(app: ObsiReadApp, uri: android.net.Uri, name: String?, onlyKnown: Boolean = false): Result? = withContext(Dispatchers.IO) {
         val size = runCatching {
             app.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
         }.getOrNull() ?: -1L
@@ -24,6 +28,7 @@ object SavedImport {
         val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             ?: throw java.io.IOException("That file could not be opened.")
         val found = withContext(Dispatchers.Default) { SavedLinks.read(name.orEmpty(), bytes) }
+        if (onlyKnown && (found.from == SavedLinks.UNKNOWN || found.links.isEmpty())) return@withContext null
         if (found.links.isEmpty()) throw java.io.IOException("No links found in that file.")
         app.library.awaitLoaded()
         val have = app.library.articles.value.mapTo(HashSet()) { it.meta.id }
@@ -51,6 +56,14 @@ object SavedImport {
         app.library.addAll(items)
         WaitingLinks.start(app)
         return items.size
+    }
+
+    /** A file shared or opened that may be another app's saved list, by its name: worth a look before reading it as a file. */
+    fun mayBeList(name: String?): Boolean {
+        val n = name?.lowercase() ?: return false
+        val ext = n.substringAfterLast('.', "")
+        return ext in setOf("csv", "zip", "json") ||
+            (ext in setOf("html", "htm") && listOf("pocket", "ril_export", "instapaper", "bookmarks", "raindrop").any { it in n })
     }
 
     /** One short line on how it went. */

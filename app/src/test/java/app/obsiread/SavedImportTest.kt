@@ -65,6 +65,16 @@ class SavedImportTest {
         assertEquals(listOf("y", "x"), had.tags)
     }
 
+    @Test fun aFileOpenedWithTheAppMayBeAList() {
+        assertTrue(SavedImport.mayBeList("part_000000.csv"))
+        assertTrue(SavedImport.mayBeList("pocket.zip"))
+        assertTrue(SavedImport.mayBeList("ril_export.html"))
+        assertTrue(SavedImport.mayBeList("bookmarks_12_22_26.html"))
+        assertFalse(SavedImport.mayBeList("chapter.html"))
+        assertFalse(SavedImport.mayBeList("book.epub"))
+        assertFalse(SavedImport.mayBeList(null))
+    }
+
     @Test fun oneLineSaysHowItWent() {
         assertEquals("Added 3 pages from Pocket. The 2 you had not read are being saved to read offline. 1 was already here.",
             SavedImport.said(SavedImport.Result(3, 2, 1, "Pocket")))

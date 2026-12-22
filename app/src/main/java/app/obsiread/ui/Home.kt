@@ -137,6 +137,8 @@ import app.obsiread.data.Article
 import app.obsiread.UNDO_MS
 import app.obsiread.data.FeedStore
 import app.obsiread.data.FreshItem
+import app.obsiread.data.SavedImport
+import app.obsiread.data.Waiting
 import app.obsiread.data.ArticleMeta
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -177,13 +179,13 @@ fun HomeScreen(
     // New posts from the sites you follow.
     val feedState by app.feeds.state.collectAsState()
     // A post saved from a feed but not read yet stands in under its own id: it is not new any more either.
-    val fresh = remember(feedState, allVideos) { FeedStore.fresh(feedState, allVideos.mapTo(HashSet()) { it.meta.id.removePrefix(app.obsiread.data.Waiting.PREFIX) }) }
+    val fresh = remember(feedState, allVideos) { FeedStore.fresh(feedState, allVideos.mapTo(HashSet()) { it.meta.id.removePrefix(Waiting.PREFIX) }) }
     // The app's own scope, so leaving Home does not stop a check half way. The store runs one check at a time.
     LaunchedEffect(Unit) {
         app.appScope.launch {
             runCatching { app.feeds.check() }
             // The feeds that save new posts by themselves: their new posts go in the library to read offline.
-            runCatching { app.obsiread.data.SavedImport.saveFeedPosts(app) }
+            runCatching { SavedImport.saveFeedPosts(app) }
         }
     }
 
@@ -200,7 +202,7 @@ fun HomeScreen(
     var copiedAt by remember { mutableStateOf<Long?>(null) }
     val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(windowFocused) {
-        if (windowFocused) copiedAt = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.obsi.core.share.CopiedLink.waiting(ctx) }
+        if (windowFocused) copiedAt = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { CopiedLink.waiting(ctx) }
     }
     val nav = LocalNav.current
 
@@ -410,7 +412,7 @@ fun HomeScreen(
                     val failedFeeds = async { runCatching { app.feeds.check(0) }.getOrDefault(0) }
                     val books = async { runCatching { app.rescanBookFolders() }.getOrNull() }
                     val bad = failedFeeds.await()
-                    app.appScope.launch { runCatching { app.obsiread.data.SavedImport.saveFeedPosts(app) } }
+                    app.appScope.launch { runCatching { SavedImport.saveFeedPosts(app) } }
                     val b = books.await()
                     refreshing = false
                     val said = listOfNotNull(
@@ -469,7 +471,7 @@ fun HomeScreen(
                             if (showBooks) RoundButton(Icons.Rounded.Add, "Add books", progress = batch?.fraction, ring = batch != null) { books.addOpen.value = true }
                             else RoundButton(Icons.Rounded.Add, if (copiedAt != null) "Add the link you copied" else "Add a page", progress = batch?.fraction, ring = batch != null, badge = copiedAt != null && batch == null) {
                                 addInitial = null
-                                addPrefill = if (copiedAt != null) app.obsi.core.share.CopiedLink.take(ctx) else null
+                                addPrefill = if (copiedAt != null) CopiedLink.take(ctx) else null
                                 copiedAt = null
                                 addOpen = true
                             }
@@ -761,7 +763,7 @@ fun HomeScreen(
                     onAutoSave = { on ->
                         app.feeds.setAutoSave(url, on)
                         if (on) app.appScope.launch {
-                            val saved = runCatching { app.obsiread.data.SavedImport.saveFeedPosts(app) }.getOrDefault(0)
+                            val saved = runCatching { SavedImport.saveFeedPosts(app) }.getOrDefault(0)
                             app.say(when (saved) { 0 -> "New posts are saved as they come."; 1 -> "Saved 1 new post. New ones are saved as they come."; else -> "Saved $saved new posts. New ones are saved as they come." })
                         }
                     },

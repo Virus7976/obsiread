@@ -78,6 +78,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.obsiread.data.Clipper
+import app.obsiread.data.SavedImport
 import app.obsi.core.data.Playlist
 import app.obsiread.data.Article
 import coil3.compose.AsyncImage
@@ -178,8 +179,8 @@ fun AddSheet(initial: String?, prefill: String? = null, onDismiss: () -> Unit) {
         busy = true
         val name = fileName(ctx, uri)
         app.appScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-            runCatching { app.obsiread.data.SavedImport.bringIn(app, uri, name) }
-                .onSuccess { r -> toast(app.obsiread.data.SavedImport.said(r)); if (open.get()) onDismiss() }
+            runCatching { SavedImport.bringIn(app, uri, name) }
+                .onSuccess { r -> r?.let { toast(SavedImport.said(it)) }; if (open.get()) onDismiss() }
                 .onFailure { if (open.get()) error = HttpWords.error(it, "Could not read that list.") else toast(HttpWords.error(it, "Could not read that list.")) }
             busy = false
             busyText = "Reading the page…"
