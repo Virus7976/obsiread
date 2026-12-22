@@ -30,3 +30,14 @@
 - Share a video or audio file to ObsiRead and it opens in ObsiLearn.
 - Paste a YouTube link into Add and it opens in ObsiTube. Paste a podcast link and ObsiLearn follows the show.
 - A shared podcast link (Apple Podcasts, Overcast or a show's feed) goes to ObsiLearn instead of being saved as a page.
+- Bring in your saved pages from Pocket, Instapaper, Omnivore, Readwise, Raindrop or a browser's bookmarks: Add › Bring in a saved list. Every page shows at once with its name and tags.
+- Pages you had not read there are read in the background, newest first, so they are there offline. A ring on Add fills as they come in.
+- Pages you had read there come in as done. They are read only when you open one, so old reading costs no data.
+- A brought-in page not read yet says "Not read yet". Open it and it is read right away.
+- Open a Pocket, Instapaper or Omnivore export from Files (or share it to ObsiRead) and its pages come in the same way.
+- Copied a link in another app? A dot shows on Add. Tap Add and the link is filled in, ready to add. The phone shows no "pasted" notice for the dot.
+- Follow works on more sites: a subreddit or Reddit user, a Medium writer or tag, a Mastodon or Bluesky account, a GitHub project (its releases) or person, an arXiv subject, Hacker News, Lobsters, Blogger and Tumblr.
+- Follow on a blog's section page (like site.com/blog) follows that section, not only the whole site.
+- Feeds: hold a feed you follow and tap Save new posts. Its new posts go into your library by themselves and are read to be there offline, like a newsletter. The feed's line says "saves new posts".
+- A link that waited for the internet and was read by hand no longer keeps saying it is waiting.
+- A page read from a waiting link keeps the tags, pin and list you gave it while it waited.
