@@ -850,6 +850,8 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 hearing = hearingThis,
                 canListen = listenDoc,
                 onListen = { listenHere() },
+                // Audio saving for offline: a ring on Listen, not a line in the sheet only.
+                listenSaving = listenSaveProgress(pageListen.readyDoc?.id),
                 onReading = null,
                 clipped = video.clippedAt > 0,
                 unsaved = video.highlights.count { it.createdAt > video.clippedAt },
