@@ -20,3 +20,4 @@
 - In the browser, page loading is a ring round Load again instead of a bar across the screen.
 - Tapping a PDF or book link in the browser shows "Adding…" on the Read this page button, and a second tap does nothing.
 - After deleting a quote, Undo shows in the same notice as every other Undo.
+- Saving a page's audio for offline shows as a ring round the Listen button.
