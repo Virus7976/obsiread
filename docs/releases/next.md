@@ -9,3 +9,8 @@
 - The "Pictures 80 of 149" pill is quieter, in the page's colours. Tap or swipe it away, or it goes by itself after 4 seconds. A thin ring round the ⋮ button then shows the pictures still coming.
 - Pictures loading show as a ring round the ⋮ button. No more pill on the page.
 - When ObsiTime is tracking, the time pop-out now grows out of the ⋮ button as one shape. Between pop-outs, a thin ring in the task's colour stays round ⋮ (it fills once an hour). Hold ⋮ to bring the pop-out back.
+- While an update downloads, a thin ring round the Settings button on Home fills with its progress.
+- A small dot on the Settings button shows when a new version is out or downloaded and ready to install.
+- Settings: the Updates row shows the download as a ring with its percent, and says New when an update is ready to install.
+- Settings › Updates: tap the downloaded update's row to install it. The extra Install now button is gone.
+- Sharing several links at once: a ring on the Add button fills as each link is saved, then one line says how many were saved. No more toast that stays up the whole time.
