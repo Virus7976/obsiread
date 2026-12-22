@@ -40,6 +40,8 @@ data class Feed(
     val addedAt: Long = 0,
     /** Posts that are not new any more: the old ones when you followed, and all of them after Hide all. */
     val seen: List<String> = emptyList(),
+    /** New posts go into the library by themselves and are read to be there offline, like a newsletter. */
+    val autoSave: Boolean = false,
 )
 
 @Serializable
@@ -306,6 +308,12 @@ class FeedStore(context: Context) : JsonFileStore<FeedState>(File(context.filesD
         persist(_state.value)
     }
 
+    /** Turns on or off saving this feed's new posts by themselves. */
+    fun setAutoSave(url: String, on: Boolean) {
+        _state.update { s -> s.copy(feeds = s.feeds.map { if (it.url == url) it.copy(autoSave = on) else it }) }
+        persist(_state.value)
+    }
+
     /** Hides one post, for one you read or do not want. */
     fun hide(link: String) {
         _state.update { s -> if (link in s.hidden) s else s.copy(hidden = (s.hidden + link).takeLast(2000)) }
@@ -347,6 +355,10 @@ class FeedStore(context: Context) : JsonFileStore<FeedState>(File(context.filesD
             val newest = if (items.any { it.published > 0 }) items.sortedByDescending { it.published } else items
             return newest.drop(NEW_ON_FOLLOW).map { it.link }
         }
+
+        /** New posts of the feeds that save them by themselves, at most [perFeed] from each. */
+        fun toSave(s: FeedState, inLibrary: Set<String>, perFeed: Int = 10): List<FreshItem> =
+            fresh(s, inLibrary).filter { it.feed.autoSave }.groupBy { it.feed.url }.values.flatMap { it.take(perFeed) }
 
         /** New posts from every feed: not hidden, and not in the library yet. Newest first. */
         fun fresh(s: FeedState, inLibrary: Set<String>): List<FreshItem> {

@@ -82,7 +82,7 @@ fun FeedRow(f: FreshItem, onOpen: () -> Unit, onHide: (() -> Unit)?, loading: Bo
 internal fun followedLine(feed: Feed, now: Long = System.currentTimeMillis()): String {
     val posts = feed.items.size.takeIf { it > 0 }?.let { if (it == 1) "1 post" else "$it posts" }
     val checked = ago(feed.checkedAt, now).takeIf { it.isNotBlank() }?.let { if (it == "now") "checked just now" else "checked $it ago" }
-    return listOfNotNull(posts, checked).joinToString(" · ")
+    return listOfNotNull(posts, checked, if (feed.autoSave) "saves new posts" else null).joinToString(" · ")
 }
 
 /** A feed you follow. A tap shows its posts; a hold opens its actions; Stop unfollows it. */
@@ -151,7 +151,7 @@ fun FeedPostSheet(f: FreshItem, onDismiss: () -> Unit, onOpen: () -> Unit, onHid
 /** What can be done with a feed you follow: see its posts, open its site, or stop following it. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun FollowedSheet(feed: Feed, onDismiss: () -> Unit, onOpen: () -> Unit, onUnfollow: () -> Unit) {
+fun FollowedSheet(feed: Feed, onDismiss: () -> Unit, onOpen: () -> Unit, onUnfollow: () -> Unit, onAutoSave: (Boolean) -> Unit = {}) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     app.obsi.core.ui.SmoothSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
@@ -161,6 +161,9 @@ fun FollowedSheet(feed: Feed, onDismiss: () -> Unit, onOpen: () -> Unit, onUnfol
             app.obsi.core.ui.SheetHeader(feed.title.ifBlank { feed.url }, followedLine(feed).ifBlank { null })
             app.obsi.core.ui.GroupCard {
                 app.obsi.core.ui.ListRow(Icons.Rounded.RssFeed, "Show posts") { onDismiss(); onOpen() }
+                // Like a newsletter: new posts land in the library and are there offline.
+                if (feed.autoSave) app.obsi.core.ui.ListRow(Icons.Rounded.BookmarkAdd, "Stop saving new posts", subtitle = "New posts show on Home only") { onDismiss(); onAutoSave(false) }
+                else app.obsi.core.ui.ListRow(Icons.Rounded.BookmarkAdd, "Save new posts", subtitle = "They go in your library to read offline") { onDismiss(); onAutoSave(true) }
                 val site = feed.site.ifBlank { feed.url }
                 if (site.startsWith("http")) app.obsi.core.ui.ListRow(Icons.AutoMirrored.Rounded.OpenInNew, "Open the site") {
                     onDismiss()

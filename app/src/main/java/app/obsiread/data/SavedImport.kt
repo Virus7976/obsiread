@@ -33,6 +33,26 @@ object SavedImport {
         Result(items.size, items.count { Waiting.isWaiting(it) }, found.links.size - items.size, found.from)
     }
 
+    /**
+     * New posts of the feeds you asked to save: each goes in the library as a page to read, named by its feed,
+     * and is read in the background to be there offline. Returns how many were saved.
+     */
+    suspend fun saveFeedPosts(app: ObsiReadApp): Int {
+        app.library.awaitLoaded()
+        val list = app.library.articles.value
+        val have = HashSet<String>().apply { list.forEach { add(it.meta.id); add(it.meta.id.removePrefix(Waiting.PREFIX)) } }
+        val posts = FeedStore.toSave(app.feeds.state.value, have)
+        if (posts.isEmpty()) return 0
+        val now = System.currentTimeMillis()
+        val items = posts.groupBy { it.feed }.flatMap { (feed, ps) ->
+            val links = ps.map { SavedLinks.Link(it.item.link, it.item.title, emptyList(), it.item.published) }
+            Waiting.standIns(links, have, feed.title.ifBlank { "a feed" }, now)
+        }
+        app.library.addAll(items)
+        WaitingLinks.start(app)
+        return items.size
+    }
+
     /** One short line on how it went. */
     fun said(r: Result): String {
         if (r.added == 0) return if (r.had == 1) "That page is already here." else "All ${r.had} are already here."
