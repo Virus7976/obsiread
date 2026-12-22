@@ -25,3 +25,5 @@
 - The Add sheets (pages and books) grow out of the Add button and shrink back into it when it closes.
 - The update sheet grows out of the Settings button, where the update dot is.
 - A long job you started elsewhere, like linking past items, now shows as a ring on the Settings button on Home. An update download still wins the ring.
+- "Back to where you were" after a jump is now a small badge on the time left button in the bottom bar, with a dot on the progress line where you were. The black chip at the top is gone.
+- Holding a swipe on the tab bar now shows the app it goes to on the bar itself, not in a black pill above it.
