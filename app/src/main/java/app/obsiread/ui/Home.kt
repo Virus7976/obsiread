@@ -446,10 +446,14 @@ fun HomeScreen(
                     )
                     // Small round buttons, like Apple's. Search sits by the tabs when there are tabs.
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(end = 12.dp)) {
-                        if (showBooks) RoundButton(Icons.Rounded.Add, "Add books") { books.addOpen.value = true }
-                        else RoundButton(Icons.Rounded.Add, "Add a page") { addInitial = null; addOpen = true }
+                        // Several shared links being saved: the ring on Add fills as each one is in.
+                        val batch by LinkBatch.progress.collectAsState()
+                        if (showBooks) RoundButton(Icons.Rounded.Add, "Add books", progress = batch?.fraction, ring = batch != null) { books.addOpen.value = true }
+                        else RoundButton(Icons.Rounded.Add, "Add a page", progress = batch?.fraction, ring = batch != null) { addInitial = null; addOpen = true }
                         if (visibleTabs.size <= 1) RoundButton(Icons.Rounded.Search, "Search everything") { searchOpen = true }
-                        RoundButton(Icons.Rounded.Settings, "Settings", onSettings)
+                        // A ring while an update downloads, a dot when one is out or ready to install.
+                        val mark = rememberUpdateMark()
+                        RoundButton(Icons.Rounded.Settings, "Settings", progress = mark.progress, ring = mark.ring, badge = mark.badge, onClick = onSettings)
                     }
                 }
             }
@@ -805,14 +809,6 @@ fun HomeScreen(
             Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.systemBars)
                 .padding(bottom = (if (nowId != null) 64.dp else 8.dp) + (if (tabbed) 72.dp else 4.dp)),
         ) { ObsiSnackbar(it) }
-    }
-}
-
-/** A small round button at the top of a page. */
-@Composable
-private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, modifier = Modifier.size(40.dp), shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Box(contentAlignment = Alignment.Center) { Icon(icon, description, Modifier.size(22.dp)) }
     }
 }
 

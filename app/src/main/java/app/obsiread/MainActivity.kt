@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.obsiread.data.Clipper
 import app.obsiread.ui.AppRoot
+import app.obsiread.ui.LinkBatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -190,10 +191,22 @@ class MainActivity : ComponentActivity() {
         val links = Clipper.findUrls(text)
         when {
             links.size > 1 -> app.appScope.launch {
-                app.say("Saving ${links.size} links…")
-                val (added, had, failed) = app.addLinks(links)
+                // A ring on Home's Add button fills as each link is saved; one line at the end says how it went.
+                val urls = links.distinct()
+                var added = 0; var had = 0; var failed = 0
+                LinkBatch.start(urls.size)
+                try {
+                    urls.forEachIndexed { i, u ->
+                        runCatching { app.addLink(u) }
+                            .onSuccess { if (it.second) added++ else had++ }
+                            .onFailure { failed++ }
+                        LinkBatch.step(i + 1)
+                    }
+                } finally {
+                    LinkBatch.end()
+                }
                 app.say(listOfNotNull(
-                    if (added > 0) "Saved $added." else null,
+                    if (added > 0) (if (added == 1) "Saved 1 link." else "Saved $added links.") else null,
                     if (had > 0) "$had already in your library." else null,
                     if (failed > 0) "$failed could not be read." else null,
                 ).joinToString(" "))
