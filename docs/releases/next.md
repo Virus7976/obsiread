@@ -7,3 +7,5 @@
 - Settings › Updates › Obsi apps: when this app has an update, its row has an Update button. It no longer says "All Obsi apps are up to date" above an update.
 - Home screen widgets now match each other: the same grey as the other Obsi widgets, with this app's accent. Settings › Look › Widgets can switch to App colours.
 - The "Pictures 80 of 149" pill is quieter, in the page's colours. Tap or swipe it away, or it goes by itself after 4 seconds. A thin ring round the ⋮ button then shows the pictures still coming.
+- Pictures loading show as a ring round the ⋮ button. No more pill on the page.
+- When ObsiTime is tracking, the time pop-out now grows out of the ⋮ button as one shape. Between pop-outs, a thin ring in the task's colour stays round ⋮ (it fills once an hour). Hold ⋮ to bring the pop-out back.
