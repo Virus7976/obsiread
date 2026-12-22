@@ -22,3 +22,6 @@
 - After deleting a quote, Undo shows in the same notice as every other Undo.
 - Saving a page's audio for offline shows as a ring round the Listen button.
 - The running-timer peek and the ⋮ button now read as one smooth capsule, with no faint line where they meet.
+- The Add sheets (pages and books) grow out of the Add button and shrink back into it when it closes.
+- The update sheet grows out of the Settings button, where the update dot is.
+- A long job you started elsewhere, like linking past items, now shows as a ring on the Settings button on Home. An update download still wins the ring.
