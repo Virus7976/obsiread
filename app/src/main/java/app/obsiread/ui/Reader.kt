@@ -921,7 +921,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 IconButton(onClick = { searching = !searching }) { Icon(Icons.Rounded.Search, "Find in this article") }
                 TimePeekAnchor(peek) { Box {
                     // Two rings can show at once: pictures going in (inner), a long job like making context (outer).
-                    app.obsi.core.ui.JobsRing { PicturesRing(picturesLeft) { IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") } } }
+                    JobsRing { PicturesRing(picturesLeft) { IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") } } }
                     DrawerMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(24.dp)) {
                         val quick = listOf(
                             QuickAction("find", "Find", Icons.Rounded.Search, on = searching) { menu = false; searching = true },
