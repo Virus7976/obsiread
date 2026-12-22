@@ -37,7 +37,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -57,6 +56,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.viewinterop.AndroidView
 import app.obsiread.web.Defuddle
 import app.obsiread.data.DocStore
@@ -82,6 +83,8 @@ fun BrowserScreen(startUrl: String, note: String?, onBack: () -> Unit, onRead: (
     var progress by remember { mutableIntStateOf(0) }
     var canBack by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
+    // A tapped file link is being added to the library: shown on the Read this page button.
+    var adding by remember { mutableStateOf(false) }
 
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // Each page load, so the check-page watch below runs only for a while after a page opens.
@@ -110,11 +113,14 @@ fun BrowserScreen(startUrl: String, note: String?, onBack: () -> Unit, onRead: (
 
     /** A tapped link to a file: a PDF or a book goes into the library; anything else opens outside. */
     fun download(link: String) {
-        if (DocStore.looksLikeDoc(link)) scope.launch {
-            snackbar.showSnackbar("Adding it to your library…", duration = androidx.compose.material3.SnackbarDuration.Short)
-            runCatching { app.addFromUrl(link) }
-                .onSuccess { id -> onRead(id) }
-                .onFailure { snackbar.showSnackbar(HttpWords.error(it, "Could not download that file.")) }
+        if (DocStore.looksLikeDoc(link)) {
+            if (adding) return
+            adding = true
+            scope.launch {
+                runCatching { app.addFromUrl(link) }
+                    .onSuccess { id -> adding = false; onRead(id) }
+                    .onFailure { adding = false; snackbar.showSnackbar(HttpWords.error(it, "Could not download that file.")) }
+            }
         } else openOutside(link)
     }
 
@@ -171,7 +177,16 @@ fun BrowserScreen(startUrl: String, note: String?, onBack: () -> Unit, onRead: (
                     )
                 }
                 if (canBack) IconButton(onClick = { web?.goBack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back a page") }
-                IconButton(onClick = { web?.reload() }) { Icon(Icons.Rounded.Refresh, "Load again") }
+                // How far the page has loaded: a ring round Load again, not a strip across the screen.
+                val loading = progress in 1..99
+                StateRing(
+                    visible = loading, progress = progress / 100f,
+                ) {
+                    IconButton(
+                        onClick = { web?.reload() },
+                        modifier = Modifier.semantics { if (loading) stateDescription = "Loading, $progress%" },
+                    ) { Icon(Icons.Rounded.Refresh, "Load again") }
+                }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                     DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -186,8 +201,6 @@ fun BrowserScreen(startUrl: String, note: String?, onBack: () -> Unit, onRead: (
                     }
                 }
             }
-            if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
-            else Spacer(Modifier.height(4.dp))
             if (checking) Surface(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                 shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer,
@@ -240,10 +253,15 @@ fun BrowserScreen(startUrl: String, note: String?, onBack: () -> Unit, onRead: (
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp),
             shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp,
         ) {
-            Button(onClick = { read() }, enabled = !reading, shapes = ButtonDefaults.shapes(), modifier = Modifier.padding(6.dp)) {
-                if (reading) LoadingIndicator(Modifier.size(20.dp)) else Icon(Icons.Rounded.AutoStories, null, Modifier.size(18.dp))
+            // Busy reading the page, or adding a tapped file: shown here, and a second tap does nothing.
+            val busy = reading || adding
+            Button(
+                onClick = { read() }, enabled = !busy, shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.padding(6.dp).semantics { if (adding) stateDescription = "Adding the file to your library" },
+            ) {
+                if (busy) LoadingIndicator(Modifier.size(20.dp)) else Icon(Icons.Rounded.AutoStories, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (reading) "Reading…" else "Read this page")
+                Text(when { adding -> "Adding…"; reading -> "Reading…"; else -> "Read this page" })
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 84.dp))
