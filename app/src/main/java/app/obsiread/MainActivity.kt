@@ -42,7 +42,7 @@ class MainActivity : ComponentActivity() {
         openFrom(intent)
         WidgetActions.take(intent)
         // A PDF shared from Files or any other app: read it, then open it.
-        if (savedInstanceState == null) fileFrom(intent)?.let { addDoc(app, it) }
+        if (savedInstanceState == null) fileFrom(intent)?.let { if (takeFile(app, intent, it)) { finish(); return } }
         if (savedInstanceState == null) filesFrom(intent).takeIf { it.isNotEmpty() }?.let { addDocs(app, it) }
         if (intent?.getBooleanExtra(ReviewReminder.EXTRA_REVIEW, false) == true) app.openReview.value = true
         setContent {
@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
         textFrom(application as ObsiReadApp, intent)
         openFrom(intent)
         WidgetActions.take(intent)
-        fileFrom(intent)?.let { addDoc(application as ObsiReadApp, it) }
+        fileFrom(intent)?.let { takeFile(application as ObsiReadApp, intent, it) }
         filesFrom(intent).takeIf { it.isNotEmpty() }?.let { addDocs(application as ObsiReadApp, it) }
     }
 
@@ -105,6 +105,22 @@ class MainActivity : ComponentActivity() {
                 if (failed > 0) (if (failed == 1 && added + had == 0) HttpWords.error(lastError, "Could not read that file.") else "$failed could not be read.") else null,
             ).joinToString(" "))
         }
+    }
+
+    /**
+     * One file shared or opened here. A video or song goes to ObsiLearn when it is on the phone, and this returns
+     * true: the app steps out of the way. Any other file is read and opened.
+     */
+    private fun takeFile(app: ObsiReadApp, intent: Intent?, uri: android.net.Uri): Boolean {
+        val mime = Links.fileType(this, intent, uri)
+        val name = fileName(uri)
+        if (Links.routeFile(this, intent, uri, mime, name)) return true
+        if (MediaRoute.forFile(mime, name) == ObsiApp.Learn) {
+            android.widget.Toast.makeText(this, "That is a video or audio file. ObsiLearn plays them. Get ObsiLearn to open it.", android.widget.Toast.LENGTH_LONG).show()
+            return false
+        }
+        addDoc(app, uri)
+        return false
     }
 
     /** Reads a PDF another app shared, then opens it. A file that cannot be read says why. */

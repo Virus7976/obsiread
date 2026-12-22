@@ -109,6 +109,8 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit) {
         if (busy) return
         val link = Clipper.findUrl(raw.trim()) ?: raw.trim().takeIf { it.contains('.') && !it.contains(' ') }?.let { "https://$it" }
         if (link == null) { error = "That is not a web address."; return }
+        // A YouTube video, a podcast or a video file: the Obsi app that plays it opens it, when it is on the phone.
+        if (app.obsi.core.link.Links.passOn(ctx, link)) { onDismiss(); return }
         error = null
         busy = true
         app.appScope.launch(kotlinx.coroutines.Dispatchers.Main) {
