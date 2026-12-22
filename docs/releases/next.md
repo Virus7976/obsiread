@@ -21,3 +21,4 @@
 - Tapping a PDF or book link in the browser shows "Adding…" on the Read this page button, and a second tap does nothing.
 - After deleting a quote, Undo shows in the same notice as every other Undo.
 - Saving a page's audio for offline shows as a ring round the Listen button.
+- The running-timer peek and the ⋮ button now read as one smooth capsule, with no faint line where they meet.
