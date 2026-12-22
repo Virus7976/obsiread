@@ -14,3 +14,6 @@
 - Settings: the Updates row shows the download as a ring with its percent, and says New when an update is ready to install.
 - Settings › Updates: tap the downloaded update's row to install it. The extra Install now button is gone.
 - Sharing several links at once: a ring on the Add button fills as each link is saved, then one line says how many were saved. No more toast that stays up the whole time.
+- Long jobs like making context no longer drop a card over the top of every screen. A thin ring round the reader's ⋮ fills (outside the pictures ring when both show) as they go, and the top of the ⋮ menu says what is running.
+- If a job does not work, a short message says so once (the notification still has it).
+- Menus now grow out of the button you tapped and shrink back into it when they close.
