@@ -6,3 +6,4 @@
 - Home screen widgets follow the phone's light or dark, like your other widgets. Before, a dark app setting kept them black.
 - Settings › Updates › Obsi apps: when this app has an update, its row has an Update button. It no longer says "All Obsi apps are up to date" above an update.
 - Home screen widgets now match each other: the same grey as the other Obsi widgets, with this app's accent. Settings › Look › Widgets can switch to App colours.
+- The "Pictures 80 of 149" pill is quieter, in the page's colours. Tap or swipe it away, or it goes by itself after 4 seconds. A thin ring round the ⋮ button then shows the pictures still coming.
