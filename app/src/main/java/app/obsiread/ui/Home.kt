@@ -1036,7 +1036,7 @@ internal fun byLine(v: Article): String {
         else -> minutesLabel(v.meta.minutes)
     }
     // A link shared with no internet says so, quietly, until its page is read.
-    if (app.obsiread.data.Waiting.isWaiting(v)) return listOfNotNull(from, app.obsiread.data.Waiting.lineFor(v)).joinToString(" · ")
+    if (Waiting.isWaiting(v)) return listOfNotNull(from, Waiting.lineFor(v)).joinToString(" · ")
     return listOfNotNull(from, time, app.obsi.core.data.readTimes(v.reads).ifBlank { null }).joinToString(" · ")
 }
 

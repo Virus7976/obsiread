@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import app.obsi.core.data.HttpWords
+import app.obsi.core.data.SavedLinks
 import app.obsiread.ObsiReadApp
 import app.obsiread.web.WebWords
 import app.obsiread.ui.LinkBatch
@@ -77,12 +78,12 @@ object Waiting {
     fun failed(a: Article, reason: String): Article = a.copy(waitingSince = 0L, meta = a.meta.copy(description = reason))
 
     /**
-     * Stand-ins for a saved list brought in from another app ([app.obsi.core.data.SavedLinks]). A page not read
+     * Stand-ins for a saved list brought in from another app ([SavedLinks]). A page not read
      * there waits to be read in the background, like a link shared with no internet. A page read there comes
      * in as done and is read only when you open it, so years of old reading cost no data. Pages already in
      * the library ([have] holds their ids) are left out.
      */
-    fun standIns(links: List<app.obsi.core.data.SavedLinks.Link>, have: Set<String>, from: String, now: Long): List<Article> =
+    fun standIns(links: List<SavedLinks.Link>, have: Set<String>, from: String, now: Long): List<Article> =
         links.mapNotNull { l ->
             if (Clipper.idFor(l.url) in have || idFor(l.url) in have) return@mapNotNull null
             val p = placeholder(l.url, now)

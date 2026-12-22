@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.obsiread.data.Feed
 import app.obsiread.data.FreshItem
+import app.obsi.core.ui.ListRow
 
 /** How long ago, in short words: "now", "5m", "3h", "2d". */
 fun ago(ms: Long, now: Long = System.currentTimeMillis()): String {
@@ -162,8 +163,8 @@ fun FollowedSheet(feed: Feed, onDismiss: () -> Unit, onOpen: () -> Unit, onUnfol
             app.obsi.core.ui.GroupCard {
                 app.obsi.core.ui.ListRow(Icons.Rounded.RssFeed, "Show posts") { onDismiss(); onOpen() }
                 // Like a newsletter: new posts land in the library and are there offline.
-                if (feed.autoSave) app.obsi.core.ui.ListRow(Icons.Rounded.BookmarkAdd, "Stop saving new posts", subtitle = "New posts show on Home only") { onDismiss(); onAutoSave(false) }
-                else app.obsi.core.ui.ListRow(Icons.Rounded.BookmarkAdd, "Save new posts", subtitle = "They go in your library to read offline") { onDismiss(); onAutoSave(true) }
+                if (feed.autoSave) ListRow(Icons.Rounded.BookmarkAdd, "Stop saving new posts", subtitle = "New posts show on Home only") { onDismiss(); onAutoSave(false) }
+                else ListRow(Icons.Rounded.BookmarkAdd, "Save new posts", subtitle = "They go in your library to read offline") { onDismiss(); onAutoSave(true) }
                 val site = feed.site.ifBlank { feed.url }
                 if (site.startsWith("http")) app.obsi.core.ui.ListRow(Icons.AutoMirrored.Rounded.OpenInNew, "Open the site") {
                     onDismiss()

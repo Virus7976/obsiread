@@ -2,6 +2,7 @@ package app.obsiread.data
 
 import android.content.Context
 import app.obsi.core.data.JsonFileStore
+import app.obsi.core.data.KnownFeeds
 import app.obsi.core.data.storeJson
 import app.obsiread.BuildConfig
 import kotlinx.coroutines.Dispatchers
@@ -235,7 +236,7 @@ class FeedStore(context: Context) : JsonFileStore<FeedState>(File(context.filesD
         var parsed: FeedParser.Parsed? = null
         // A subreddit, a Medium writer, a Mastodon account: sites whose feed is in a known place. Some, like
         // Reddit, turn apps away from the page but not from the feed, so the known place is tried first.
-        for (k in app.obsi.core.data.KnownFeeds.guess(url)) {
+        for (k in KnownFeeds.guess(url)) {
             val got = runCatching { get(k) }.getOrNull() ?: continue
             parsed = FeedParser.parse(got.second, got.first) ?: continue
             feedUrl = got.first
@@ -247,7 +248,7 @@ class FeedStore(context: Context) : JsonFileStore<FeedState>(File(context.filesD
             parsed = FeedParser.parse(body, at)
             if (parsed == null) {
                 // The feed the page names, then the one of the section it is in, then the site's own.
-                val tries = listOfNotNull(FeedParser.discover(body, at)) + app.obsi.core.data.KnownFeeds.sections(at) + FeedParser.usualPlaces(at)
+                val tries = listOfNotNull(FeedParser.discover(body, at)) + KnownFeeds.sections(at) + FeedParser.usualPlaces(at)
                 for (t in tries.distinct()) {
                     val got = runCatching { get(t) }.getOrNull() ?: continue
                     parsed = FeedParser.parse(got.second, got.first) ?: continue
