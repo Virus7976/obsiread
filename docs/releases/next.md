@@ -27,3 +27,6 @@
 - A long job you started elsewhere, like linking past items, now shows as a ring on the Settings button on Home. An update download still wins the ring.
 - "Back to where you were" after a jump is now a small badge on the time left button in the bottom bar, with a dot on the progress line where you were. The black chip at the top is gone.
 - Holding a swipe on the tab bar now shows the app it goes to on the bar itself, not in a black pill above it.
+- Share a video or audio file to ObsiRead and it opens in ObsiLearn.
+- Paste a YouTube link into Add and it opens in ObsiTube. Paste a podcast link and ObsiLearn follows the show.
+- A shared podcast link (Apple Podcasts, Overcast or a show's feed) goes to ObsiLearn instead of being saved as a page.
