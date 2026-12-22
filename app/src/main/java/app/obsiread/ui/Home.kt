@@ -181,6 +181,8 @@ fun HomeScreen(
     LaunchedEffect(Unit) { app.appScope.launch { runCatching { app.feeds.check() } } }
 
     var addOpen by remember { mutableStateOf(false) }
+    /** The Add button, so the add sheets grow out of it. */
+    val addOrigin = rememberSheetOrigin()
     var searchOpen by remember { mutableStateOf(false) }
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var actionsMeta by remember { mutableStateOf<ArticleMeta?>(null) }
@@ -448,12 +450,23 @@ fun HomeScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(end = 12.dp)) {
                         // Several shared links being saved: the ring on Add fills as each one is in.
                         val batch by LinkBatch.progress.collectAsState()
-                        if (showBooks) RoundButton(Icons.Rounded.Add, "Add books", progress = batch?.fraction, ring = batch != null) { books.addOpen.value = true }
-                        else RoundButton(Icons.Rounded.Add, "Add a page", progress = batch?.fraction, ring = batch != null) { addInitial = null; addOpen = true }
+                        Box(Modifier.sheetOrigin(addOrigin)) {
+                            if (showBooks) RoundButton(Icons.Rounded.Add, "Add books", progress = batch?.fraction, ring = batch != null) { books.addOpen.value = true }
+                            else RoundButton(Icons.Rounded.Add, "Add a page", progress = batch?.fraction, ring = batch != null) { addInitial = null; addOpen = true }
+                        }
                         if (visibleTabs.size <= 1) RoundButton(Icons.Rounded.Search, "Search everything") { searchOpen = true }
-                        // A ring while an update downloads, a dot when one is out or ready to install.
+                        // A ring while an update downloads, a dot when one is out or ready to install. Otherwise a ring
+                        // while a long job runs, like linking past items: the update ring wins. The update sheet grows out of it.
                         val mark = rememberUpdateMark()
-                        RoundButton(Icons.Rounded.Settings, "Settings", progress = mark.progress, ring = mark.ring, badge = mark.badge, onClick = onSettings)
+                        val jobsMark = rememberJobsMark()
+                        val jobRing = !mark.ring && jobsMark.ring
+                        Box(Modifier.sheetOrigin(UpdateSheetOrigin)) {
+                            RoundButton(
+                                Icons.Rounded.Settings, if (jobRing) "Settings. ${jobsMark.said}" else "Settings",
+                                progress = if (jobRing) jobsMark.progress else mark.progress, ring = mark.ring || jobsMark.ring,
+                                badge = mark.badge, onClick = onSettings,
+                            )
+                        }
                     }
                 }
             }
@@ -699,15 +712,17 @@ fun HomeScreen(
             onOpenPlaylist = { id -> query = ""; openList(id) },
         )
 
-        if (addOpen) AddSheet(
-            initial = addInitial,
-            onDismiss = { addOpen = false; addInitial = null },
-        )
+        androidx.compose.runtime.CompositionLocalProvider(LocalSheetOrigin provides addOrigin) {
+            if (addOpen) AddSheet(
+                initial = addInitial,
+                onDismiss = { addOpen = false; addInitial = null },
+            )
 
-        if (books.addOpen.value) AddBooksSheet(
-            onDismiss = { books.addOpen.value = false },
-            onMessage = { m -> scope.launch { snackbar.showSnackbar(m) } },
-        )
+            if (books.addOpen.value) AddBooksSheet(
+                onDismiss = { books.addOpen.value = false },
+                onMessage = { m -> scope.launch { snackbar.showSnackbar(m) } },
+            )
+        }
         books.bookFor.value?.let { id -> BookSheet(id, onOpen = onOpen, onDismiss = { books.bookFor.value = null }, onSelect = { books.picked.value = setOf(id) }) }
         if (showBooks) BooksOverlays(books, remember(videos) { videos.filter { it.meta.isBook } }, query, snackbar, bookFolders)
 
