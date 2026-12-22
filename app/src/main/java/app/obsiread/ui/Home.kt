@@ -188,6 +188,13 @@ fun HomeScreen(
     var actionsMeta by remember { mutableStateOf<ArticleMeta?>(null) }
     var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var addInitial by remember { mutableStateOf<String?>(null) }
+    // A web address you just copied in another app: a dot on Add, and tapping Add fills it in.
+    var addPrefill by remember { mutableStateOf<String?>(null) }
+    var copiedAt by remember { mutableStateOf<Long?>(null) }
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(windowFocused) {
+        if (windowFocused) copiedAt = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.obsi.core.share.CopiedLink.waiting(ctx) }
+    }
     val nav = LocalNav.current
 
     var tabRequest by remember { mutableStateOf<String?>(null) }
@@ -452,7 +459,12 @@ fun HomeScreen(
                         val batch by LinkBatch.progress.collectAsState()
                         Box(Modifier.sheetOrigin(addOrigin)) {
                             if (showBooks) RoundButton(Icons.Rounded.Add, "Add books", progress = batch?.fraction, ring = batch != null) { books.addOpen.value = true }
-                            else RoundButton(Icons.Rounded.Add, "Add a page", progress = batch?.fraction, ring = batch != null) { addInitial = null; addOpen = true }
+                            else RoundButton(Icons.Rounded.Add, if (copiedAt != null) "Add the link you copied" else "Add a page", progress = batch?.fraction, ring = batch != null, badge = copiedAt != null && batch == null) {
+                                addInitial = null
+                                addPrefill = if (copiedAt != null) app.obsi.core.share.CopiedLink.take(ctx) else null
+                                copiedAt = null
+                                addOpen = true
+                            }
                         }
                         if (visibleTabs.size <= 1) RoundButton(Icons.Rounded.Search, "Search everything") { searchOpen = true }
                         // A ring while an update downloads, a dot when one is out or ready to install. Otherwise a ring
@@ -715,7 +727,8 @@ fun HomeScreen(
         androidx.compose.runtime.CompositionLocalProvider(LocalSheetOrigin provides addOrigin) {
             if (addOpen) AddSheet(
                 initial = addInitial,
-                onDismiss = { addOpen = false; addInitial = null },
+                prefill = addPrefill,
+                onDismiss = { addOpen = false; addInitial = null; addPrefill = null },
             )
 
             if (books.addOpen.value) AddBooksSheet(

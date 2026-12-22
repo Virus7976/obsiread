@@ -89,12 +89,13 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddSheet(initial: String?, onDismiss: () -> Unit) {
+fun AddSheet(initial: String?, prefill: String? = null, onDismiss: () -> Unit) {
     val app = LocalApp.current
     val nav = LocalNav.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var input by remember { mutableStateOf(initial.orEmpty()) }
+    // [initial] is added at once (a shared link); [prefill] is only filled in (a link you copied), for you to add.
+    var input by remember { mutableStateOf(initial ?: prefill.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var busyText by remember { mutableStateOf("Reading the page…") }
     var error by remember { mutableStateOf<String?>(null) }
