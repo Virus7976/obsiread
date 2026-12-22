@@ -162,6 +162,8 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -357,62 +359,18 @@ internal fun HighlightsSheet(video: Article, onDismiss: () -> Unit, onJump: (Hig
 }
 
 /**
- * Pictures going in: they wait while you scroll, so this shows they are still coming. Left and total in [state].
- * Quiet, in the page's own colours. A tap or a swipe tucks it into the menu button ([onTuck]); it also tucks
- * itself away after a few seconds. Then [PicturesRing] on the menu button shows the rest.
+ * The menu button with a thin ring round it while pictures go in (they wait while you scroll), filling as they
+ * arrive. No pill on the page: the button you already have shows it. Left and total in [state].
  */
 @Composable
-internal fun PicturesPill(state: androidx.compose.runtime.State<Pair<Int, Int>>, tucked: Boolean, onTuck: () -> Unit, modifier: Modifier) {
+internal fun PicturesRing(state: androidx.compose.runtime.State<Pair<Int, Int>>, content: @Composable () -> Unit) {
     val (picLeft, picTotal) = state.value
-    val showing = picLeft > 0 && picTotal >= 4
-    androidx.compose.runtime.LaunchedEffect(showing, tucked) { if (showing && !tucked) { kotlinx.coroutines.delay(4_000); onTuck() } }
-    AnimatedVisibility(
-        visible = showing && !tucked,
-        modifier = modifier,
-        enter = androidx.compose.animation.slideInVertically { it } + fadeIn(),
-        exit = androidx.compose.animation.slideOutVertically { -it } + fadeOut(),
-    ) {
-        val scheme = MaterialTheme.colorScheme
-        androidx.compose.material3.Surface(
-            onClick = onTuck,
-            modifier = Modifier.pointerInput(Unit) { detectVerticalDragGestures { _, d -> if (kotlin.math.abs(d) > 6f) onTuck() } },
-            shape = RoundedCornerShape(50),
-            color = scheme.surfaceContainerHigh,
-            contentColor = scheme.onSurface,
-            shadowElevation = 6.dp,
-        ) {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.CircularProgressIndicator(
-                    progress = { if (picTotal > 0) 1f - picLeft.toFloat() / picTotal else 0f },
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.5.dp,
-                    color = scheme.primary,
-                    trackColor = scheme.onSurface.copy(alpha = 0.15f),
-                )
-                Spacer(Modifier.width(10.dp))
-                Text("Pictures ${picTotal - picLeft} of $picTotal", style = MaterialTheme.typography.labelLarge)
-            }
-        }
-    }
-
-}
-
-/** The menu button, with a thin ring round it while pictures still go in after the pill was tucked away. */
-@Composable
-internal fun PicturesRing(state: androidx.compose.runtime.State<Pair<Int, Int>>, tucked: Boolean, content: @Composable () -> Unit) {
-    val (picLeft, picTotal) = state.value
-    Box(contentAlignment = Alignment.Center) {
-        content()
-        AnimatedVisibility(tucked && picLeft > 0 && picTotal >= 4, enter = fadeIn(), exit = fadeOut()) {
-            androidx.compose.material3.CircularProgressIndicator(
-                progress = { if (picTotal > 0) 1f - picLeft.toFloat() / picTotal else 0f },
-                modifier = Modifier.size(34.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = Color.Transparent,
-            )
-        }
-    }
+    app.obsi.core.ui.StateRing(
+        visible = picLeft > 0 && picTotal >= 4,
+        progress = if (picTotal > 0) 1f - picLeft.toFloat() / picTotal else 0f,
+        modifier = Modifier.semantics { if (picLeft > 0) stateDescription = "Pictures ${picTotal - picLeft} of $picTotal" },
+        content = content,
+    )
 }
 
 /** [text] with each searched word marked, so you can see why it matched. */

@@ -381,10 +381,8 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
 
     var tview by remember { mutableStateOf<TranscriptView?>(null) }
     // Pictures still going in after they were turned on or arrived: left and total, for the small bar.
-    // Read only inside PicturesPill, so a step redraws the pill and not the whole reader.
+    // Read only inside PicturesRing, so a step redraws the ring and not the whole reader.
     val picturesLeft = remember(videoId) { mutableStateOf(0 to 0) }
-    // The pill was tapped, swiped or timed out: it lives on as a ring round the menu button.
-    var picturesTucked by remember(videoId) { mutableStateOf(false) }
     // The picture under a held finger, by its place in the text. Its menu opens on it.
     var heldPicture by remember(videoId) { mutableStateOf<Int?>(null) }
     val imageUrls = remember(built) { built?.images?.toMap().orEmpty() }
@@ -922,7 +920,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 IconButton(onClick = { marksOnNotes = false; showMarks = true }) { Icon(Icons.Rounded.CollectionsBookmark, "Bookmarks and highlights") }
                 IconButton(onClick = { searching = !searching }) { Icon(Icons.Rounded.Search, "Find in this article") }
                 TimePeekAnchor(peek) { Box {
-                    PicturesRing(picturesLeft, picturesTucked) { IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") } }
+                    PicturesRing(picturesLeft) { IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") } }
                     DrawerMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(24.dp)) {
                         val quick = listOf(
                             QuickAction("find", "Find", Icons.Rounded.Search, on = searching) { menu = false; searching = true },
@@ -1169,7 +1167,6 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         // The link card goes over everything, the top bar too.
         LinkPeek(peekUrl, style.copy(topPx = -1), imageWidth, onClose = { peekUrl = null })
 
-        PicturesPill(picturesLeft, picturesTucked, { picturesTucked = true }, Modifier.align(Alignment.BottomCenter).padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 88.dp))
         SnackbarHost(
             snackbar,
             Modifier.align(Alignment.BottomCenter).padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 72.dp),
