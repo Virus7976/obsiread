@@ -62,6 +62,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -354,28 +356,38 @@ internal fun HighlightsSheet(video: Article, onDismiss: () -> Unit, onJump: (Hig
     }
 }
 
-/** Pictures going in: they wait while you scroll, so this shows they are still coming. Left and total in [state]. */
+/**
+ * Pictures going in: they wait while you scroll, so this shows they are still coming. Left and total in [state].
+ * Quiet, in the page's own colours. A tap or a swipe tucks it into the menu button ([onTuck]); it also tucks
+ * itself away after a few seconds. Then [PicturesRing] on the menu button shows the rest.
+ */
 @Composable
-internal fun PicturesPill(state: androidx.compose.runtime.State<Pair<Int, Int>>, modifier: Modifier) {
+internal fun PicturesPill(state: androidx.compose.runtime.State<Pair<Int, Int>>, tucked: Boolean, onTuck: () -> Unit, modifier: Modifier) {
     val (picLeft, picTotal) = state.value
+    val showing = picLeft > 0 && picTotal >= 4
+    androidx.compose.runtime.LaunchedEffect(showing, tucked) { if (showing && !tucked) { kotlinx.coroutines.delay(4_000); onTuck() } }
     AnimatedVisibility(
-        visible = picLeft > 0 && picTotal >= 4,
+        visible = showing && !tucked,
         modifier = modifier,
         enter = androidx.compose.animation.slideInVertically { it } + fadeIn(),
-        exit = androidx.compose.animation.slideOutVertically { it } + fadeOut(),
+        exit = androidx.compose.animation.slideOutVertically { -it } + fadeOut(),
     ) {
+        val scheme = MaterialTheme.colorScheme
         androidx.compose.material3.Surface(
+            onClick = onTuck,
+            modifier = Modifier.pointerInput(Unit) { detectVerticalDragGestures { _, d -> if (kotlin.math.abs(d) > 6f) onTuck() } },
             shape = RoundedCornerShape(50),
-            color = MaterialTheme.colorScheme.inverseSurface,
-            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+            color = scheme.surfaceContainerHigh,
+            contentColor = scheme.onSurface,
+            shadowElevation = 6.dp,
         ) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.material3.CircularProgressIndicator(
                     progress = { if (picTotal > 0) 1f - picLeft.toFloat() / picTotal else 0f },
                     modifier = Modifier.size(18.dp),
                     strokeWidth = 2.5.dp,
-                    color = MaterialTheme.colorScheme.inversePrimary,
-                    trackColor = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.25f),
+                    color = scheme.primary,
+                    trackColor = scheme.onSurface.copy(alpha = 0.15f),
                 )
                 Spacer(Modifier.width(10.dp))
                 Text("Pictures ${picTotal - picLeft} of $picTotal", style = MaterialTheme.typography.labelLarge)
@@ -383,6 +395,24 @@ internal fun PicturesPill(state: androidx.compose.runtime.State<Pair<Int, Int>>,
         }
     }
 
+}
+
+/** The menu button, with a thin ring round it while pictures still go in after the pill was tucked away. */
+@Composable
+internal fun PicturesRing(state: androidx.compose.runtime.State<Pair<Int, Int>>, tucked: Boolean, content: @Composable () -> Unit) {
+    val (picLeft, picTotal) = state.value
+    Box(contentAlignment = Alignment.Center) {
+        content()
+        AnimatedVisibility(tucked && picLeft > 0 && picTotal >= 4, enter = fadeIn(), exit = fadeOut()) {
+            androidx.compose.material3.CircularProgressIndicator(
+                progress = { if (picTotal > 0) 1f - picLeft.toFloat() / picTotal else 0f },
+                modifier = Modifier.size(34.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = Color.Transparent,
+            )
+        }
+    }
 }
 
 /** [text] with each searched word marked, so you can see why it matched. */
