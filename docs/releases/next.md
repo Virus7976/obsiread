@@ -17,3 +17,6 @@
 - Long jobs like making context no longer drop a card over the top of every screen. A thin ring round the reader's ⋮ fills (outside the pictures ring when both show) as they go, and the top of the ⋮ menu says what is running.
 - If a job does not work, a short message says so once (the notification still has it).
 - Menus now grow out of the button you tapped and shrink back into it when they close.
+- In the browser, page loading is a ring round Load again instead of a bar across the screen.
+- Tapping a PDF or book link in the browser shows "Adding…" on the Read this page button, and a second tap does nothing.
+- After deleting a quote, Undo shows in the same notice as every other Undo.
