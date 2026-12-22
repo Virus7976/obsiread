@@ -831,6 +831,10 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         // The read aloud player sits on top of it. When the bar slides away, the player glides down with it,
         // on the same spring, so the two move as one.
         var barHeight by remember { mutableIntStateOf(0) }
+        val back = backTo
+        val backBadge = if (back != null && backShown && !showJump && !searching) {
+            BackTo("Back to where you were, ${(back * 100).toInt()}%", Icons.Rounded.Replay) { backTo = null; tview?.jumpToFraction(back) }
+        } else null
         AnimatedVisibility(
             visible = !barsHidden && editingId == null,
             modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { if (it.height > 0) barHeight = it.height },
@@ -842,6 +846,10 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 timeLeft = chapterLeft(heads, hereHead, lookWord, doc?.words?.size ?: 0, settings.timeLeftInPart, wpm)
                     ?: if (progress < 0.01f) "${minutesLabel(video.meta.minutes)} read" else timeLeftLabel(progress, video.meta.words, wpm),
                 onJump = { backTo = progress; showJump = true },
+                // After a jump, until you read on from the new place: a back badge on the time left button,
+                // and a dot on the progress line where you were. No chip over the page.
+                backTo = backBadge,
+                backAt = backTo.takeIf { backBadge != null },
                 showHighlights = false,
                 highlights = video.highlights.size,
                 onHighlights = { showHighlights = true },
@@ -1103,12 +1111,6 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 Text(h.text, Modifier.align(Alignment.TopStart).padding(top = if (topInBar) (statusTop - labelRoom) / 2 else statusTop + (topStrip - labelRoom) / 2, start = 22.dp, end = 22.dp).height(labelRoom), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelMedium, color = scheme.onSurface.copy(alpha = 0.45f))
             }
-        }
-        // "Back to 34%" after a jump, until you read on from the new place.
-        val back = backTo
-        if (back != null && backShown && !showJump && !searching) {
-            BackToChip("Back to ${(back * 100).toInt()}%", onBack = { backTo = null; tview?.jumpToFraction(back) }, onClose = { backTo = null },
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = statusTop + 64.dp))
         }
         if (showMarks) MarksSheet(
             itemId = videoId,
