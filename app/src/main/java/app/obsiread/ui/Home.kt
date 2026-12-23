@@ -10,6 +10,7 @@ import app.obsi.core.folder.FolderShelf
 import app.obsi.core.folder.FolderTree
 import app.obsi.core.lock.PrivateLock
 import app.obsi.core.lock.PrivateMarks
+import app.obsi.core.phone.Haptics
 import androidx.compose.material.icons.rounded.DriveFileMove
 import app.obsiread.ObsiReadApp
 import app.obsiread.web.WebReader
@@ -154,6 +155,7 @@ fun HomeScreen(
     val app = LocalApp.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val view = androidx.compose.ui.platform.LocalView.current
     val settings by app.settings.state.collectAsState()
     val allVideos by app.library.articles.collectAsState()
     // An article removed a moment ago is hidden while its Undo is offered.
@@ -317,6 +319,7 @@ fun HomeScreen(
     // A new search starts at the top, where the search box is, not wherever the list was scrolled to.
     OnChanged(query) { if (query.isNotBlank()) listState.scrollToItem(0) }
     var refreshing by remember { mutableStateOf(false) }
+    val still = stillMotion()
     val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
     // Feed posts being read now. Their rows show a spinner, and a second tap does nothing.
     var feedLoading by remember { mutableStateOf(emptySet<String>()) }
@@ -380,6 +383,24 @@ fun HomeScreen(
     fun toggleDone(id: String) {
         val was = byId[id]?.done ?: return
         setDoneWithUndo(setOf(id), !was)
+    }
+    fun togglePin(id: String) {
+        val was = byId[id]?.pinned ?: return
+        app.library.edit(id) { it.copy(pinned = !was) }
+        offerUndo(if (was) "Unpinned" else "Pinned to the top") { app.library.edit(id) { it.copy(pinned = was) } }
+    }
+    // The hold on +: the copied link is saved where it is, without the sheet and without opening it.
+    fun saveCopiedLink() {
+        val link = CopiedLink.take(ctx)
+        copiedAt = null
+        if (link == null) { Haptics.no(view); scope.launch { snackbar.showSnackbar("No link copied. Copy one, then hold + again.") }; return }
+        // A YouTube video or a podcast goes to the Obsi app that plays it, as it does from the sheet.
+        if (Links.passOn(ctx, link)) return
+        app.appScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            runCatching { app.addLink(link) }
+                .onSuccess { (id, isNew) -> snackbar.showSnackbar(if (isNew) "Saved: " + (app.library.get(id)?.meta?.title ?: "the page") else "Already in your library.") }
+                .onFailure { if (it is WebReader.Check) nav.openBrowser(link, CHECK_NOTE) else snackbar.showSnackbar(HttpWords.error(it, "Could not read that page.")) }
+        }
     }
     // Removing, deleting a list or a tag, and the like: the app's one Undo line (App.kt) shows here, above the tabs.
     val undoSnackbar = LocalUndoSnackbar.current
@@ -459,7 +480,8 @@ fun HomeScreen(
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (visibleTabs.size > 1) HomeTabs.getValue(tab.takeIf { it in visibleTabs } ?: visibleTabs.first()) else "ObsiRead",
-                        Modifier.weight(1f),
+                        // Double tap the page's name: back to the top of the list.
+                        Modifier.weight(1f).doubleTapTo("Scroll to the top") { scope.launch { listState.glideToTop(still) } },
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
                         maxLines = 1,
                     )
@@ -469,7 +491,12 @@ fun HomeScreen(
                         val batch by LinkBatch.progress.collectAsState()
                         Box(Modifier.sheetOrigin(addOrigin)) {
                             if (showBooks) RoundButton(Icons.Rounded.Add, "Add books", progress = batch?.fraction, ring = batch != null) { books.addOpen.value = true }
-                            else RoundButton(Icons.Rounded.Add, if (copiedAt != null) "Add the link you copied" else "Add a page", progress = batch?.fraction, ring = batch != null, badge = copiedAt != null && batch == null) {
+                            // Hold +: save the copied link without opening it. It shows in the list while it is read.
+                            else HoldRoundButton(
+                                Icons.Rounded.Add, if (copiedAt != null) "Add the link you copied" else "Add a page",
+                                holdLabel = "Save the copied link", onHold = { saveCopiedLink() },
+                                progress = batch?.fraction, ring = batch != null, badge = copiedAt != null && batch == null,
+                            ) {
                                 addInitial = null
                                 addPrefill = if (copiedAt != null) CopiedLink.take(ctx) else null
                                 copiedAt = null
@@ -502,7 +529,12 @@ fun HomeScreen(
             if (browsing && resumeAll.isNotEmpty()) {
                 item("resume-label") { SectionHeader("Reading now", resumeAll.size, limit = 3) { page = "resume" } }
                 // The same row as every list here, with a ring for how far you are.
-                items(resumeAll.take(3), key = { "r" + it.meta.id }) { v -> VideoRow(v, onMoreVideo, progress = readFraction(v)) { onOpen(v.meta.id) } }
+                // Swipe like the library's rows: right for done, left to pin.
+                items(resumeAll.take(3), key = { "r" + it.meta.id }) { v ->
+                    SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { togglePin(v.meta.id) }) {
+                        VideoRow(v, onMoreVideo, progress = readFraction(v)) { onOpen(v.meta.id) }
+                    }
+                }
             }
 
             // The search icon covers everything you saved. A box here is only for a long list of this one kind.
@@ -546,7 +578,9 @@ fun HomeScreen(
             val pinnedRow = pinned.filter { it.meta.id != resumeAll.firstOrNull()?.meta?.id }
             if (browsing && pinnedRow.isNotEmpty()) {
                 item("pinned-label") { SectionHeader("Pinned", pinned.size, limit = 3) { page = "pinned" } }
-                items(pinnedRow.take(3), key = { "pn" + it.meta.id }) { v -> VideoRow(v, onMoreVideo) { onOpen(v.meta.id) } }
+                items(pinnedRow.take(3), key = { "pn" + it.meta.id }) { v ->
+                    SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { togglePin(v.meta.id) }) { VideoRow(v, onMoreVideo) { onOpen(v.meta.id) } }
+                }
             }
             if (browsing && fresh.isNotEmpty()) {
                 item("feed-label") { SectionHeader("New from your feeds", fresh.size, always = true, limit = 3) { page = "feeds" } }

@@ -50,15 +50,31 @@ fun ago(ms: Long, now: Long = System.currentTimeMillis()): String {
     }
 }
 
+/** Saves a feed post to the library without opening it, and hides it from the new posts. Says how it went. */
+internal fun saveFeedPost(readApp: app.obsiread.ObsiReadApp, link: String) {
+    readApp.appScope.launch {
+        runCatching { readApp.addLink(link) }
+            .onSuccess { (_, isNew) -> readApp.feeds.hide(link); readApp.say(if (isNew) "Saved to your library." else "Already in your library.") }
+            .onFailure { readApp.say(app.obsi.core.data.HttpWords.error(it, "Could not read that page.")) }
+    }
+}
+
 /**
  * One post from a feed. A tap reads it into the library and opens it; [loading] shows while it is read.
  * A hold opens its actions ([FeedPostSheet]). The cross, when there is one, hides a new post.
+ * Swipe it right to save it without opening, left to hide it, like the library's rows.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun FeedRow(f: FreshItem, onOpen: () -> Unit, onHide: (() -> Unit)?, loading: Boolean = false, onHold: (() -> Unit)? = null) {
     val scheme = MaterialTheme.colorScheme
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val readApp = LocalApp.current
+    app.obsi.core.ui.SwipeRow(
+        start = app.obsi.core.ui.SwipeAction("Save", Icons.Rounded.BookmarkAdd) { saveFeedPost(readApp, f.item.link) },
+        end = onHide?.let { h -> app.obsi.core.ui.SwipeAction("Hide", Icons.Rounded.VisibilityOff, h) },
+        enabled = !loading,
+    ) {
     Row(
         Modifier.fillMaxWidth()
             .combinedClickable(enabled = !loading, onClick = onOpen, onLongClickLabel = "Actions", onLongClick = onHold?.let { h ->
@@ -76,6 +92,7 @@ fun FeedRow(f: FreshItem, onOpen: () -> Unit, onHide: (() -> Unit)?, loading: Bo
         }
         if (loading) androidx.compose.material3.LoadingIndicator(Modifier.padding(horizontal = 6.dp).size(36.dp))
         else if (onHide != null) IconButton(onClick = onHide) { Icon(Icons.Rounded.Close, "Hide", Modifier.size(18.dp), tint = scheme.onSurfaceVariant) }
+    }
     }
 }
 
@@ -127,11 +144,7 @@ fun FeedPostSheet(f: FreshItem, onDismiss: () -> Unit, onOpen: () -> Unit, onHid
                 app.obsi.core.ui.ListRow(Icons.AutoMirrored.Rounded.MenuBook, "Read") { onDismiss(); onOpen() }
                 app.obsi.core.ui.ListRow(Icons.Rounded.BookmarkAdd, "Save without opening") {
                     onDismiss()
-                    readApp.appScope.launch {
-                        runCatching { readApp.addLink(link) }
-                            .onSuccess { (_, isNew) -> readApp.feeds.hide(link); readApp.say(if (isNew) "Saved to your library." else "Already in your library.") }
-                            .onFailure { readApp.say(app.obsi.core.data.HttpWords.error(it, "Could not read that page.")) }
-                    }
+                    saveFeedPost(readApp, link)
                 }
                 app.obsi.core.ui.ListRow(Icons.Rounded.Share, "Share") {
                     onDismiss()

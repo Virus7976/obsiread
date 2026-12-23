@@ -182,6 +182,7 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import app.obsiread.R
+import app.obsiread.ObsiReadApp
 import app.obsi.core.data.Highlight
 import app.obsi.core.data.Highlights
 import app.obsiread.data.Article
@@ -400,6 +401,8 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     var matchCount by remember(videoId) { mutableIntStateOf(0) }
     var matchAt by remember(videoId) { mutableIntStateOf(-1) }
     var showFound by remember(videoId) { mutableStateOf(false) }
+    // The last thing looked for, kept after Find closes: a hold on the Find button looks for it again.
+    var lastFind by remember { mutableStateOf("") }
     // A footnote shown over the page after its mark was tapped.
     var footnote by remember(videoId) { mutableStateOf<Footnote?>(null) }
     val thing = if (video.meta.isBook) "book" else if (video.meta.doc) "file" else "page"
@@ -407,7 +410,10 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         tview?.searching = searching
         // Find moves the page from hit to hit. "Back to" brings you to where you were before it opened.
         if (searching) { backTo = tview?.progress() ?: backTo; byLink = -1 }
-        if (!searching) { tview?.clearSearch(); query = ""; matchCount = 0; matchAt = -1; showFound = false }
+        if (!searching) {
+            if (query.trim().length >= 2) lastFind = query.trim()
+            tview?.clearSearch(); query = ""; matchCount = 0; matchAt = -1; showFound = false
+        }
     }
     /** Finds [q] in the whole text on another thread, so typing never waits on a big book. Two letters at least. */
     fun find(q: String) {
@@ -416,6 +422,8 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         if (tv == null) { matchCount = 0; matchAt = -1; return }
         tv.search(q) { n -> matchCount = n; matchAt = if (n > 0) 0 else -1 }
     }
+    // Find opened by a hold with the last search in it: run it once the bar is up.
+    LaunchedEffect(searching) { if (searching && query.trim().length >= 2) find(query) }
     // A search typed while the book was still opening is run again once its text is there.
     LaunchedEffect(measuring, built, tview) { if (!measuring && built != null && tview != null && searching && query.trim().length >= 2) find(query) }
     var editingId by remember(videoId) { mutableStateOf<String?>(null) }
@@ -522,6 +530,25 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         backTo = tv.progress()
         byLink = if (link) w else -1
         tv.scrollToWord(w)
+    }
+    /** Goes to the next of [words] after this place, round to the first. [none]: said when there is no other. */
+    fun goNextMark(words: List<Int>, none: String) {
+        val w = ReadMoves.nextMark(words, atWord)
+        if (w == null) { Haptics.no(view); scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(none) }; return }
+        goWord(w)
+    }
+    /** Marks it done and leaves, with Undo in the app's one Undo line on Home. */
+    fun doneAndBack() {
+        val was = video.doneAt
+        // Finishing can take it off lists like Read later: Undo puts it back on them too.
+        val lists = app.playlists.all.value.filter { videoId in it.videoIds }.map { it.id }
+        Haptics.stop(view)
+        app.setDone(videoId, true)
+        app.undoable.value = ObsiReadApp.Undoable("Marked as done") {
+            app.library.edit(videoId) { it.copy(doneAt = was) }
+            lists.forEach { id -> if (app.playlists.get(id)?.videoIds?.contains(videoId) == false) app.playlists.addVideo(id, videoId) }
+        }
+        onBack()
     }
     // After a link in the book, the phone's Back goes back to where the link was, while you are still near
     // where it went. Read on from there and Back leaves the book as usual.
@@ -928,19 +955,33 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
             exit = androidx.compose.animation.slideOutVertically(spring(1f, 600f)) { -it / 2 } + fadeOut(),
         ) {
             Row(Modifier.fillMaxWidth().onSizeChanged { if (it.height > 0) topRowHeight = it.height }.background(scheme.background).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                // Hold Back: mark it done on the way out, with Undo on Home. Only while it is not done yet.
+                HoldIconButton("Mark done and go back", if (video.done) null else ({ doneAndBack() }), onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
+                }
+                // Double tap the name: back to the start, with "Back to" where you were.
                 Text(
-                    if (video.meta.isBook) video.meta.title else video.meta.siteName, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    if (video.meta.isBook) video.meta.title else video.meta.siteName,
+                    Modifier.weight(1f).doubleTapTo("Go to the start", enabled = built != null) { goWord(0) },
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall, color = scheme.onSurfaceVariant,
                 )
                 // A bookmark for this place: filled when the screen holds one. A tap adds it or takes it off.
+                // A hold goes to the next bookmark, round to the first after the last.
                 val markHere = bookmarkHere(video.bookmarks, atWord, lookWord)
-                IconButton(onClick = {
+                HoldIconButton("Go to the next bookmark", if (video.bookmarks.isEmpty()) null else ({ goNextMark(video.bookmarks.map { it.word }, "No other bookmarks") }), onClick = {
                     if (markHere != null) app.library.edit(videoId) { v -> v.copy(bookmarks = v.bookmarks.filterNot { it.id == markHere.id }) }
                     else addBookmark()
                 }) { Icon(if (markHere != null) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, if (markHere != null) "Remove bookmark" else "Bookmark this place", tint = if (markHere != null) scheme.primary else scheme.onSurfaceVariant) }
-                IconButton(onClick = { marksOnNotes = false; showMarks = true }) { Icon(Icons.Rounded.CollectionsBookmark, "Bookmarks and highlights") }
-                IconButton(onClick = { searching = !searching }) { Icon(Icons.Rounded.Search, "Find in this article") }
+                // A hold goes to the next highlight.
+                val highlightWords = remember(video.highlights) { video.highlights.map { it.w0 }.filter { it >= 0 } }
+                HoldIconButton("Go to the next highlight", if (highlightWords.isEmpty()) null else ({ goNextMark(highlightWords, "No other highlights") }), onClick = { marksOnNotes = false; showMarks = true }) {
+                    Icon(Icons.Rounded.CollectionsBookmark, "Bookmarks and highlights")
+                }
+                // A hold opens Find with the last search in it.
+                HoldIconButton("Find \u201C$lastFind\u201D again", if (lastFind.isBlank() || searching) null else ({ query = lastFind; searching = true }), onClick = { searching = !searching }) {
+                    Icon(Icons.Rounded.Search, "Find in this article")
+                }
                 TimePeekAnchor(peek) { Box {
                     // Two rings can show at once: pictures going in (inner), a long job like making context (outer).
                     JobsRing { PicturesRing(picturesLeft) { IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") } } }
