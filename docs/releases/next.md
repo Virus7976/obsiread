@@ -41,3 +41,4 @@
 - Feeds: hold a feed you follow and tap Save new posts. Its new posts go into your library by themselves and are read to be there offline, like a newsletter. The feed's line says "saves new posts".
 - A link that waited for the internet and was read by hand no longer keeps saying it is waiting.
 - A page read from a waiting link keeps the tags, pin and list you gave it while it waited.
+- A song link shared to ObsiRead goes to ObsiTube when it is on the phone, which plays the song.
