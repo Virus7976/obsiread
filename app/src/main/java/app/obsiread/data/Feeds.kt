@@ -321,6 +321,12 @@ class FeedStore(context: Context) : JsonFileStore<FeedState>(File(context.filesD
         persist(_state.value)
     }
 
+    /** Shows a hidden post again, for Undo. */
+    fun unhide(link: String) {
+        _state.update { s -> if (link !in s.hidden) s else s.copy(hidden = s.hidden - link) }
+        persist(_state.value)
+    }
+
     /**
      * Reads each feed again, when it was last read more than [olderThanMs] ago. A feed that fails keeps its
      * old posts. Returns how many feeds could not be read.

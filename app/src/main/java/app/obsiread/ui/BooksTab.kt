@@ -439,10 +439,9 @@ internal fun GroupRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String,
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick?.let { l -> { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); l() } })
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -492,11 +491,8 @@ private fun BookViews(st: BooksState, counts: IntArray) {
  */
 @Composable
 fun BookCard(b: Article, modifier: Modifier, onOpen: (String) -> Unit, onMore: (String) -> Unit, picked: Boolean? = null) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
-    Column(modifier.combinedClickable(source, null, onLongClick = {
-        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onMore(b.meta.id)
-    }, onClick = { onOpen(b.meta.id) })) {
+    Column(modifier.combinedClickable(source, null, onLongClick = { onMore(b.meta.id) }, onClick = { onOpen(b.meta.id) })) {
         Box {
             BookCover(b, Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)))
             if (b.done) Icon(Icons.Rounded.CheckCircle, "Done", Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp)
@@ -873,11 +869,7 @@ private fun FolderSheet(st: BooksState, path: String, folders: FolderView, snack
         onMoved = { from, to -> FolderTree.moved(st.folder.value, from, to)?.let { st.folder.value = it } },
         onDeleted = { name, undo ->
             FolderTree.moved(st.folder.value, path, FolderTree.parent(path))?.let { st.folder.value = it }
-            scope.launch {
-                snackbar.currentSnackbarData?.dismiss()
-                val r = snackbar.showSnackbar("Deleted $name", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-                if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) undo()
-            }
+            scope.undoNotice(snackbar, "Deleted $name", undo)
         },
         sort = if (st.sort.value == "title") "az" else "",
     )

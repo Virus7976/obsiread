@@ -184,6 +184,7 @@ import app.obsi.core.data.TranscriptDoc
 import app.obsi.core.data.ArticleDoc
 import app.obsiread.data.Markdown
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Refresh
 import kotlinx.coroutines.coroutineScope
 import coil3.toBitmap
@@ -228,6 +229,9 @@ internal fun HighlightsSheet(video: Article, onDismiss: () -> Unit, onJump: (Hig
     var onlyNotes by remember { mutableStateOf(false) }
     var newest by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
+    // Save and share the highlights: grown from their button in the header.
+    var sharing by remember { mutableStateOf(false) }
+    val shareOrigin = rememberSheetOrigin()
     val all = video.highlights.filter { it.text.isNotBlank() || it.note.isNotBlank() }
     val used = remember(all) { all.map { it.color }.distinct().sorted() }
     val ordered = remember(all, find, colors, onlyNotes, newest) {
@@ -249,6 +253,9 @@ internal fun HighlightsSheet(video: Article, onDismiss: () -> Unit, onJump: (Hig
                         )
                     }
                     if (all.size > 1) TextButton(onClick = { newest = !newest }) { Text(if (newest) "Newest first" else "In order") }
+                    if (all.isNotEmpty()) IconButton(onClick = { sharing = true }, modifier = Modifier.sheetOrigin(shareOrigin)) {
+                        Icon(Icons.Rounded.IosShare, "Save and share highlights")
+                    }
                 }
                 if (all.isEmpty()) {
                     Text(
@@ -340,10 +347,7 @@ internal fun HighlightsSheet(video: Article, onDismiss: () -> Unit, onJump: (Hig
                                             MenuItem(text = { Text("Delete") }, onClick = {
                                                 menu = false
                                                 app.library.edit(video.meta.id) { v -> v.copy(highlights = v.highlights.filterNot { it.id == h.id }) }
-                                                scope.launch {
-                                                    val r = snackbar.showSnackbar("Highlight deleted", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-                                                    if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.library.edit(video.meta.id) { v -> v.copy(highlights = v.highlights + h) }
-                                                }
+                                                scope.undoNotice(snackbar, "Highlight deleted") { app.library.edit(video.meta.id) { v -> v.copy(highlights = v.highlights + h) } }
                                             })
                                         }
                                     }
@@ -356,6 +360,7 @@ internal fun HighlightsSheet(video: Article, onDismiss: () -> Unit, onJump: (Hig
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
         }
     }
+    if (sharing) ReadShareSheet(video, onDismiss = { sharing = false }, origin = shareOrigin, highlightsOnly = true)
 }
 
 /**

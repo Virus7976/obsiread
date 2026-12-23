@@ -61,6 +61,22 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="obsiread" />
             </intent-filter>
+            <!-- A .obsi file (from Save and share in any Obsi app): opens the item at its place, with its highlights.
+                 The name filter is for file managers that send it as octet-stream. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:mimeType="application/vnd.obsi+zip" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:host="*" android:mimeType="application/octet-stream" android:pathPattern=".*\\.obsi" />
+                <data android:scheme="file" android:host="*" android:pathPattern=".*\\.obsi" />
+            </intent-filter>
             <!-- A document shared from any app, or opened from Files. A video or audio file goes on to ObsiLearn. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

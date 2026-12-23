@@ -85,6 +85,7 @@ import app.obsi.core.ui.SmoothSheet
 import app.obsi.core.ui.SortChip
 import app.obsi.core.ui.SortChoice
 import app.obsi.core.ui.sortedFor
+import app.obsi.core.ui.SwipeDone
 import app.obsiread.data.Article
 import app.obsiread.ObsiReadApp
 
@@ -500,10 +501,9 @@ fun LibraryFolderSheet(path: String, st: LibraryState, view: FolderView, onDismi
 /** A site, tag or category row. [onLongClick], when given, opens its options. */
 @Composable
 private fun HoldGroupRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onLongClick: (() -> Unit)?, onClick: () -> Unit) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))
-            .combinedClickable(onLongClick = onLongClick?.let { go -> { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); go() } }, onClick = onClick)
+            .combinedClickable(onLongClick = onLongClick, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

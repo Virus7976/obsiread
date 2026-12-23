@@ -50,25 +50,33 @@ fun ago(ms: Long, now: Long = System.currentTimeMillis()): String {
     }
 }
 
-/** Saves a feed post to the library without opening it, and hides it from the new posts. Says how it went. */
+/**
+ * Saves a feed post to the library without opening it, and hides it from the new posts. Says how it went; a
+ * new save comes with Undo, which takes it out of the library and shows the post again.
+ */
 internal fun saveFeedPost(readApp: app.obsiread.ObsiReadApp, link: String) {
     readApp.appScope.launch {
         runCatching { readApp.addLink(link) }
-            .onSuccess { (_, isNew) -> readApp.feeds.hide(link); readApp.say(if (isNew) "Saved to your library." else "Already in your library.") }
+            .onSuccess { (id, isNew) ->
+                readApp.feeds.hide(link)
+                if (isNew) readApp.undoable.value = app.obsiread.ObsiReadApp.Undoable("Saved to your library") {
+                    readApp.removeVideo(id)
+                    readApp.feeds.unhide(link)
+                } else readApp.say("Already in your library.")
+            }
             .onFailure { readApp.say(app.obsi.core.data.HttpWords.error(it, "Could not read that page.")) }
     }
 }
 
 /**
  * One post from a feed. A tap reads it into the library and opens it; [loading] shows while it is read.
- * A hold opens its actions ([FeedPostSheet]). The cross, when there is one, hides a new post.
- * Swipe it right to save it without opening, left to hide it, like the library's rows.
+ * A hold opens its actions ([FeedPostSheet]). The cross, when there is one, hides a new post ([onHide], which
+ * offers Undo). Swipe it right to save it without opening, left to hide it.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun FeedRow(f: FreshItem, onOpen: () -> Unit, onHide: (() -> Unit)?, loading: Boolean = false, onHold: (() -> Unit)? = null) {
     val scheme = MaterialTheme.colorScheme
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val readApp = LocalApp.current
     app.obsi.core.ui.SwipeRow(
         start = app.obsi.core.ui.SwipeAction("Save", Icons.Rounded.BookmarkAdd) { saveFeedPost(readApp, f.item.link) },
@@ -77,9 +85,7 @@ fun FeedRow(f: FreshItem, onOpen: () -> Unit, onHide: (() -> Unit)?, loading: Bo
     ) {
     Row(
         Modifier.fillMaxWidth()
-            .combinedClickable(enabled = !loading, onClick = onOpen, onLongClickLabel = "Actions", onLongClick = onHold?.let { h ->
-                { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); h() }
-            })
+            .combinedClickable(enabled = !loading, onClick = onOpen, onLongClickLabel = "Actions", onLongClick = onHold)
             .heightIn(min = 56.dp).padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -108,12 +114,9 @@ internal fun followedLine(feed: Feed, now: Long = System.currentTimeMillis()): S
 @Composable
 fun FollowedRow(feed: Feed, onOpen: () -> Unit, onHold: () -> Unit, onUnfollow: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
         Modifier.fillMaxWidth()
-            .combinedClickable(onClick = onOpen, onLongClickLabel = "Actions", onLongClick = {
-                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onHold()
-            })
+            .combinedClickable(onClick = onOpen, onLongClickLabel = "Actions", onLongClick = onHold)
             .heightIn(min = 56.dp).padding(start = 20.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

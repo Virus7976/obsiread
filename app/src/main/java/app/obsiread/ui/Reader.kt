@@ -193,6 +193,7 @@ import app.obsiread.obsidian.NoteBuilder
 import app.obsiread.data.Waiting
 import app.obsiread.data.WaitingLinks
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Refresh
 import kotlinx.coroutines.coroutineScope
 import coil3.toBitmap
@@ -248,6 +249,9 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     }
 
     var showSave by remember { mutableStateOf(false) }
+    // Save and share: every way to get this out, grown from the ⋮ button.
+    var sharing by remember { mutableStateOf(false) }
+    val shareOrigin = rememberSheetOrigin()
     var showHighlights by remember { mutableStateOf(false) }
     var showContents by remember { mutableStateOf(false) }
     var peekUrl by remember { mutableStateOf<String?>(null) }
@@ -538,16 +542,10 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         goWord(w)
     }
     /** Marks it done and leaves, with Undo in the app's one Undo line on Home. */
+    // Finishing can take it off lists like Read later and out of Up next: Undo puts it back in both, where it was.
+    // The hold already gave its tick, so there is no second buzz here.
     fun doneAndBack() {
-        val was = video.doneAt
-        // Finishing can take it off lists like Read later: Undo puts it back on them too.
-        val lists = app.playlists.all.value.filter { videoId in it.videoIds }.map { it.id }
-        Haptics.stop(view)
-        app.setDone(videoId, true)
-        app.undoable.value = ObsiReadApp.Undoable("Marked as done") {
-            app.library.edit(videoId) { it.copy(doneAt = was) }
-            lists.forEach { id -> if (app.playlists.get(id)?.videoIds?.contains(videoId) == false) app.playlists.addVideo(id, videoId) }
-        }
+        app.setDoneWithUndo(listOf(videoId), true)?.let { undo -> app.undoable.value = ObsiReadApp.Undoable("Marked as done", undo) }
         onBack()
     }
     // After a link in the book, the phone's Back goes back to where the link was, while you are still near
@@ -853,10 +851,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                         onDelete = {
                             editingId = null
                             app.library.edit(videoId) { v -> v.copy(highlights = v.highlights.filterNot { it.id == h.id }) }
-                            scope.launch {
-                                val r = snackbar.showSnackbar("Highlight deleted", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-                                if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.library.edit(videoId) { v -> v.copy(highlights = v.highlights + h) }
-                            }
+                            scope.undoNotice(snackbar, "Highlight deleted") { app.library.edit(videoId) { v -> v.copy(highlights = v.highlights + h) } }
                         },
                         onPlay = { if (h.w0 >= 0) goWord(h.w0) },
                         onClose = { editingId = null },
@@ -956,7 +951,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         ) {
             Row(Modifier.fillMaxWidth().onSizeChanged { if (it.height > 0) topRowHeight = it.height }.background(scheme.background).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 // Hold Back: mark it done on the way out, with Undo on Home. Only while it is not done yet.
-                HoldIconButton("Mark done and go back", if (video.done) null else ({ doneAndBack() }), onClick = onBack) {
+                IconButton(onClick = onBack, modifier = Modifier.onHold("Mark done and go back", enabled = !video.done) { doneAndBack() }) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
                 }
                 // Double tap the name: back to the start, with "Back to" where you were.
@@ -969,22 +964,22 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 // A bookmark for this place: filled when the screen holds one. A tap adds it or takes it off.
                 // A hold goes to the next bookmark, round to the first after the last.
                 val markHere = bookmarkHere(video.bookmarks, atWord, lookWord)
-                HoldIconButton("Go to the next bookmark", if (video.bookmarks.isEmpty()) null else ({ goNextMark(video.bookmarks.map { it.word }, "No other bookmarks") }), onClick = {
+                IconButton(onClick = {
                     if (markHere != null) app.library.edit(videoId) { v -> v.copy(bookmarks = v.bookmarks.filterNot { it.id == markHere.id }) }
                     else addBookmark()
-                }) { Icon(if (markHere != null) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, if (markHere != null) "Remove bookmark" else "Bookmark this place", tint = if (markHere != null) scheme.primary else scheme.onSurfaceVariant) }
+                }, modifier = Modifier.onHold("Go to the next bookmark", enabled = video.bookmarks.isNotEmpty()) { goNextMark(video.bookmarks.map { it.word }, "No other bookmarks") }) { Icon(if (markHere != null) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, if (markHere != null) "Remove bookmark" else "Bookmark this place", tint = if (markHere != null) scheme.primary else scheme.onSurfaceVariant) }
                 // A hold goes to the next highlight.
                 val highlightWords = remember(video.highlights) { video.highlights.map { it.w0 }.filter { it >= 0 } }
-                HoldIconButton("Go to the next highlight", if (highlightWords.isEmpty()) null else ({ goNextMark(highlightWords, "No other highlights") }), onClick = { marksOnNotes = false; showMarks = true }) {
+                IconButton(onClick = { marksOnNotes = false; showMarks = true }, modifier = Modifier.onHold("Go to the next highlight", enabled = highlightWords.isNotEmpty()) { goNextMark(highlightWords, "No other highlights") }) {
                     Icon(Icons.Rounded.CollectionsBookmark, "Bookmarks and highlights")
                 }
                 // A hold opens Find with the last search in it.
-                HoldIconButton("Find \u201C$lastFind\u201D again", if (lastFind.isBlank() || searching) null else ({ query = lastFind; searching = true }), onClick = { searching = !searching }) {
+                IconButton(onClick = { searching = !searching }, modifier = Modifier.onHold("Find \u201C$lastFind\u201D again", enabled = lastFind.isNotBlank() && !searching) { query = lastFind; searching = true }) {
                     Icon(Icons.Rounded.Search, "Find in this article")
                 }
                 TimePeekAnchor(peek) { Box {
                     // Two rings can show at once: pictures going in (inner), a long job like making context (outer).
-                    JobsRing { PicturesRing(picturesLeft) { IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") } } }
+                    JobsRing { PicturesRing(picturesLeft) { IconButton(onClick = { menu = true }, modifier = Modifier.sheetOrigin(shareOrigin)) { Icon(Icons.Rounded.MoreVert, "More") } } }
                     DrawerMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(24.dp)) {
                         val quick = listOf(
                             QuickAction("find", "Find", Icons.Rounded.Search, on = searching) { menu = false; searching = true },
@@ -1089,6 +1084,11 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             leadingIcon = { Icon(Icons.Rounded.Image, null) },
                             trailingIcon = { if (picturesOn) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
                             onClick = { menu = false; togglePictures() },
+                        )
+                        MenuItem(
+                            text = { Text("Save and share…") },
+                            leadingIcon = { Icon(Icons.Rounded.IosShare, null) },
+                            onClick = { menu = false; sharing = true },
                         )
                         MenuGroupRow("This $thing", Icons.Rounded.Sell, if (video.meta.url.isNotBlank()) "Share, tags, read it again" else "Tags, read it again") { open("item") }
                         }
@@ -1331,6 +1331,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         )
     }
     if (showActions) VideoActionsSheet(videoId, onDismiss = { showActions = false })
+    if (sharing) ReadShareSheet(video, onDismiss = { sharing = false }, origin = shareOrigin)
 }
 
 /** A small button that floats over the text. It casts a shadow, so it never reads as part of the page. */

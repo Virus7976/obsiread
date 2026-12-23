@@ -171,6 +171,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
         app.obsi.core.Brand.init(app.obsi.core.ObsiApp.Read)
         app.obsi.core.ObsiStart.onCreate(this)
+        // A .obsi file sent by a friend (or yourself): the article or book comes in with its highlights, at its place.
+        ObsiOpen.register(this)
         showBookWork()
         // Notes list the words saved from each article, under its highlights.
         app.obsiread.obsidian.NoteBuilder.vocab = { app.obsi.core.data.Vocabulary.get(this).everything() }
@@ -1233,6 +1235,27 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             if (queue.ids.value.any { it in set }) queue.replace(queue.ids.value - set)
             set.forEach { playlists.finished(it) }
         } else library.editMany(set) { it.copy(doneAt = 0L) }
+    }
+
+    /**
+     * [setDone] with a way back. Returns the Undo, or null when none of [ids] is here: it puts each one's
+     * done time back, puts it back on the lists that let it go (like Read later), and back in Up next at its
+     * old place, unless it is queued again or being read aloud by then.
+     */
+    fun setDoneWithUndo(ids: Collection<String>, done: Boolean): (() -> Unit)? {
+        val before = ids.toSet().mapNotNull { library.get(it) }.associate { it.meta.id to it.doneAt }
+        if (before.isEmpty()) return null
+        val lists = playlists.all.value.map { p -> p.id to p.videoIds.filter { it in before } }.filter { it.second.isNotEmpty() }
+        val queued = queue.ids.value.withIndex().filter { it.value in before }.map { it.index to it.value }
+        setDone(before.keys, done)
+        return {
+            library.editMany(before.keys) { a -> a.copy(doneAt = before[a.meta.id] ?: a.doneAt) }
+            lists.forEach { (pid, vids) -> vids.forEach { v -> if (playlists.get(pid)?.videoIds?.contains(v) == false) playlists.addVideo(pid, v) } }
+            if (queued.isNotEmpty()) {
+                val playing = app.obsi.core.speech.ReadAloud.get(this).current?.id
+                queue.replace(app.obsiread.data.QueueBack.putBack(queue.ids.value, queued, playing))
+            }
+        }
     }
 
     /** Back to the start, as if never read: the place goes to the top and it is no longer done. */

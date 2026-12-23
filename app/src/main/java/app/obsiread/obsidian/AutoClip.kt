@@ -28,8 +28,21 @@ object AutoClip {
         return AutoSave.run(app.applicationContext, app.settings.value, app.vaults, Item(app, article), onlyExisting)
     }
 
-    private class Item(private val app: ObsiReadApp, private val article: Article) : AutoSave.Item {
+    /**
+     * "Note in Obsidian" from Save and share: the item's note, made or brought up to date now, with your last
+     * template, folder and tags for it. Unlike [run] it writes a note with no highlights yet too. Returns the line to
+     * show; throws with the reason when the note was not written.
+     */
+    suspend fun toObsidian(app: ObsiReadApp, id: String): String {
+        val article = withContext(Dispatchers.IO) { app.library.get(id) } ?: throw IllegalStateException("This is not in your library any more.")
+        val said = AutoSave.run(app.applicationContext, app.settings.value, app.vaults, Item(app, article, always = true))
+        if (!AutoSave.worked(said)) throw IllegalStateException(said.orEmpty())
+        return said ?: "Your note is up to date."
+    }
+
+    private class Item(private val app: ObsiReadApp, private val article: Article, private val always: Boolean = false) : AutoSave.Item {
         private val s = app.settings.value
+        override val noteWithoutHighlights get() = always
         // Made only when the template needs the text (NoteBuilder.needsArticle): a book's note is its highlights.
         private val text by lazy { app.library.loadBody(article.meta.id)?.let { Markdown.from(it) }.orEmpty() }
         override val highlights get() = article.highlights

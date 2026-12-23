@@ -138,6 +138,7 @@ import app.obsiread.data.Article
 import app.obsiread.UNDO_MS
 import app.obsiread.data.FeedStore
 import app.obsiread.data.FreshItem
+import app.obsiread.data.QueueBack
 import app.obsiread.data.SavedImport
 import app.obsiread.data.Waiting
 import app.obsiread.data.ArticleMeta
@@ -319,7 +320,7 @@ fun HomeScreen(
     // A new search starts at the top, where the search box is, not wherever the list was scrolled to.
     OnChanged(query) { if (query.isNotBlank()) listState.scrollToItem(0) }
     var refreshing by remember { mutableStateOf(false) }
-    val still = stillMotion()
+    val still = reduceMotion()
     val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
     // Feed posts being read now. Their rows show a spinner, and a second tap does nothing.
     var feedLoading by remember { mutableStateOf(emptySet<String>()) }
@@ -356,11 +357,20 @@ fun HomeScreen(
     var postFor by remember { mutableStateOf<Pair<FreshItem, Boolean>?>(null) }
     var followedFor by remember { mutableStateOf<String?>(null) }
     /** Shows [said] with Undo. [undo] runs only when Undo is tapped. */
-    fun offerUndo(said: String, undo: () -> Unit) {
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            val r = snackbar.showSnackbar(said, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) undo()
+    fun offerUndo(said: String, undo: () -> Unit) = scope.undoNotice(snackbar, said, undo)
+    // Hiding a new post, by a swipe, its cross or its sheet: Undo shows it again.
+    fun hidePost(link: String) {
+        app.feeds.hide(link)
+        offerUndo("Post hidden") { app.feeds.unhide(link) }
+    }
+    // Taking one out of Up next, by a swipe or its menu: Undo puts back only that one, where it was.
+    fun removeQueued(id: String) {
+        val at = app.queue.ids.value.indexOf(id)
+        if (at < 0) return
+        app.queue.remove(id)
+        offerUndo("Removed from Up next") {
+            val playing = listen.ui.value.let { u -> u.docId.takeIf { u.active && !u.ended && it.isNotBlank() } }
+            app.queue.replace(QueueBack.putBack(app.queue.ids.value, listOf(at to id), playing))
         }
     }
     fun unfollow(url: String) {
@@ -368,17 +378,12 @@ fun HomeScreen(
         if (page == "feed" && feedUrl == url) page = "feeds"
     }
     // Every way of marking a video lands here, so each one can be undone the same way.
+    // Finishing can take it off lists like Read later and out of Up next: Undo puts it back there too.
     fun setDoneWithUndo(ids: Set<String>, done: Boolean) {
-        val before = ids.mapNotNull { byId[it] }.associate { it.meta.id to it.doneAt }
-        if (before.isEmpty()) return
-        // Finishing can take it off lists like Read later: Undo puts it back on them too.
-        val lists = app.playlists.all.value
-        app.setDone(before.keys, done)
-        val n = before.size
-        offerUndo(if (n > 1) (if (done) "Marked $n as done" else "Marked $n as not done") else if (done) "Marked as done" else "Marked as not done") {
-            app.library.editMany(before.keys) { a -> a.copy(doneAt = before[a.meta.id] ?: a.doneAt) }
-            lists.forEach { p -> before.keys.filter { it in p.videoIds && app.playlists.get(p.id)?.videoIds?.contains(it) == false }.forEach { app.playlists.addVideo(p.id, it) } }
-        }
+        val shown = ids.filter { it in byId }
+        val undo = app.setDoneWithUndo(shown, done) ?: return
+        val n = shown.size
+        offerUndo(if (n > 1) (if (done) "Marked $n as done" else "Marked $n as not done") else if (done) "Marked as done" else "Marked as not done", undo)
     }
     fun toggleDone(id: String) {
         val was = byId[id]?.done ?: return
@@ -492,10 +497,10 @@ fun HomeScreen(
                         Box(Modifier.sheetOrigin(addOrigin)) {
                             if (showBooks) RoundButton(Icons.Rounded.Add, "Add books", progress = batch?.fraction, ring = batch != null) { books.addOpen.value = true }
                             // Hold +: save the copied link without opening it. It shows in the list while it is read.
-                            else HoldRoundButton(
+                            else RoundButton(
                                 Icons.Rounded.Add, if (copiedAt != null) "Add the link you copied" else "Add a page",
-                                holdLabel = "Save the copied link", onHold = { saveCopiedLink() },
                                 progress = batch?.fraction, ring = batch != null, badge = copiedAt != null && batch == null,
+                                onLongClick = { saveCopiedLink() }, onLongClickLabel = "Save the copied link",
                             ) {
                                 addInitial = null
                                 addPrefill = if (copiedAt != null) CopiedLink.take(ctx) else null
@@ -564,7 +569,8 @@ fun HomeScreen(
                     app.queue.clear()
                     offerUndo("Cleared Up next") { app.queue.replace(was + app.queue.ids.value) }
                 },
-                onRemove = { app.queue.remove(it) },
+                onRemove = { removeQueued(it) },
+                onPlayNext = { app.queue.playNext(it) },
                 onMore = { actionsInPlaylist = false; actionsFor = it },
                 onMove = { id, before ->
                     val q = app.queue.ids.value
@@ -585,7 +591,7 @@ fun HomeScreen(
             if (browsing && fresh.isNotEmpty()) {
                 item("feed-label") { SectionHeader("New from your feeds", fresh.size, always = true, limit = 3) { page = "feeds" } }
                 items(fresh.take(3), key = { "fd" + it.item.link }) { f ->
-                    FeedRow(f, { openFeedItem(f.item.link) }, { app.feeds.hide(f.item.link) }, loading = f.item.link in feedLoading, onHold = { postFor = f to true })
+                    FeedRow(f, { openFeedItem(f.item.link) }, { hidePost(f.item.link) }, loading = f.item.link in feedLoading, onHold = { postFor = f to true })
                 }
             } else if (browsing && feedState.feeds.isNotEmpty()) {
                 // Nothing new, but the feeds you follow are still one tap away, to read old posts or stop one.
@@ -629,7 +635,7 @@ fun HomeScreen(
                     }
                     if (fresh.isNotEmpty()) item("feeds-new") { SectionHeader("New posts", fresh.size, limit = Int.MAX_VALUE) {} }
                     items(fresh, key = { "fp" + it.item.link }) { f ->
-                        FeedRow(f, { openFeedItem(f.item.link) }, { app.feeds.hide(f.item.link) }, loading = f.item.link in feedLoading, onHold = { postFor = f to true })
+                        FeedRow(f, { openFeedItem(f.item.link) }, { hidePost(f.item.link) }, loading = f.item.link in feedLoading, onHold = { postFor = f to true })
                     }
                 } else {
                     val list = (if (page == "resume") resumeAll else pinned).filter { it.matchesQuery(query) }
@@ -787,7 +793,7 @@ fun HomeScreen(
         postFor?.let { (f, isNew) ->
             FeedPostSheet(
                 f, onDismiss = { postFor = null }, onOpen = { openFeedItem(f.item.link) },
-                onHide = if (isNew) ({ app.feeds.hide(f.item.link) }) else null,
+                onHide = if (isNew) ({ hidePost(f.item.link) }) else null,
             )
         }
         followedFor?.let { url ->
@@ -872,11 +878,17 @@ fun HomeScreen(
             listen = listen,
             onSearch = { searchOpen = true },
             tabs = if (tabbed) ({
-                BottomTabs(visibleTabs, tab.takeIf { it in visibleTabs } ?: visibleTabs.first(), queue.count { it != nowId }, dueCount) { id ->
+                BottomTabs(
+                    visibleTabs, tab.takeIf { it in visibleTabs } ?: visibleTabs.first(), queue.count { it != nowId }, dueCount,
+                    // The tab you are on, tapped again: out of an inner page first, then up to the top.
+                    onReselect = { id ->
+                        if (id == "review") nav.openReview()
+                        else if (page != null || (id == "library" && lib.deep)) { page = null; lib.group.value = null; lib.path.value = "" }
+                        else scope.launch { listState.glideToTop(still) }
+                    },
+                ) { id ->
                     if (id == "review") nav.openReview()
                     else if (tab != id) tab = id
-                    else if (page != null || (id == "library" && lib.deep)) { page = null; lib.group.value = null; lib.path.value = "" }
-                    else scope.launch { listState.animateScrollToItem(0) }
                 }
             }) else null,
         )
@@ -899,14 +911,11 @@ fun HomeScreen(
  */
 @Composable
 internal fun VideoRow(v: Article, onMore: (String) -> Unit, onLongPress: (String) -> Unit = onMore, picked: Boolean? = null, progress: Float? = null, folder: String = "", onClick: () -> Unit) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth()
             .then(if (picked == true) Modifier.background(selectedFill()) else Modifier)
-            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = {
-                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongPress(v.meta.id)
-            }, onClick = onClick)
+            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = { onLongPress(v.meta.id) }, onClick = onClick)
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -980,12 +989,9 @@ internal fun EmptyShelf() {
 /** One video as a card. Every sideways row uses it, so everything is one size. */
 @Composable
 internal fun VideoCard(v: Article, onMore: (String) -> Unit, pinned: Boolean = false, showProgress: Boolean = false, onClick: () -> Unit) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
     Column(
-        Modifier.width(168.dp).springPress(source).combinedClickable(source, null, onLongClick = {
-            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onMore(v.meta.id)
-        }, onClick = onClick),
+        Modifier.width(168.dp).springPress(source).combinedClickable(source, null, onLongClick = { onMore(v.meta.id) }, onClick = onClick),
     ) {
         Box {
             ArticleThumb(
@@ -1018,13 +1024,13 @@ internal fun VideoCard(v: Article, onMore: (String) -> Unit, pinned: Boolean = f
  * top of the page is left for the page's name.
  */
 @Composable
-private fun BottomTabs(ids: List<String>, selected: String, queueCount: Int, reviewCount: Int, onSelect: (String) -> Unit) =
+private fun BottomTabs(ids: List<String>, selected: String, queueCount: Int, reviewCount: Int, onReselect: (String) -> Unit, onSelect: (String) -> Unit) =
     FloatingTabs(
         ids.map { id ->
             val n = if (id == "review") reviewCount else 0
             TabItem(id, HomeTabs.getValue(id), tabIcon(id), n.takeIf { it > 0 }?.toString())
         },
-        selected, onSelect,
+        selected, onSelect, onReselect = onReselect,
     )
 
 private fun tabIcon(id: String) = when (id) {
@@ -1033,18 +1039,6 @@ private fun tabIcon(id: String) = when (id) {
     "books" -> Icons.AutoMirrored.Rounded.MenuBook
     else -> Icons.Rounded.AutoStories
 }
-
-/**
- * Swipe a row right to mark it done (or not done), left to pin it (or unpin it). One action each way,
- * only past a clear line, never from a tap or a quick flick: see [app.obsi.core.ui.SwipeRow].
- */
-@Composable
-internal fun SwipeDone(done: Boolean, onToggle: () -> Unit, pinned: Boolean, onPin: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) =
-    app.obsi.core.ui.SwipeRow(
-        start = app.obsi.core.ui.SwipeAction(if (done) "Not done" else "Done", Icons.Rounded.Check, onToggle),
-        end = app.obsi.core.ui.SwipeAction(if (pinned) "Unpin" else "Pin", Icons.Rounded.PushPin, onPin),
-        enabled = enabled, content = content,
-    )
 
 /** A section title with a See all button that opens that section on its own page. */
 @Composable

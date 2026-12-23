@@ -37,14 +37,16 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val app = application as ObsiReadApp
         // A restart (like a turn of the phone) must not send the same link again.
-        if (savedInstanceState == null) { incoming = linkFrom(intent); textFrom(app, intent) }
+        // A .obsi file: read off the main thread (it may carry a whole book), then its item opens. Nothing else here.
+        val obsi = savedInstanceState == null && openObsi(intent)
+        if (savedInstanceState == null && !obsi) { incoming = linkFrom(intent); textFrom(app, intent) }
         // Opened only to pass a link on: step out of the way.
         if (routedAway) { finish(); return }
         openFrom(intent)
         WidgetActions.take(intent)
         // A PDF shared from Files or any other app: read it, then open it.
-        if (savedInstanceState == null) fileFrom(intent)?.let { if (takeFile(app, intent, it)) { finish(); return } }
-        if (savedInstanceState == null) filesFrom(intent).takeIf { it.isNotEmpty() }?.let { addDocs(app, it) }
+        if (savedInstanceState == null && !obsi) fileFrom(intent)?.let { if (takeFile(app, intent, it)) { finish(); return } }
+        if (savedInstanceState == null && !obsi) filesFrom(intent).takeIf { it.isNotEmpty() }?.let { addDocs(app, it) }
         if (intent?.getBooleanExtra(ReviewReminder.EXTRA_REVIEW, false) == true) app.openReview.value = true
         setContent {
             // Settings › Private: the whole-app lock, when it is on, and the lock setup for a first "Make private".
@@ -65,6 +67,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (openObsi(intent)) return
         if (intent.getBooleanExtra(ReviewReminder.EXTRA_REVIEW, false)) (application as ObsiReadApp).openReview.value = true
         linkFrom(intent)?.let { incoming = it }
         textFrom(application as ObsiReadApp, intent)
@@ -72,6 +75,23 @@ class MainActivity : ComponentActivity() {
         WidgetActions.take(intent)
         fileFrom(intent)?.let { takeFile(application as ObsiReadApp, intent, it) }
         filesFrom(intent).takeIf { it.isNotEmpty() }?.let { addDocs(application as ObsiReadApp, it) }
+    }
+
+    /**
+     * Opens the `.obsi` file in [intent], if it is one, and says so. It is read on a thread of its own with a looper,
+     * so a book inside never holds up the screen and the file's own notes ("Opened in ObsiTube") still show.
+     */
+    private fun openObsi(intent: Intent?): Boolean {
+        if (!app.obsi.core.export.ObsiFile.isObsi(this, intent)) return false
+        val ctx = applicationContext
+        val thread = android.os.HandlerThread("obsi-open").apply { start() }
+        val handler = android.os.Handler(thread.looper)
+        handler.post {
+            runCatching { app.obsi.core.export.ObsiFile.open(ctx, intent) }
+            // Kept a little longer, so a note shown from it has its looper.
+            handler.postDelayed({ thread.quitSafely() }, 10_000)
+        }
+        return true
     }
 
     /** The files of a share of several at once (SEND_MULTIPLE). Empty for anything else. */

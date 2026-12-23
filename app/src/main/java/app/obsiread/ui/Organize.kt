@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.IosShare
+import app.obsi.core.export.ExportPanel as SaveSharePanel
 import app.obsi.core.speech.ReadAloud
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInNew
@@ -245,7 +246,7 @@ fun VideoActionsSheet(
             if (book && inLib) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionTile(Icons.Rounded.CheckCircle, if (v.done) "Done" else "Mark as done", v.done, Modifier.weight(1f)) { app.setDone(videoId, !v.done) }
                 ActionTile(Icons.Rounded.DriveFileMove, v.meta.shelf.substringAfterLast('/').ifBlank { "Folder" }, v.meta.shelf.isNotBlank(), Modifier.weight(1f)) { go("move") }
-                ActionTile(Icons.Rounded.IosShare, "Export", false, Modifier.weight(1f)) { go("export") }
+                ActionTile(Icons.Rounded.IosShare, "Save and share", false, Modifier.weight(1f)) { go("save") }
             } else Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Up next is read aloud, one after another. Listen next and Add to Up next side by side, like a
                 // music app; each says so in a small notice with Undo.
@@ -288,6 +289,10 @@ fun VideoActionsSheet(
                         }
                         onDismiss()
                     }
+                    RowDivider()
+                }
+                if (inLib && !book) {
+                    ListRow(Icons.Rounded.IosShare, "Save and share…", subtitle = "PDF, e-book, Markdown, Obsidian and more") { go("save") }
                     RowDivider()
                 }
                 ListRow(Icons.Rounded.MoreHoriz, "More") { go("more") }
@@ -337,13 +342,6 @@ fun VideoActionsSheet(
                 if (inLib) {
                     if (any) RowDivider(); ListRow(Icons.Rounded.Edit, "Edit details") { go(if (book) "edit" else "edit-article") }; any = true
                 }
-                if (inLib && !book && v.highlights.isNotEmpty()) {
-                    if (any) RowDivider(); ListRow(Icons.Rounded.IosShare, "Export highlights") { go("export") }; any = true
-                }
-                // A PDF or other file kept on this phone can go out as it came in.
-                if (inLib && !book && v.meta.doc) {
-                    if (any) RowDivider(); ListRow(Icons.Rounded.IosShare, "Export the file") { go("export-file") }; any = true
-                }
                 // Audio to listen with no internet. Only for a voice that needs the internet.
                 val listen = remember { ReadAloud.get(ctx) }
                 val keeps by listen.keeps.collectAsState()
@@ -390,31 +388,11 @@ fun VideoActionsSheet(
             onBack = { back() },
         ) { onDismiss(); app.removeVideo(videoId) }
         else androidx.compose.runtime.LaunchedEffect(page) { step = null }
-        // A book: the book itself, and its highlights when it has some.
-        "export", "export-file" -> if (page == "export" && !book) ExportPanel(
-            "Export highlights",
-            listOf(ExportChoice("one", v.meta.title, v.meta.title, count = v.highlights.size, highlights = { listOf(app.exportSource(v)) })),
-            onDone = { back() }, onBack = { back() },
-        ) else {
-            val file = remember(videoId) { DocStore.file(ctx, videoId) }
-            val ext = v.meta.docExt.ifBlank { file?.extension.orEmpty() }
-            FileExportPanel(
-                if (book) "Export the book" else "Export the file",
-                file, FileExport.name(v.meta.title, ext), FileExport.mime(ext),
-                onDone = { back() }, onBack = { back() },
-                label = if (book) "The book (${ext.uppercase()})" else "The file (${ext.uppercase()})",
-            ) {
-                if (book && v.highlights.isNotEmpty()) {
-                    Text("Highlights", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
-                    GroupCard { ListRow(Icons.Rounded.IosShare, "Export highlights", subtitle = "${v.highlights.size} highlights") { step = "export-hl" } }
-                }
-            }
+        // Save and share: the whole text in every format, highlights only, the original file, a .obsi file, a note.
+        "save" -> {
+            val options = remember(videoId) { ReadShare.options(app, v) }
+            SaveSharePanel(v.meta.title, options, onBack = { back() })
         }
-        "export-hl" -> ExportPanel(
-            "Export highlights",
-            listOf(ExportChoice("one", v.meta.title, v.meta.title, count = v.highlights.size, highlights = { listOf(app.exportSource(v)) })),
-            onDone = { step = null }, onBack = { step = "export" },
-        )
         "rename" -> TextStep("Change the name", v.meta.title, "A name you will know", onBack = { back() }) { name ->
             app.library.edit(videoId) { it.copy(meta = it.meta.copy(title = name)) }; back()
         }
@@ -885,11 +863,13 @@ internal fun Modifier.androidxAspect(): Modifier = this.aspectRatio(16 / 9f)
 /**
  * Up next: articles read aloud one after another. When one ends it leaves the list and the next starts.
  * [nowId] is the article being read aloud now. [onMove] puts one just before another, or at the end for null.
+ * Swipe a row right to hear it next ([onPlayNext]), left to take it out ([onRemove]); both are in its actions too.
  */
 fun LazyListScope.queueTab(
     queue: List<String>, videos: Map<String, Article>, nowId: String?, playing: Boolean, onOpenVideo: (String) -> Unit,
     onPlay: (String) -> Unit, onToggle: () -> Unit, onClear: () -> Unit, onRemove: (String) -> Unit, onMore: (String) -> Unit,
     onMove: (id: String, before: String?) -> Unit = { _, _ -> },
+    onPlayNext: ((String) -> Unit)? = null,
 ) {
     val now = nowId?.let { videos[it] }
     if (now != null) {
@@ -926,16 +906,25 @@ fun LazyListScope.queueTab(
         }
     }
     items(rows, key = { "q" + it.meta.id }) { v ->
-        androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { QueueRow(v, onClick = { onOpenVideo(v.meta.id) }, onLongClick = { onMore(v.meta.id) }, trailing = {
-            IconButton(onClick = { onPlay(v.meta.id) }) { Icon(Icons.Rounded.PlayArrow, "Listen now") }
-            QueueRowMenu(
-                first = rows.firstOrNull()?.meta?.id == v.meta.id, last = rows.lastOrNull()?.meta?.id == v.meta.id,
-                onTop = { rows.firstOrNull()?.let { onMove(v.meta.id, it.meta.id) } },
-                onUp = { rows.getOrNull(rows.indexOfFirst { it.meta.id == v.meta.id } - 1)?.let { onMove(v.meta.id, it.meta.id) } },
-                onBottom = { onMove(v.meta.id, null) },
-                onRemove = { onRemove(v.meta.id) },
-            )
-        }) }
+        val first = rows.firstOrNull()?.meta?.id == v.meta.id
+        androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) {
+            SwipeRow(
+                // The first one is next already.
+                start = onPlayNext?.takeIf { !first }?.let { go -> SwipeAction("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { go(v.meta.id) } },
+                end = SwipeAction("Remove", Icons.Rounded.Close) { onRemove(v.meta.id) },
+            ) {
+                QueueRow(v, onClick = { onOpenVideo(v.meta.id) }, onLongClick = { onMore(v.meta.id) }, trailing = {
+                    IconButton(onClick = { onPlay(v.meta.id) }) { Icon(Icons.Rounded.PlayArrow, "Listen now") }
+                    QueueRowMenu(
+                        first = first, last = rows.lastOrNull()?.meta?.id == v.meta.id,
+                        onTop = { rows.firstOrNull()?.let { onMove(v.meta.id, it.meta.id) } },
+                        onUp = { rows.getOrNull(rows.indexOfFirst { it.meta.id == v.meta.id } - 1)?.let { onMove(v.meta.id, it.meta.id) } },
+                        onBottom = { onMove(v.meta.id, null) },
+                        onRemove = { onRemove(v.meta.id) },
+                    )
+                })
+            }
+        }
     }
 }
 
@@ -956,11 +945,8 @@ private fun QueueRowMenu(first: Boolean, last: Boolean, onTop: () -> Unit, onUp:
 
 @Composable
 fun QueueRow(v: Article, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongClick?.let { go ->
-            { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); go() }
-        }, onClick = onClick).padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongClick, onClick = onClick).padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ArticleThumb(
