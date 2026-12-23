@@ -37,6 +37,20 @@ class FeedSaveTest {
         assertEquals(10, FeedStore.toSave(s, emptySet()).size)
     }
 
+    @Test fun aPostInTwoFeedsIsSavedByTheOneThatSaves() {
+        // The same post in a plain feed (listed first, newer copy) and in the auto-saving one: it is still saved,
+        // and Home shows it once.
+        val post = FeedItem("The same long post title here", "https://a.test/post", published = 5)
+        val s = FeedState(listOf(
+            Feed("https://b.test/feed", "B", items = listOf(post.copy(published = 6))),
+            Feed("https://a.test/feed", "A", items = listOf(post), autoSave = true),
+        ))
+        val got = FeedStore.toSave(s, emptySet())
+        assertEquals(listOf("https://a.test/feed"), got.map { it.feed.url })
+        assertEquals(listOf("B"), got.single().alsoIn)
+        assertEquals(1, FeedStore.fresh(s, emptySet()).size)
+    }
+
     @Test fun theFeedLineSaysItSaves() {
         assertEquals("saves new posts", followedLine(Feed("https://a.test/feed", "A", autoSave = true)))
     }

@@ -1,5 +1,6 @@
 package app.obsiread
 
+import app.obsi.core.nfc.NfcScreens
 import app.obsi.core.lock.withoutPrivate
 import app.obsi.core.widget.ContinueText
 import app.obsi.core.widget.WidgetSource
@@ -7,6 +8,7 @@ import app.obsi.core.widget.widgetDeck
 
 import app.obsi.core.*
 import app.obsi.core.data.*
+import app.obsiread.data.QueueBack
 import app.obsi.core.obsidian.*
 import app.obsi.core.ui.*
 import app.obsi.core.update.*
@@ -173,6 +175,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         app.obsi.core.ObsiStart.onCreate(this)
         // A .obsi file sent by a friend (or yourself): the article or book comes in with its highlights, at its place.
         ObsiOpen.register(this)
+        // NFC tags: the screens a tag can open here.
+        NfcScreens.offer("highlights" to "Highlights", "stats" to "Stats", "review" to "Review", "listen" to "Listen settings")
         showBookWork()
         // Notes list the words saved from each article, under its highlights.
         app.obsiread.obsidian.NoteBuilder.vocab = { app.obsi.core.data.Vocabulary.get(this).everything() }
@@ -1245,12 +1249,20 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     fun setDoneWithUndo(ids: Collection<String>, done: Boolean): (() -> Unit)? {
         val before = ids.toSet().mapNotNull { library.get(it) }.associate { it.meta.id to it.doneAt }
         if (before.isEmpty()) return null
-        val lists = playlists.all.value.map { p -> p.id to p.videoIds.filter { it in before } }.filter { it.second.isNotEmpty() }
+        // Each list's own places, so Undo puts an article back where it was, not at the end.
+        val lists = playlists.all.value.map { p -> p.id to p.videoIds.withIndex().filter { it.value in before }.map { it.index to it.value } }.filter { it.second.isNotEmpty() }
         val queued = queue.ids.value.withIndex().filter { it.value in before }.map { it.index to it.value }
+        // Finishing counts in today's activity; Undo takes back what this counted.
+        val counted = if (done) before.count { it.value <= 0L } else 0
         setDone(before.keys, done)
         return {
             library.editMany(before.keys) { a -> a.copy(doneAt = before[a.meta.id] ?: a.doneAt) }
-            lists.forEach { (pid, vids) -> vids.forEach { v -> if (playlists.get(pid)?.videoIds?.contains(v) == false) playlists.addVideo(pid, v) } }
+            if (counted > 0) Activity.log(this).unfinished(counted)
+            lists.forEach { (pid, was) ->
+                val now = playlists.get(pid)?.videoIds ?: return@forEach
+                val back = QueueBack.putBack(now, was, null)
+                if (back != now) playlists.setVideos(pid, back)
+            }
             if (queued.isNotEmpty()) {
                 val playing = app.obsi.core.speech.ReadAloud.get(this).current?.id
                 queue.replace(app.obsiread.data.QueueBack.putBack(queue.ids.value, queued, playing))

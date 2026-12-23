@@ -26,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,10 @@ import app.obsi.core.ui.notPrivate
 import app.obsi.core.ui.reduceMotion
 import app.obsiread.data.Again
 import app.obsiread.data.Place
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 
 /**
  * One old highlight from something you finished, to read again: Got it or Fuzzy, and a tap opens the book or
@@ -58,7 +63,17 @@ fun AgainCard(onOpen: (String, Highlight) -> Unit, onAnswered: (String, () -> Un
     val state by remember { Again.state(ctx) }.collectAsState()
     val still = reduceMotion()
     val names = LocalSettings.current.colourNames
-    val day = Again.dayOf(System.currentTimeMillis())
+    // Today, looked at again when the screen comes back and once a minute while it shows: a card left open past
+    // midnight moves on to the new day's picks.
+    val owner = LocalLifecycleOwner.current
+    val day by produceState(Again.dayOf(System.currentTimeMillis()), owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = Again.dayOf(System.currentTimeMillis())
+                delay(60_000L)
+            }
+        }
+    }
     // notPrivate reads the private marks as Compose state, so it runs here and not inside remember.
     val open = articles.filter { it.done }.notPrivate("article") { it.meta.id }
     val picks = remember(open, cards, state, day) {
@@ -83,6 +98,8 @@ fun AgainCard(onOpen: (String, Highlight) -> Unit, onAnswered: (String, () -> Un
         label = "again",
     ) { p ->
         val h = p.highlight
+        // This card's own article: the outgoing card keeps its title while the next one slides in.
+        val shownItem = articles.firstOrNull { it.meta.id == p.itemId } ?: item
         val tone = Color(HighlightColors.getOrNull(h.color)?.ui ?: HighlightColors[0].ui)
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(scheme.surfaceContainer)
@@ -104,8 +121,8 @@ fun AgainCard(onOpen: (String, Highlight) -> Unit, onAnswered: (String, () -> Un
                     Text(
                         listOfNotNull(
                             ColourNames.own(names, h.color),
-                            item.meta.title.trim().takeIf { it.isNotEmpty() },
-                            Place.label(h.startSec, item.meta.words).takeIf { it.isNotBlank() },
+                            shownItem.meta.title.trim().takeIf { it.isNotEmpty() },
+                            Place.label(h.startSec, shownItem.meta.words).takeIf { it.isNotBlank() },
                         ).joinToString(" · "),
                         Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,

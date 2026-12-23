@@ -114,6 +114,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import app.obsi.core.speech.ReadAloud
@@ -150,6 +151,8 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 
 @Composable
@@ -186,18 +189,30 @@ fun HomeScreen(
     // New posts from the sites you follow.
     val feedState by app.feeds.state.collectAsState()
     // A post saved from a feed but not read yet stands in under its own id: it is not new any more either.
-    val fresh = remember(feedState, allVideos) { FeedStore.fresh(feedState, allVideos.mapTo(HashSet()) { it.meta.id.removePrefix(Waiting.PREFIX) }) }
     // After time away (more new posts than anyone reads), the ones you are most likely to read come first: ranked
     // by what you saved, read and hid from each feed before, and by the words of what you read. No AI.
     var showAllNew by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    val catchingUp = fresh.size > FeedSmarts.CATCH_UP_AT && !showAllNew
-    val shownNew = remember(fresh, catchingUp) {
-        if (!catchingUp) fresh else {
-            val past = allVideos.filter { !it.meta.isBook && it.meta.url.isNotBlank() }
-                .map { FeedSmarts.Past(it.meta.url, it.meta.title, it.done || it.readMs > 120_000L) }
-            FeedSmarts.catchUp(fresh, FeedSmarts.tastes(feedState, past), FeedSmarts.topics(past))
+    // The library changes every few seconds while listening (its read time); new posts only care which ids are in
+    // it and what was read. So they are worked out again only when that changes, and off the main thread.
+    val librarySig = remember(allVideos) { feedSig(allVideos) }
+    val feedView by produceState(NewPosts(), feedState, librarySig, showAllNew) {
+        val vids = allVideos
+        val fs = feedState
+        val all = showAllNew
+        value = withContext(Dispatchers.Default) {
+            val fresh = FeedStore.fresh(fs, vids.mapTo(HashSet()) { it.meta.id.removePrefix(Waiting.PREFIX) })
+            val catchingUp = fresh.size > FeedSmarts.CATCH_UP_AT && !all
+            val shown = if (!catchingUp) fresh else {
+                val past = vids.filter { !it.meta.isBook && it.meta.url.isNotBlank() }
+                    .map { FeedSmarts.Past(it.meta.url, it.meta.title, it.done || it.readMs > 120_000L) }
+                FeedSmarts.catchUp(fresh, FeedSmarts.tastes(fs, past), FeedSmarts.topics(past))
+            }
+            NewPosts(fresh, shown, catchingUp)
         }
     }
+    val fresh = feedView.fresh
+    val catchingUp = feedView.catchingUp
+    val shownNew = feedView.shown
     // The app's own scope, so leaving Home does not stop a check half way. The store runs one check at a time.
     LaunchedEffect(Unit) {
         app.appScope.launch {
@@ -1227,4 +1242,18 @@ internal object HomePlaces {
     fun pack(index: Int, offset: Int): Long = (index.toLong() shl 32) or (offset.toLong() and 0xFFFFFFFFL)
     fun index(packed: Long): Int = (packed ushr 32).toInt().coerceAtLeast(0)
     fun offset(packed: Long): Int = packed.toInt().coerceAtLeast(0)
+}
+
+/** Home's new posts: all of them, the ones shown (the best first after time away), and whether it is catching up. */
+private data class NewPosts(val fresh: List<FreshItem> = emptyList(), val shown: List<FreshItem> = emptyList(), val catchingUp: Boolean = false)
+
+/** What of the library decides new posts: which ids are in it and which were read. Read time alone changes nothing. */
+private fun feedSig(all: List<Article>): Int {
+    var h = all.size
+    for (a in all) {
+        h = 31 * h + a.meta.id.hashCode()
+        h = 31 * h + a.meta.url.hashCode()
+        h = 31 * h + if (a.done || a.readMs > 120_000L) 1 else 0
+    }
+    return h
 }

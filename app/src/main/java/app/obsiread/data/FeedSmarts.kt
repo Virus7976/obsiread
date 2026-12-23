@@ -45,10 +45,11 @@ object FeedSmarts {
     /**
      * The same post in several feeds, once: by its link, or by a long title within a few days. [items] come in
      * the order to show them; each copy past the first is folded into the first's [FreshItem.alsoIn]. When
-     * [gone] is true of any copy (you hid it, or it is in the library), no copy shows.
+     * [gone] is true of any copy (you hid it, or it is in the library), no copy shows. A later copy that [prefer]
+     * picks stands for the group instead of an earlier one it does not (the auto-saving feed's copy, for saving).
      */
-    fun dedupe(items: List<FreshItem>, gone: (FreshItem) -> Boolean = { false }): List<FreshItem> {
-        class Group(val first: FreshItem) { val also = LinkedHashSet<String>(); var dead = false }
+    fun dedupe(items: List<FreshItem>, gone: (FreshItem) -> Boolean = { false }, prefer: (FreshItem) -> Boolean = { false }): List<FreshItem> {
+        class Group(var first: FreshItem) { val also = LinkedHashSet<String>(); var dead = false }
         val groups = ArrayList<Group>()
         val byLink = HashMap<String, Group>()
         val byTitle = HashMap<String, Group>()
@@ -69,7 +70,13 @@ object FeedSmarts {
                 if (tk != null) byTitle.putIfAbsent(tk, n)
             } else {
                 if (gone(it)) g.dead = true
-                if (it.feed.url != g.first.feed.url) g.also += it.feed.title.ifBlank { it.feed.url }
+                if (prefer(it) && !prefer(g.first)) {
+                    // This copy stands for the post now; the one before becomes an "also in".
+                    val was = g.first
+                    g.first = it
+                    g.also -= it.feed.title.ifBlank { it.feed.url }
+                    if (was.feed.url != it.feed.url) g.also += was.feed.title.ifBlank { was.feed.url }
+                } else if (it.feed.url != g.first.feed.url) g.also += it.feed.title.ifBlank { it.feed.url }
                 byLink.putIfAbsent(lk, g)
             }
         }

@@ -2,6 +2,7 @@ package app.obsiread.ui
 
 import app.obsi.core.lock.PrivateUi
 import app.obsi.core.widget.WidgetActions
+import app.obsi.core.nfc.NfcScreens
 
 import app.obsiread.web.WebReader
 import app.obsiread.web.WebWords
@@ -236,6 +237,18 @@ fun AppRoot(app: ObsiReadApp, incomingLink: String?, onLinkConsumed: () -> Unit)
             val wantReview by app.openReview.collectAsState()
             androidx.compose.runtime.LaunchedEffect(wantReview) {
                 if (wantReview) { app.openReview.value = false; nav.openReview() }
+            }
+            // An NFC tag asked for one of ObsiRead's screens.
+            val nfcAsk by NfcScreens.ask.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(nfcAsk) {
+                val k = nfcAsk ?: return@LaunchedEffect
+                NfcScreens.ask.value = null
+                when (k) {
+                    "highlights" -> nav.openHighlights()
+                    "stats" -> nav.openStats()
+                    "review" -> nav.openReview()
+                    "listen" -> { if (stack.last() != Screen.Listen) stack.add(Screen.Listen) }
+                }
             }
             val spring = LocalSpring.current
 

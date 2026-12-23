@@ -440,19 +440,20 @@ class FeedStore(context: Context) : JsonFileStore<FeedState>(File(context.filesD
 
         /** New posts of the feeds that save them by themselves, at most [perFeed] from each. */
         fun toSave(s: FeedState, inLibrary: Set<String>, perFeed: Int = 10): List<FreshItem> =
-            fresh(s, inLibrary).filter { it.feed.autoSave }.groupBy { it.feed.url }.values.flatMap { it.take(perFeed) }
+            // A post in two feeds is saved by the auto-saving one, even when the other's copy came first.
+            fresh(s, inLibrary, prefer = { it.feed.autoSave }).filter { it.feed.autoSave }.groupBy { it.feed.url }.values.flatMap { it.take(perFeed) }
 
         /**
          * New posts from every feed: not hidden, not muted, and not in the library yet. Newest first. The same
          * post in two feeds (the same link, or the same long title a few days apart) shows once, and when any
          * copy of it was hidden or saved, none shows.
          */
-        fun fresh(s: FeedState, inLibrary: Set<String>): List<FreshItem> {
+        fun fresh(s: FeedState, inLibrary: Set<String>, prefer: (FreshItem) -> Boolean = { false }): List<FreshItem> {
             val hidden = s.hidden.toSet()
             val all = s.feeds.flatMap { f -> val seen = f.seen.toSet(); f.items.filter { it.link !in seen }.map { FreshItem(it, f) } }
                 .sortedByDescending { it.item.published }
             val gone: (FreshItem) -> Boolean = { it.item.link in hidden || Clipper.idFor(it.item.link) in inLibrary }
-            return FeedSmarts.dedupe(all, gone).filterNot { FeedSmarts.isMuted(it, s.mutes) }
+            return FeedSmarts.dedupe(all, gone, prefer).filterNot { FeedSmarts.isMuted(it, s.mutes) }
         }
     }
 }
