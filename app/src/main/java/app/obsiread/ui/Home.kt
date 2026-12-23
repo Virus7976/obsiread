@@ -138,6 +138,10 @@ import app.obsiread.data.Article
 import app.obsiread.UNDO_MS
 import app.obsiread.data.FeedStore
 import app.obsiread.data.FreshItem
+import app.obsiread.data.FeedSmarts
+import app.obsi.core.ui.ListKey
+import app.obsi.core.ui.ListShortcutKeys
+import app.obsi.core.ui.ListShortcuts
 import app.obsiread.data.QueueBack
 import app.obsiread.data.SavedImport
 import app.obsiread.data.Waiting
@@ -183,6 +187,17 @@ fun HomeScreen(
     val feedState by app.feeds.state.collectAsState()
     // A post saved from a feed but not read yet stands in under its own id: it is not new any more either.
     val fresh = remember(feedState, allVideos) { FeedStore.fresh(feedState, allVideos.mapTo(HashSet()) { it.meta.id.removePrefix(Waiting.PREFIX) }) }
+    // After time away (more new posts than anyone reads), the ones you are most likely to read come first: ranked
+    // by what you saved, read and hid from each feed before, and by the words of what you read. No AI.
+    var showAllNew by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val catchingUp = fresh.size > FeedSmarts.CATCH_UP_AT && !showAllNew
+    val shownNew = remember(fresh, catchingUp) {
+        if (!catchingUp) fresh else {
+            val past = allVideos.filter { !it.meta.isBook && it.meta.url.isNotBlank() }
+                .map { FeedSmarts.Past(it.meta.url, it.meta.title, it.done || it.readMs > 120_000L) }
+            FeedSmarts.catchUp(fresh, FeedSmarts.tastes(feedState, past), FeedSmarts.topics(past))
+        }
+    }
     // The app's own scope, so leaving Home does not stop a check half way. The store runs one check at a time.
     LaunchedEffect(Unit) {
         app.appScope.launch {
@@ -196,6 +211,8 @@ fun HomeScreen(
     /** The Add button, so the add sheets grow out of it. */
     val addOrigin = rememberSheetOrigin()
     var searchOpen by remember { mutableStateOf(false) }
+    /** Words search opens with: the last search, after a hold on the search button. */
+    var searchStart by remember { mutableStateOf("") }
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var actionsMeta by remember { mutableStateOf<ArticleMeta?>(null) }
     var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -300,6 +317,16 @@ fun HomeScreen(
     }
     // Feeds: the followed feed open on its own page.
     var feedUrl by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    // The one followed feed's posts, newest first, as its page lists them.
+    val feedPosts = remember(feedState, feedUrl, page) {
+        if (page != "feed") emptyList()
+        else feedState.feeds.firstOrNull { it.url == feedUrl }?.let { f -> f.items.sortedByDescending { it.published }.map { FreshItem(it, f) } }.orEmpty()
+    }
+    // A hardware keyboard walks the feed lists: J and K move a soft fill, S saves, X hides, Enter reads.
+    var keyIdx by remember { mutableStateOf(-1) }
+    val keyList: List<FreshItem> = when (page) { "feeds" -> shownNew; "feed" -> feedPosts; else -> emptyList() }
+    OnChanged("$page|$feedUrl|$tab") { keyIdx = -1 }
+    var keysHelp by remember { mutableStateOf(false) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     // Every tab, page and folder keeps its own place: going to Books and back to Library lands where you were,
     // not at the top. A search always starts at the top and is not remembered.
@@ -362,6 +389,15 @@ fun HomeScreen(
     fun hidePost(link: String) {
         app.feeds.hide(link)
         offerUndo("Post hidden") { app.feeds.unhide(link) }
+    }
+    // Muting from a post's hold sheet: says how many new posts it took away, with Undo.
+    var mutesOpen by remember { mutableStateOf(false) }
+    fun mutePosts(raw: String) {
+        val m = FeedSmarts.cleanMute(raw) ?: return
+        val n = FeedSmarts.muteCount(m, fresh)
+        if (!app.feeds.mute(m)) { app.say("Already muted."); return }
+        val hid = when (n) { 0 -> ""; 1 -> ". 1 post hidden"; else -> ". $n posts hidden" }
+        offerUndo("Muted ${FeedSmarts.muteLabel(m)}$hid") { app.feeds.unmute(m) }
     }
     // Taking one out of Up next, by a swipe or its menu: Undo puts back only that one, where it was.
     fun removeQueued(id: String) {
@@ -426,28 +462,82 @@ fun HomeScreen(
         bulkNotice(said(changing.size)) { app.library.editMany(changing) { a -> before[a.meta.id] ?: a } }
     }
 
+    // Pull down, or R on a keyboard: vault folders, updates, feeds and book folders are checked again.
+    fun refreshAll() {
+        if (refreshing) return
+        refreshing = true
+        settings.vaultFolders.keys.forEach { app.vaults.refresh(it, force = true) }
+        app.updates.check()
+        scope.launch {
+            // The spinner stays until the feeds and book folders are checked.
+            val failedFeeds = async { runCatching { app.feeds.check(0) }.getOrDefault(0) }
+            val books = async { runCatching { app.rescanBookFolders() }.getOrNull() }
+            val bad = failedFeeds.await()
+            app.appScope.launch { runCatching { SavedImport.saveFeedPosts(app) } }
+            val b = books.await()
+            refreshing = false
+            val said = listOfNotNull(
+                b?.takeIf { it.added > 0 || it.failed.isNotEmpty() }?.said(),
+                when (bad) { 0 -> null; 1 -> "1 feed could not be read."; else -> "$bad feeds could not be read." },
+            )
+            if (said.isNotEmpty()) snackbar.showSnackbar(said.joinToString(" "))
+        }
+    }
+
+    /** Brings the row a key moved to into view, a little below the top so the rows before it show too. */
+    fun showKeyRow(pos: Int) {
+        val prefix = if (page == "feed") "fi" else "fp"
+        val target = keyList.getOrNull(pos) ?: return
+        val info = listState.layoutInfo
+        val vis = info.visibleItemsInfo
+        val hit = vis.firstOrNull { it.key == prefix + target.item.link }
+        if (hit != null && hit.offset >= info.viewportStartOffset && hit.offset + hit.size <= info.viewportEndOffset) return
+        // The rows of the list are one after another, so any one on screen says where the rest are.
+        val anchor = vis.firstOrNull { (it.key as? String)?.startsWith(prefix) == true } ?: return
+        val anchorPos = keyList.indexOfFirst { prefix + it.item.link == anchor.key }
+        if (anchorPos < 0) return
+        val index = (anchor.index - anchorPos + pos - 2).coerceAtLeast(0)
+        scope.launch { if (still) listState.scrollToItem(index) else listState.animateScrollToItem(index) }
+    }
+    /** A key on a hardware keyboard, on Home. True when it did something here. */
+    fun homeKey(key: ListKey): Boolean {
+        // The last row was hidden or saved away: the fill stays on what is now the last.
+        if (keyIdx > keyList.lastIndex) keyIdx = keyList.lastIndex
+        val at = keyList.getOrNull(keyIdx)
+        when (key) {
+            ListKey.Down, ListKey.Up -> {
+                if (keyList.isEmpty()) return false
+                keyIdx = when {
+                    keyIdx !in keyList.indices -> 0
+                    key == ListKey.Down -> (keyIdx + 1).coerceAtMost(keyList.lastIndex)
+                    else -> (keyIdx - 1).coerceAtLeast(0)
+                }
+                showKeyRow(keyIdx)
+            }
+            ListKey.Open -> openFeedItem((at ?: return false).item.link)
+            ListKey.Save -> saveFeedPost(app, (at ?: return false).item.link)
+            // Only new posts hide. The next one takes the place, so X X X clears a run of them.
+            ListKey.Hide -> if (page == "feeds" && at != null) hidePost(at.item.link) else return false
+            ListKey.Actions -> postFor = (at ?: return false) to (page == "feeds")
+            ListKey.Search -> { searchStart = ""; searchOpen = true }
+            ListKey.Add -> if (showBooks) books.addOpen.value = true else { addInitial = null; addOpen = true }
+            ListKey.Refresh -> refreshAll()
+            ListKey.Help -> keysHelp = true
+            ListKey.Tab1, ListKey.Tab2, ListKey.Tab3, ListKey.Tab4, ListKey.Tab5 -> {
+                val id = visibleTabs.getOrNull(key.ordinal - ListKey.Tab1.ordinal) ?: return false
+                if (visibleTabs.size <= 1) return false
+                if (id == "review") nav.openReview() else { tab = id; page = null }
+            }
+        }
+        return true
+    }
+    // Hidden until needed: no button, the keys just work while a hardware keyboard is used, and ? lists them.
+    ListShortcutKeys(enabled = !lib.picking.value) { key -> homeKey(key) }
+
     Box(Modifier.fillMaxSize()) {
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(
             isRefreshing = refreshing,
-            onRefresh = {
-                refreshing = true
-                settings.vaultFolders.keys.forEach { app.vaults.refresh(it, force = true) }
-                app.updates.check()
-                scope.launch {
-                    // The spinner stays until the feeds and book folders are checked.
-                    val failedFeeds = async { runCatching { app.feeds.check(0) }.getOrDefault(0) }
-                    val books = async { runCatching { app.rescanBookFolders() }.getOrNull() }
-                    val bad = failedFeeds.await()
-                    app.appScope.launch { runCatching { SavedImport.saveFeedPosts(app) } }
-                    val b = books.await()
-                    refreshing = false
-                    val said = listOfNotNull(
-                        b?.takeIf { it.added > 0 || it.failed.isNotEmpty() }?.said(),
-                        when (bad) { 0 -> null; 1 -> "1 feed could not be read."; else -> "$bad feeds could not be read." },
-                    )
-                    if (said.isNotEmpty()) snackbar.showSnackbar(said.joinToString(" "))
-                }
-            },
+            onRefresh = { refreshAll() },
             state = pullState,
             indicator = { PixelIndicator(pullState, refreshing, settings.pixelChar) },
         ) {
@@ -508,7 +598,7 @@ fun HomeScreen(
                                 addOpen = true
                             }
                         }
-                        if (visibleTabs.size <= 1) RoundButton(Icons.Rounded.Search, "Search everything") { searchOpen = true }
+                        if (visibleTabs.size <= 1) RoundButton(Icons.Rounded.Search, "Search everything", onLongClick = { searchStart = settings.recentSearches.firstOrNull().orEmpty(); searchOpen = true }, onLongClickLabel = "Search again") { searchStart = ""; searchOpen = true }
                         // A ring while an update downloads, a dot when one is out or ready to install. Otherwise a ring
                         // while a long job runs, like linking past items: the update ring wins. The update sheet grows out of it.
                         val mark = rememberUpdateMark()
@@ -540,6 +630,13 @@ fun HomeScreen(
                         VideoRow(v, onMoreVideo, progress = readFraction(v)) { onOpen(v.meta.id) }
                     }
                 }
+            }
+            // A few old highlights a day from what you finished. Only there on days it has one.
+            if (browsing) item("again") {
+                AgainCard(
+                    onOpen = { id, h -> app.pendingSeek.value = id to h.startSec; onOpen(id) },
+                    onAnswered = { said, undo -> offerUndo(said, undo) },
+                )
             }
 
             // The search icon covers everything you saved. A box here is only for a long list of this one kind.
@@ -590,7 +687,7 @@ fun HomeScreen(
             }
             if (browsing && fresh.isNotEmpty()) {
                 item("feed-label") { SectionHeader("New from your feeds", fresh.size, always = true, limit = 3) { page = "feeds" } }
-                items(fresh.take(3), key = { "fd" + it.item.link }) { f ->
+                items(shownNew.take(3), key = { "fd" + it.item.link }) { f ->
                     FeedRow(f, { openFeedItem(f.item.link) }, { hidePost(f.item.link) }, loading = f.item.link in feedLoading, onHold = { postFor = f to true })
                 }
             } else if (browsing && feedState.feeds.isNotEmpty()) {
@@ -606,15 +703,21 @@ fun HomeScreen(
                 if (feed == null || feed.items.isEmpty()) item("feed-none") {
                     Text(if (feed == null) "You no longer follow this feed." else "No posts yet. Pull down to check again.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (feed != null) items(feed.items.sortedByDescending { it.published }, key = { "fi" + it.link }) { post ->
-                    val f = FreshItem(post, feed)
-                    FeedRow(f, { openFeedItem(post.link) }, null, loading = post.link in feedLoading, onHold = { postFor = f to false })
+                if (feed != null) items(feedPosts, key = { "fi" + it.item.link }) { f ->
+                    val post = f.item
+                    FeedRow(f, { openFeedItem(post.link) }, null, loading = post.link in feedLoading, onHold = { postFor = f to false },
+                        selected = keyList.getOrNull(keyIdx)?.item?.link == post.link)
                 }
             } else if (showLibrary && page != null) {
                 val pageTitle = when (page) { "feeds" -> "Feeds"; "resume" -> "Reading now"; else -> "Pinned" }
                 val pageCount = when (page) { "feeds" -> fresh.size; "resume" -> resumeAll.size; else -> pinned.size }
                 if (page == "feeds") item("page-head") {
-                    SheetHeader(pageTitle, if (pageCount > 0) "$pageCount new" else "Nothing new", onBack = { page = null }, modifier = Modifier.padding(end = 4.dp), trailing = {
+                    val feedsLine = when {
+                        pageCount == 0 -> "Nothing new"
+                        catchingUp -> "$pageCount new · best ${shownNew.size} first"
+                        else -> "$pageCount new"
+                    }
+                    SheetHeader(pageTitle, feedsLine, onBack = { page = null }, modifier = Modifier.padding(end = 4.dp), trailing = {
                         FeedsMenu(
                             canHide = fresh.isNotEmpty(),
                             onHideAll = {
@@ -622,6 +725,8 @@ fun HomeScreen(
                                 offerUndo("Hid every post") { app.feeds.unhideAll(before) }
                             },
                             onImport = { importOpml.launch(arrayOf("text/x-opml", "text/xml", "application/xml", "application/octet-stream", "text/plain")) },
+                            muted = feedState.mutes.size,
+                            onMutes = { mutesOpen = true },
                         )
                     })
                 } else item("page-head") { BackRow(pageTitle, { page = null }, "$pageCount") }
@@ -633,9 +738,23 @@ fun HomeScreen(
                     items(feedState.feeds, key = { "fl" + it.url }) { f ->
                         FollowedRow(f, onOpen = { feedUrl = f.url; page = "feed" }, onHold = { followedFor = f.url }, onUnfollow = { unfollow(f.url) })
                     }
-                    if (fresh.isNotEmpty()) item("feeds-new") { SectionHeader("New posts", fresh.size, limit = Int.MAX_VALUE) {} }
-                    items(fresh, key = { "fp" + it.item.link }) { f ->
-                        FeedRow(f, { openFeedItem(f.item.link) }, { hidePost(f.item.link) }, loading = f.item.link in feedLoading, onHold = { postFor = f to true })
+                    if (fresh.isNotEmpty()) item("feeds-new") {
+                        SectionHeader(if (catchingUp) "Best of what is new" else "New posts", fresh.size, limit = Int.MAX_VALUE) {}
+                    }
+                    items(shownNew, key = { "fp" + it.item.link }) { f ->
+                        FeedRow(f, { openFeedItem(f.item.link) }, { hidePost(f.item.link) }, loading = f.item.link in feedLoading, onHold = { postFor = f to true },
+                            selected = keyList.getOrNull(keyIdx)?.item?.link == f.item.link)
+                    }
+                    // After the best few: every post, or the rest put away in one go (with Undo).
+                    if (catchingUp) item("feeds-rest") {
+                        val rest = fresh.size - shownNew.size
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            androidx.compose.material3.TextButton(onClick = { showAllNew = true }) { Text("Show all ${fresh.size}") }
+                            androidx.compose.material3.TextButton(onClick = {
+                                val before = app.feeds.hideAllBut(shownNew.mapTo(HashSet()) { it.item.link })
+                                offerUndo(if (rest == 1) "Hid 1 post" else "Hid $rest posts") { app.feeds.unhideAll(before) }
+                            }) { Text(if (rest == 1) "Hide the other 1" else "Hide the other $rest") }
+                        }
                     }
                 } else {
                     val list = (if (page == "resume") resumeAll else pinned).filter { it.matchesQuery(query) }
@@ -770,7 +889,8 @@ fun HomeScreen(
         }
 
         if (searchOpen) LibrarySearchSheet(
-            onDismiss = { searchOpen = false },
+            startWith = searchStart,
+            onDismiss = { searchOpen = false; searchStart = "" },
             onOpenPlaylist = { id -> query = ""; openList(id) },
         )
 
@@ -794,8 +914,26 @@ fun HomeScreen(
             FeedPostSheet(
                 f, onDismiss = { postFor = null }, onOpen = { openFeedItem(f.item.link) },
                 onHide = if (isNew) ({ hidePost(f.item.link) }) else null,
+                onMute = { m -> mutePosts(m) },
+                muteCount = { m -> FeedSmarts.muteCount(m, fresh) },
             )
         }
+        if (mutesOpen) {
+            // Counted against the new posts as they would be with nothing muted, so each mute says what it keeps away.
+            val unmuted = remember(feedState, allVideos) {
+                FeedStore.fresh(feedState.copy(mutes = emptyList()), allVideos.mapTo(HashSet()) { it.meta.id.removePrefix(Waiting.PREFIX) })
+            }
+            MutesSheet(
+                feedState.mutes, onDismiss = { mutesOpen = false },
+                onUnmute = { m ->
+                    app.feeds.unmute(m)
+                    offerUndo("Unmuted ${FeedSmarts.muteLabel(m)}") { app.feeds.mute(m) }
+                },
+                onMute = { m -> mutePosts(m) },
+                muteCount = { m -> FeedSmarts.muteCount(m, unmuted) },
+            )
+        }
+        if (keysHelp) StatsSheet("Keyboard shortcuts", ListShortcuts.help, onDismiss = { keysHelp = false })
         followedFor?.let { url ->
             feedState.feeds.firstOrNull { it.url == url }?.let { feed ->
                 FollowedSheet(
@@ -876,7 +1014,8 @@ fun HomeScreen(
         val tabbed = visibleTabs.size > 1
         HomeDock(
             listen = listen,
-            onSearch = { searchOpen = true },
+            onSearch = { searchStart = ""; searchOpen = true },
+            onSearchHold = { searchStart = settings.recentSearches.firstOrNull().orEmpty(); searchOpen = true },
             tabs = if (tabbed) ({
                 BottomTabs(
                     visibleTabs, tab.takeIf { it in visibleTabs } ?: visibleTabs.first(), queue.count { it != nowId }, dueCount,

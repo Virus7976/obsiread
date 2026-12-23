@@ -33,9 +33,35 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.ImeAction
 import app.obsiread.data.Feed
+import app.obsiread.data.FeedSmarts
 import app.obsiread.data.FreshItem
 import app.obsi.core.ui.ListRow
+import app.obsi.core.ui.GroupCard
+import app.obsi.core.ui.RowAction
+import app.obsi.core.ui.SheetHeader
+import app.obsi.core.ui.SmoothSheet
+import app.obsi.core.ui.reduceMotion
 
 /** How long ago, in short words: "now", "5m", "3h", "2d". */
 fun ago(ms: Long, now: Long = System.currentTimeMillis()): String {
@@ -75,7 +101,7 @@ internal fun saveFeedPost(readApp: app.obsiread.ObsiReadApp, link: String) {
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun FeedRow(f: FreshItem, onOpen: () -> Unit, onHide: (() -> Unit)?, loading: Boolean = false, onHold: (() -> Unit)? = null) {
+fun FeedRow(f: FreshItem, onOpen: () -> Unit, onHide: (() -> Unit)?, loading: Boolean = false, onHold: (() -> Unit)? = null, selected: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     val readApp = LocalApp.current
     app.obsi.core.ui.SwipeRow(
@@ -85,6 +111,8 @@ fun FeedRow(f: FreshItem, onOpen: () -> Unit, onHide: (() -> Unit)?, loading: Bo
     ) {
     Row(
         Modifier.fillMaxWidth()
+            // The row a keyboard is on (J and K move it): a soft fill, nothing else changes.
+            .then(if (selected) Modifier.background(scheme.secondaryContainer.copy(alpha = 0.6f)) else Modifier)
             .combinedClickable(enabled = !loading, onClick = onOpen, onLongClickLabel = "Actions", onLongClick = onHold)
             .heightIn(min = 56.dp).padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -92,7 +120,7 @@ fun FeedRow(f: FreshItem, onOpen: () -> Unit, onHide: (() -> Unit)?, loading: Bo
         Column(Modifier.weight(1f).padding(end = if (onHide == null) 16.dp else 0.dp)) {
             Text(f.item.title.ifBlank { f.item.link }, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
-                listOf(f.feed.title, ago(f.item.published)).filter { it.isNotBlank() }.joinToString(" · "),
+                feedPostLine(f),
                 style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -100,6 +128,16 @@ fun FeedRow(f: FreshItem, onOpen: () -> Unit, onHide: (() -> Unit)?, loading: Bo
         else if (onHide != null) IconButton(onClick = onHide) { Icon(Icons.Rounded.Close, "Hide", Modifier.size(18.dp), tint = scheme.onSurfaceVariant) }
     }
     }
+}
+
+/**
+ * "The Verge +1 · 6 min · 3h": the feed (and how many others carry the same post), how long it takes when the
+ * feed gives the whole post, and how old it is.
+ */
+internal fun feedPostLine(f: FreshItem, now: Long = System.currentTimeMillis()): String {
+    val from = f.feed.title.ifBlank { null }?.let { t -> if (f.alsoIn.isEmpty()) t else "$t +${f.alsoIn.size}" }
+    val time = FeedSmarts.minutes(f.item.words)?.let { "$it min" }
+    return listOfNotNull(from, time, ago(f.item.published, now).ifBlank { null }).joinToString(" · ")
 }
 
 /** "12 posts · checked 5m ago": what the feed has and when it was last looked at. No "0 posts". */
@@ -131,9 +169,17 @@ fun FollowedRow(feed: Feed, onOpen: () -> Unit, onHold: () -> Unit, onUnfollow: 
 }
 
 /** What can be done with one feed post without opening it: save it, share it, open it in the browser, hide it. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun FeedPostSheet(f: FreshItem, onDismiss: () -> Unit, onOpen: () -> Unit, onHide: (() -> Unit)?) {
+fun FeedPostSheet(
+    f: FreshItem,
+    onDismiss: () -> Unit,
+    onOpen: () -> Unit,
+    onHide: (() -> Unit)?,
+    onMute: ((String) -> Unit)? = null,
+    muteCount: (String) -> Int = { 0 },
+) {
+    var muting by remember { mutableStateOf(false) }
     val readApp = LocalApp.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val link = f.item.link
@@ -160,6 +206,80 @@ fun FeedPostSheet(f: FreshItem, onDismiss: () -> Unit, onOpen: () -> Unit, onHid
                     runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
                 }
                 if (onHide != null) app.obsi.core.ui.ListRow(Icons.Rounded.VisibilityOff, "Hide") { onDismiss(); onHide() }
+                if (onMute != null) ListRow(Icons.Rounded.Block, "Mute posts like this", subtitle = if (muting) null else "A word, the writer or the site") { muting = !muting }
+            }
+            // The choices open under the row that asked for them, and each says how many new posts it hides.
+            val still = reduceMotion()
+            AnimatedVisibility(
+                muting && onMute != null,
+                enter = if (still) EnterTransition.None else expandVertically() + fadeIn(),
+                exit = if (still) ExitTransition.None else shrinkVertically() + fadeOut(),
+            ) {
+                val choices = remember(f) { FeedSmarts.muteChoices(f) }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (choices.isEmpty()) Text("Nothing to mute in this one.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        choices.forEach { m ->
+                            val n = muteCount(m)
+                            MuteChip(FeedSmarts.muteLabel(m) + if (n > 1) " · $n" else "") { onDismiss(); onMute?.invoke(m) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One thing to mute, as a round tap target. */
+@Composable
+private fun MuteChip(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/**
+ * The words, writers and sites you muted: each with Unmute (and Undo), and a box to mute a word by hand.
+ * Opened from the Feeds page's ⋮, which shows it only once something is muted.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun MutesSheet(mutes: List<String>, onDismiss: () -> Unit, onUnmute: (String) -> Unit, onMute: (String) -> Unit, muteCount: (String) -> Int) {
+    var typed by remember { mutableStateOf("") }
+    fun add() {
+        val m = FeedSmarts.cleanMute(typed) ?: return
+        onMute(m)
+        typed = ""
+    }
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SheetHeader("Muted", "Posts with these never show as new")
+            OutlinedTextField(
+                typed, { typed = it }, Modifier.fillMaxWidth(), singleLine = true,
+                placeholder = { Text("Mute a word or phrase") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { add() }),
+                trailingIcon = { if (FeedSmarts.cleanMute(typed) != null) TextButton(onClick = { add() }) { Text("Mute") } },
+            )
+            if (mutes.isNotEmpty()) GroupCard {
+                mutes.forEach { m ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                            Text(FeedSmarts.muteLabel(m), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            // How many it keeps away from the new posts now: a mute that hides nothing can go.
+                            val n = muteCount(m)
+                            Text(if (n == 0) "Hiding nothing now" else if (n == 1) "Hiding 1 post" else "Hiding $n posts",
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        RowAction("Unmute", { onUnmute(m) })
+                    }
+                }
             }
         }
     }
@@ -194,12 +314,14 @@ fun FollowedSheet(feed: Feed, onDismiss: () -> Unit, onOpen: () -> Unit, onUnfol
 
 /** The Feeds page's ⋮: hide every post that is new now, or follow the feeds in an OPML file. */
 @Composable
-fun FeedsMenu(canHide: Boolean, onHideAll: () -> Unit, onImport: () -> Unit) {
+fun FeedsMenu(canHide: Boolean, onHideAll: () -> Unit, onImport: () -> Unit, muted: Int = 0, onMutes: () -> Unit = {}) {
     var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.foundation.layout.Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, "More") }
         app.obsi.core.ui.DrawerMenu(open, { open = false }) {
             if (canHide) app.obsi.core.ui.MenuItem(text = { Text("Hide all") }, onClick = { open = false; onHideAll() }, leadingIcon = { Icon(Icons.Rounded.DoneAll, null) })
+            // Only once something is muted: the way in is a hold on a post.
+            if (muted > 0) app.obsi.core.ui.MenuItem(text = { Text("Muted ($muted)") }, onClick = { open = false; onMutes() }, leadingIcon = { Icon(Icons.Rounded.Block, null) })
             app.obsi.core.ui.MenuItem(text = { Text("Import feeds (OPML)") }, onClick = { open = false; onImport() }, leadingIcon = { Icon(Icons.Rounded.FileOpen, null) })
         }
     }

@@ -1,5 +1,6 @@
 package app.obsiread
 
+import app.obsi.core.ui.ListShortcuts
 import app.obsi.core.ui.AppLockGate
 import app.obsi.core.widget.WidgetActions
 
@@ -54,9 +55,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** While a book or article is open, the volume keys can turn its pages. */
+    /** While a book or article is open, the volume keys turn its pages, and a real keyboard has shortcuts. */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
-        app.obsi.core.ui.ReaderKeys.handle(event) || super.dispatchKeyEvent(event)
+        app.obsi.core.ui.ReaderShortcuts.handle(event) || app.obsi.core.ui.ReaderKeys.handle(event) || ListShortcuts.handle(event) || super.dispatchKeyEvent(event)
 
     /** Your place and reading time wait in memory. Going to the background writes them. */
     override fun onPause() {

@@ -1,5 +1,8 @@
 package app.obsiread.ui
 
+import app.obsiread.data.BookPace
+import app.obsiread.data.BookLook
+import app.obsiread.data.ChapterEnd
 import app.obsi.core.phone.Haptics
 import app.obsi.core.ui.TimePeekAnchor
 import app.obsi.core.ui.rememberTimePeek
@@ -57,6 +60,7 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.graphics.graphicsLayer
@@ -199,6 +203,7 @@ import kotlinx.coroutines.coroutineScope
 import coil3.toBitmap
 import coil3.request.allowHardware
 import app.obsiread.data.Place
+import app.obsiread.data.ReadingFlow
 import app.obsiread.data.DocStore
 import app.obsiread.doc.Docs
 import app.obsi.core.obsidian.Template
@@ -213,11 +218,28 @@ import kotlinx.coroutines.flow.map
 
 @Composable
 fun ReaderScreen(videoId: String, onBack: () -> Unit) {
-    val s by LocalApp.current.settings.state.collectAsState()
+    val app = LocalApp.current
+    val item = app.library.articles.collectAsState().value.firstOrNull { it.meta.id == videoId }
+    // Each book and file keeps its own text look (font, size, spacing, margins); articles share one. A book never
+    // opened starts from the look you used last. Put in before the page is laid out, so it is laid out once.
+    val lookKey = BookLook.keyFor(videoId, item?.meta?.let { it.isBook || it.doc } == true)
+    remember(videoId, lookKey) {
+        val kept = BookLook.saved(app, lookKey)
+        // Taken in like a look from another app: the other Obsi apps keep their own reading font.
+        if (kept != null && kept != BookLook.of(app.settings.value)) app.settings.syncStyle { kept.applyTo(it) }
+        lookKey
+    }
+    LaunchedEffect(lookKey) {
+        app.settings.state.map { BookLook.of(it) }.distinctUntilChanged().collectLatest { look ->
+            delay(600)
+            BookLook.save(app, lookKey, look)
+        }
+    }
+    val s by app.settings.state.collectAsState()
     // Time spent reading, for the shared stats, by the article's title.
-    val title = LocalApp.current.library.articles.collectAsState().value.firstOrNull { it.meta.id == videoId }?.meta?.title.orEmpty()
+    val title = item?.meta?.title.orEmpty()
     // A private one counts its time without its title.
-    app.obsi.core.ui.CountTime(item = if (PrivateMarks.isPrivate("article", videoId)) "" else title)
+    CountTime(item = if (PrivateMarks.isPrivate("article", videoId)) "" else title)
     ReaderTheme(s.readerTheme) { ReaderBody(videoId, onBack) }
 }
 
@@ -270,6 +292,17 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     var showBright by remember { mutableStateOf(false) }
     var showStats by remember { mutableStateOf(false) }
     var showVocab by remember { mutableStateOf(false) }
+    // Keyboard shortcuts, listed by ? on a real keyboard.
+    var showKeys by remember { mutableStateOf(false) }
+    // Pinch the page for the text size, with a live preview. The + and - keys flash the same label.
+    val pinch = rememberPinchText()
+    var sizeFlash by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(sizeFlash) { if (sizeFlash != null) { delay(900); sizeFlash = null } }
+    // You moved the page yourself since it opened: only then does reaching the end offer "Done, next".
+    var movedSinceOpen by remember(videoId) { mutableStateOf(false) }
+    var endOffered by remember(videoId) { mutableStateOf(false) }
+    // When you last read this, before this open: a long time away offers a recap.
+    val awayFrom = remember(videoId) { video.playedAt }
     // Look up, Translate, Search and Which colour? on picked words, the same in every Obsi reader.
     val textTools = rememberTextTools()
     var speedFrom by remember { mutableStateOf<Int?>(null) }
@@ -407,8 +440,13 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     var showFound by remember(videoId) { mutableStateOf(false) }
     // The last thing looked for, kept after Find closes: a hold on the Find button looks for it again.
     var lastFind by remember { mutableStateOf("") }
-    // A footnote shown over the page after its mark was tapped.
+    // A footnote shown over the page after its mark was tapped. It grows out of the mark.
     var footnote by remember(videoId) { mutableStateOf<Footnote?>(null) }
+    val footOrigin = remember { SheetOrigin() }
+    // A picture tapped on the page, full screen: its place in the text and where it was drawn.
+    var zoomed by remember(videoId) { mutableStateOf<Pair<Int, android.graphics.RectF>?>(null) }
+    // Your highlights from the chapter just finished, on a card over the page.
+    var chapterCard by remember(videoId) { mutableStateOf<ChapterEnd.Card?>(null) }
     val thing = if (video.meta.isBook) "book" else if (video.meta.doc) "file" else "page"
     LaunchedEffect(searching) {
         tview?.searching = searching
@@ -535,6 +573,45 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         byLink = if (link) w else -1
         tv.scrollToWord(w)
     }
+    /**
+     * Offers to join the highlight just made ([madeId]) with the one beside it ([nearId]) into one, keeping both
+     * notes and tags. Joined, it says so with Undo, which puts the two back as they were.
+     */
+    fun offerJoin(madeId: String, nearId: String) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val r = snackbar.showSnackbar("Join with the highlight next to it?", actionLabel = "Join", withDismissAction = true)
+            if (r != androidx.compose.material3.SnackbarResult.ActionPerformed) return@launch
+            val d = doc ?: return@launch
+            val was = app.library.get(videoId)?.highlights.orEmpty().filter { it.id == madeId || it.id == nearId }
+            if (was.size < 2) return@launch
+            var joined = emptyList<Highlight>()
+            app.library.edit(videoId) { cur -> joined = HighlightJoin.join(cur.highlights, d.words, d::plainText, madeId, nearId); cur.copy(highlights = joined) }
+            val one = joined.firstOrNull { it.id == madeId || it.id == nearId }
+            Haptics.stop(view)
+            if (one != null && editingId != null) { editingId = one.id; tview?.let { tv -> tv.post { tv.startResize(one.id, one.w0..one.w1) } } }
+            scope.undoNotice(snackbar, "Joined") {
+                editingId = null
+                app.library.edit(videoId) { cur -> cur.copy(highlights = (cur.highlights.filterNot { h -> was.any { it.id == h.id } } + was).sortedBy { it.w0 }) }
+            }
+        }
+    }
+    // The chapter-end card: read on into the next chapter of a book and your highlights from the one you finished
+    // show on a small card. Never for a jump, a search hit or the first moment after opening.
+    val chapterStarts = remember(heads) { ChapterEnd.chapters(heads.map { it.level to it.word }) }
+    LaunchedEffect(videoId, chapterStarts) {
+        if (!(video.meta.isBook || video.meta.doc) || chapterStarts.size < 2) return@LaunchedEffect
+        var last = -1
+        androidx.compose.runtime.snapshotFlow { if (measuring || seekHold || !movedSinceOpen) -1 else lookWord }.collect { w ->
+            if (w < 0) { last = -1; return@collect }
+            chapterCard?.let { c -> if (ChapterEnd.stale(c, w)) chapterCard = null }
+            val range = if (last >= 0) ChapterEnd.finished(chapterStarts, last, w) else null
+            last = w
+            if (range == null || editingId != null || speedFrom != null || paraFrom != null || searching) return@collect
+            val hs = ChapterEnd.highlightsIn(app.library.get(videoId)?.highlights.orEmpty(), range)
+            if (hs.isNotEmpty()) chapterCard = ChapterEnd.Card(heads.firstOrNull { it.word == range.first }?.text, hs, w, range)
+        }
+    }
     /** Goes to the next of [words] after this place, round to the first. [none]: said when there is no other. */
     fun goNextMark(words: List<Int>, none: String) {
         val w = ReadMoves.nextMark(words, atWord)
@@ -561,8 +638,86 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     // The volume keys turn pages, unless a note is open or another mode covers the page.
     VolumePageTurns(
         settings.volumeKeysTurn && editingId == null && speedFrom == null && paraFrom == null && !noteFocused &&
-            !showContents && !showMarks && !showJump && !showReading && !pageListen.showSheet && footnote == null && !showFound,
-    ) { tview?.page(it) }
+            !showContents && !showMarks && !showJump && !showReading && !pageListen.showSheet && footnote == null && !showFound && zoomed == null,
+    ) { movedSinceOpen = true; tview?.page(it) }
+    // A real keyboard (tablet, Chromebook): Space and J/K turn pages, ? lists the rest. Off while a box takes the keys.
+    ReaderShortcutKeys(
+        editingId == null && speedFrom == null && paraFrom == null && !noteFocused && !searching && !showKeys &&
+            !showContents && !showMarks && !showJump && !showReading && !pageListen.showSheet && footnote == null && !showFound &&
+            !showHighlights && !showSave && !sharing && !showActions && !menu && !showStats && !showBright && !showVocab &&
+            !showPages && peekUrl == null && heldPicture == null && zoomed == null && built != null,
+    ) { k ->
+        if (k != ReaderKey.Help && ReaderShortcuts.firstUse(ctx)) scope.launch { snackbar.showSnackbar("Press ? for all shortcuts") }
+        when (k) {
+            ReaderKey.NextPage, ReaderKey.PrevPage -> { movedSinceOpen = true; seekHold = false; tview?.page(k == ReaderKey.NextPage) }
+            ReaderKey.Start -> goWord(0)
+            ReaderKey.End -> { seekHold = false; movedSinceOpen = true; backTo = tview?.progress(); byLink = -1; tview?.jumpToFraction(1f) }
+            ReaderKey.Find -> searching = true
+            ReaderKey.Bookmark -> {
+                val here = bookmarkHere(video.bookmarks, atWord, lookWord)
+                if (here != null) app.library.edit(videoId) { v -> v.copy(bookmarks = v.bookmarks.filterNot { it.id == here.id }) } else addBookmark()
+                scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(if (here != null) "Bookmark removed" else "Bookmarked") }
+            }
+            ReaderKey.Marks -> { marksOnNotes = false; showMarks = true }
+            ReaderKey.Contents -> if (heads.isNotEmpty()) showContents = true else Haptics.no(view)
+            ReaderKey.Listen -> when {
+                !listenDoc -> Haptics.no(view)
+                hearingThis -> listen.toggle()
+                else -> listenHere()
+            }
+            ReaderKey.Done -> if (video.done) onBack() else { Haptics.stop(view); doneAndBack() }
+            ReaderKey.Bigger, ReaderKey.Smaller -> {
+                val now = settings.readerFontSize
+                val next = PinchSize.step(now, k == ReaderKey.Bigger)
+                if (next == now) Haptics.no(view) else { app.settings.update { it.copy(readerFontSize = next) }; sizeFlash = next }
+            }
+            ReaderKey.NextChapter, ReaderKey.PrevChapter -> {
+                val to = ReadingFlow.chapterStep(heads.map { it.word }, atWord.coerceAtLeast(0), k == ReaderKey.NextChapter)
+                if (to == null) Haptics.no(view) else { movedSinceOpen = true; goWord(to) }
+            }
+            ReaderKey.Text -> showReading = true
+            ReaderKey.Help -> showKeys = true
+        }
+    }
+    // The end of the text, reached by reading (not opened there): "The end", with Done and the next one to read.
+    // Waits a moment, so a fling passing the end does not count, and never while listening or in another mode.
+    val atEnd by remember(videoId) { derivedStateOf { ReadingFlow.atEnd(progress) || (pageCount > 1 && pageNow >= pageCount) } }
+    LaunchedEffect(atEnd, movedSinceOpen, measuring) {
+        if (!atEnd || !movedSinceOpen || measuring || endOffered) return@LaunchedEffect
+        delay(700)
+        val now = app.library.get(videoId) ?: return@LaunchedEffect
+        if (now.done || listen.ui.value.active || autoOn || speedFrom != null || paraFrom != null || editingId != null) return@LaunchedEffect
+        endOffered = true
+        val next = ReadingFlow.nextUp(app.library.articles.value, app.queue.ids.value, videoId) { PrivateMarks.isPrivate("article", it.meta.id) }
+        val nextTitle = next?.let { app.library.get(it)?.meta?.title }?.trim()?.let { t -> if (t.length > 42) t.take(40).trimEnd() + "\u2026" else t }
+        val r = snackbar.showSnackbar(
+            if (nextTitle.isNullOrBlank()) "The end" else "The end. Next: $nextTitle",
+            actionLabel = if (next != null) "Done, next" else "Mark done",
+            withDismissAction = true,
+            duration = androidx.compose.material3.SnackbarDuration.Long,
+        )
+        if (r != androidx.compose.material3.SnackbarResult.ActionPerformed) return@LaunchedEffect
+        Haptics.stop(view)
+        app.setDoneWithUndo(listOf(videoId), true)?.let { undo -> app.undoable.value = ObsiReadApp.Undoable("Marked as done", undo) }
+        if (next != null && app.library.get(next) != null) nav.openVideo(next) else onBack()
+    }
+    // A pinch's preview stays until the page is laid out at the new size, then goes.
+    // Watched in a flow, not read here, so a pinch step never recomposes the whole reader.
+    LaunchedEffect(pinch, videoId) {
+        // 0: nothing to do, 1: laid out at the new size, 2: still waiting (a huge book), cleared after a while anyway.
+        androidx.compose.runtime.snapshotFlow {
+            val p = pinch.preview
+            when {
+                p == null || pinch.active -> 0
+                p == style.sizeSp && !measuring -> 1
+                else -> 2
+            }
+        }.collectLatest { st ->
+            if (st == 0) return@collectLatest
+            delay(if (st == 1) 120 else 6_000)
+            pinch.preview = null
+        }
+    }
     LaunchedEffect(autoOn, settings.autoScrollSpeed, tview) {
         val tv = tview ?: return@LaunchedEffect
         if (autoOn) tv.autoScroll(settings.autoScrollSpeed.toFloat()) else tv.stopAutoScroll()
@@ -609,6 +764,9 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         }
     }
 
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val hasKeyboard = config.keyboard == android.content.res.Configuration.KEYBOARD_QWERTY &&
+        config.hardKeyboardHidden == android.content.res.Configuration.HARDKEYBOARDHIDDEN_NO
     // The bars hide while you read. The status bar goes with them, so only the text is left.
     val barsHidden = headerHidden && !searching && editingId == null && !showReading
     val immersive = barsHidden && settings.fullScreenReading
@@ -657,13 +815,23 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
             var settled by remember(videoId) { mutableStateOf(false) }
             LaunchedEffect(videoId) { delay(380); settled = true }
             val fade by androidx.compose.animation.core.animateFloatAsState(if (settled) 1f else 0f, androidx.compose.animation.core.tween(220), label = "pageFade")
-            Box(Modifier.weight(1f).fillMaxWidth().then(if (editingId != null) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)).padding(top = topStrip, bottom = bottomStrip).clipToBounds().graphicsLayer { alpha = fade }) {
+            Box(
+                Modifier.weight(1f).fillMaxWidth().then(if (editingId != null) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)).padding(top = topStrip, bottom = bottomStrip).clipToBounds().graphicsLayer { alpha = fade }
+                    // Two fingers on the page: the text size, with the page scaled as a preview until the fingers lift.
+                    .pinchText(
+                        pinch,
+                        enabled = editingId == null && speedFrom == null && paraFrom == null && built != null && !measuring,
+                        currentSize = { settings.readerFontSize },
+                        onStep = { Haptics.stop(view) },
+                        onCommit = { s -> if (s != settings.readerFontSize) app.settings.update { it.copy(readerFontSize = s) } },
+                    ),
+            ) {
                 val d = doc
                 val b = built
                 val pics = pictures
                 if (d != null && b != null && settled && pics != null) {
                     AndroidView(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().pinchPreview(pinch, style.sizeSp),
                         factory = { c ->
                             TranscriptView(c).also {
                                 tview = it
@@ -684,6 +852,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             }
                             tv.onUserScroll = { dy, atTop ->
                                 seekHold = false
+                                movedSinceOpen = true
                                 if (atTop) headerHidden = false
                                 // Only a tap brings the bars back. Scrolling up never pops them in under your finger.
                                 else if (settings.hideBarsOnScroll && dy > 6) headerHidden = true
@@ -692,7 +861,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             tv.tapEdges = settings.tapToTurn
                             tv.paged = settings.pagedReading
                             // A page turn hides the bars, so the whole page shows.
-                            tv.onPageTurn = { headerHidden = true; seekHold = false }
+                            tv.onPageTurn = { headerHidden = true; seekHold = false; movedSinceOpen = true }
                             tv.onMoved = {
                                 lastMove = System.currentTimeMillis()
                                 progress = tv.progress()
@@ -728,10 +897,15 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                                     link != null && link.href.startsWith(BOOK_LINK) -> {
                                         val to = link.href.removePrefix(BOOK_LINK)
                                         val target = b.anchorWord(to).takeIf { it >= 0 } ?: b.anchorWord(to.substringBefore('#'))
-                                        // A footnote far away shows over the page; the rest go to their place.
-                                        val note = if (target >= 0 && '#' in to) footnoteAt(d, heads, target, w) else null
+                                        // A footnote mark (or a link far away) shows its note over the page; the rest go to their place.
+                                        val mark = d.text.substring(link.range.first.coerceIn(0, d.text.length), (link.range.last + 1).coerceIn(0, d.text.length))
+                                        val note = if (target >= 0 && '#' in to) footnoteAt(d, heads, target, w, mark, to.substringAfter('#')) else null
                                         when {
-                                            note != null -> footnote = note
+                                            note != null -> {
+                                                // The sheet grows out of the mark under your finger.
+                                                footOrigin.bounds = tv.tapInWindow?.let { p -> androidx.compose.ui.geometry.Rect(p.x - 1f, p.y - 1f, p.x + 1f, p.y + 1f) }
+                                                footnote = note
+                                            }
                                             target >= 0 -> goWord(target, link = true)
                                             else -> showContents = true
                                         }
@@ -759,12 +933,24 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                                 editingId = made?.id
                                 justMade = made?.id
                                 if (made != null) tv.post { tv.startResize(made.id, made.w0..made.w1) }
+                                // Right beside another of the same colour (touching, or a sentence apart): offer to make them one.
+                                if (made != null) HighlightJoin.neighbour(
+                                    next, made,
+                                    ends = { i -> d.words.getOrNull(i)?.let { x -> Highlights.wordEndsSentence(d.text.subSequence(x.charStart, x.charEnd)) } == true },
+                                    para = { i -> d.paras.indexOfLast { it.firstWord in 0..i } },
+                                )?.let { near -> offerJoin(made.id, near.id) }
                             }
                             tv.onResize = { id, a, bb ->
                                 app.library.edit(videoId) { it.copy(highlights = Highlights.resize(it.highlights, d.words, d::plainText, id, a, bb)) }
                             }
                             tv.onErase = { a, bb ->
                                 app.library.edit(videoId) { it.copy(highlights = Highlights.erase(it.highlights, d.words, d::plainText, a, bb)) }
+                            }
+                            // A picture tapped opens full screen, out of where it sits: pinch, pan, swipe down to close.
+                            tv.onImageTap = { at, _, box ->
+                                if (editingId != null) { editingId = null; true }
+                                else if (pictures?.get(at) != null) { zoomed = at to android.graphics.RectF(box); true }
+                                else false
                             }
                             // A picture held down opens its own menu: keep it, share it, copy it.
                             tv.onImageLongPress = { at, _ ->
@@ -908,6 +1094,26 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         )
         PageListenPlayer(pageListen, Modifier.align(Alignment.BottomCenter).padding(bottom = listenLift), showBar = editingId == null, noun = thing)
 
+        // The chapter-end card rises from the bottom edge, above the bars and the player, and goes back down.
+        val stillCard = reduceMotion()
+        AnimatedVisibility(
+            visible = chapterCard != null && editingId == null,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = listenLift + (if (listenActive) 76.dp else 12.dp)),
+            enter = if (stillCard) fadeIn() else androidx.compose.animation.slideInVertically(spring(0.85f, 500f)) { it } + fadeIn(),
+            exit = if (stillCard) fadeOut() else androidx.compose.animation.slideOutVertically(spring(1f, 600f)) { it } + fadeOut(),
+        ) {
+            var lastCard by remember { mutableStateOf(chapterCard) }
+            chapterCard?.let { lastCard = it }
+            lastCard?.let { c ->
+                ChapterEndCard(
+                    c,
+                    onJump = { h -> chapterCard = null; if (h.w0 >= 0) goWord(h.w0) },
+                    onMore = { chapterCard = null; showHighlights = true },
+                    onDismiss = { chapterCard = null },
+                )
+            }
+        }
+
         // The headings in the phone's own pull-up sheet. The one you are in is marked, and a tap jumps there.
         if (showContents) {
             val spot = video.placeWord
@@ -1019,6 +1225,12 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                                     text = { Text("Brightness and volume") },
                                     leadingIcon = { Icon(Icons.Rounded.LightMode, null) },
                                     onClick = { menu = false; showBright = true },
+                                )
+                                // Only with a real keyboard plugged in or folded out.
+                                if (hasKeyboard) MenuItem(
+                                    text = { Text("Keyboard shortcuts") },
+                                    leadingIcon = { Icon(Icons.Rounded.Keyboard, null) },
+                                    onClick = { menu = false; showKeys = true },
                                 )
                             },
                             MenuPage("item", "This $thing") {
@@ -1197,6 +1409,9 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 pageFraction = { p -> tv?.fractionOfPage(p) ?: 0f },
             )
         }
+        // The text size while a pinch or the + and - keys change it.
+        PinchSizeLabel({ pinch.preview?.takeIf { pinch.active } ?: sizeFlash }, Modifier.align(Alignment.Center))
+        if (showKeys) StatsSheet("Keyboard shortcuts", ReaderShortcuts.help, onDismiss = { showKeys = false })
         if (showBright) BrightnessSheet(settings.readerBrightness, { v -> app.settings.update { it.copy(readerBrightness = v) } }, onDismiss = { showBright = false })
         if (showStats) {
             val df = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
@@ -1208,6 +1423,9 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 "Time spent" to readTimeLabel(video.readMs),
                 if (minutes >= 2 && wordsRead > 0) "Your speed" to "${(wordsRead / minutes).toInt()} words a minute" else null,
                 "Left" to timeLeftLabel(progress, video.meta.words, wpm),
+                // At the pace you really read it, days off included.
+                if (!video.done) BookPace.finishDay(video.meta.words, wordsRead, video.readMs, video.startedAt, System.currentTimeMillis())
+                    ?.let { "Finish" to BookPace.label(it, java.time.LocalDate.now()).removePrefix("done ").replaceFirstChar { c -> c.uppercase() } } else null,
                 "Words" to "%,d".format(video.meta.words),
                 if (pageCount > 0) "Pages" to "$pageCount" else null,
                 "Highlights" to "${video.highlights.size}",
@@ -1252,7 +1470,13 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
             } else LaunchedEffect(Unit) { paraFrom = null }
         }
         footnote?.let { n ->
-            FootnoteSheet(n, onGo = { footnote = null; goWord(n.word, link = true) }, onDismiss = { footnote = null })
+            FootnoteSheet(n, onGo = { footnote = null; goWord(n.word, link = true) }, onDismiss = { footnote = null }, origin = footOrigin.takeIf { it.bounds != null })
+        }
+        // A tapped picture, full screen, opened out of the page and closed back into it.
+        zoomed?.let { (at, box) ->
+            val bmp = pictures?.get(at)
+            if (bmp == null) LaunchedEffect(at) { zoomed = null }
+            else PictureZoom(bmp, imageUrls[at], box) { zoomed = null }
         }
         if (showFound && searching) {
             val tv = tview
@@ -1293,6 +1517,26 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         if (at > 0) tv.jumpToWord(at)
         progress = tv.progress()
         settled = true
+        // Back after a day or more, part way in: say so, and offer to read the bit before your place again.
+        val away = ReadingFlow.awayLabel(awayFrom, System.currentTimeMillis())
+        val d = doc
+        if (away != null && at > 150 && !video.done && d != null && at < d.words.size) {
+            val chapter = heads.lastOrNull { it.word <= at }?.text?.let { t -> if (t.length > 32) t.take(30).trimEnd() + "\u2026" else t }
+            // On the screen's scope: the notice stays even if this effect runs again.
+            scope.launch {
+                val r = snackbar.showSnackbar(
+                    if (chapter != null) "In $chapter, where you left off $away" else "Where you left off, $away",
+                    actionLabel = "Recap",
+                    withDismissAction = true,
+                    duration = androidx.compose.material3.SnackbarDuration.Long,
+                )
+                if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                    val from = d.wordAtChar(ReadingFlow.recapChar(d.text, d.words[at].charStart)).coerceIn(0, at)
+                    // "Back to where you were" shows on the time left button, so the recap is one tap back.
+                    goWord(from)
+                }
+            }
+        }
     }
 
     // The note's text is made off the main thread. A book's or a file's note is its highlights, so its whole

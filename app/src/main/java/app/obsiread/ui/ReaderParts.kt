@@ -271,12 +271,13 @@ internal fun HighlightsSheet(video: Article, onDismiss: () -> Unit, onJump: (Hig
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        val colourWords = LocalSettings.current.colourNames
                         if (used.size > 1) used.forEach { i ->
                             val c = HighlightColors.getOrNull(i) ?: return@forEach
                             androidx.compose.material3.FilterChip(
                                 selected = i in colors,
                                 onClick = { colors = if (i in colors) colors - i else colors + i },
-                                label = { Text(c.name) },
+                                label = { Text(ColourNames.own(colourWords, i) ?: c.name) },
                                 leadingIcon = { Box(Modifier.size(12.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(c.ui))) },
                             )
                         }
@@ -291,7 +292,6 @@ internal fun HighlightsSheet(video: Article, onDismiss: () -> Unit, onJump: (Hig
                 }
                 LazyColumn(Modifier.weight(1f, fill = false), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp)) {
                     itemsIndexed(ordered, key = { _, h -> h.id }) { _, h ->
-                        val accent = Color(HighlightColors.getOrNull(h.color)?.ui ?: 0xFFF2C14E)
                         // The highlight's menu: the dots button, or a hold on its words.
                         var menu by remember(h.id) { mutableStateOf(false) }
                         Row(
@@ -300,8 +300,9 @@ internal fun HighlightsSheet(video: Article, onDismiss: () -> Unit, onJump: (Hig
                                 .background(scheme.surfaceContainer)
                                 .height(androidx.compose.foundation.layout.IntrinsicSize.Min),
                         ) {
-                            Box(Modifier.width(4.dp).fillMaxHeight().background(accent))
-                            Column(Modifier.weight(1f).padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            // The bar is its colour button: a tap re-colours it there.
+                            ColourStrip(h.color, { i -> change(h) { it.copy(color = i) } }, bar = 4.dp)
+                            Column(Modifier.weight(1f).padding(start = 2.dp, end = 6.dp, top = 12.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (h.text.isNotBlank()) Text(
                                     marked(h.text, tokens, scheme.primary),
                                     Modifier.combinedClickable(
@@ -524,15 +525,28 @@ internal fun linkAt(b: app.obsi.core.data.ArticleDoc.Built, d: app.obsi.core.dat
     return pickLink(b.styles, wd.charStart, wd.charEnd, tap)
 }
 
-/** A footnote shown over the page: its words, and the word where it sits in the text. */
-internal data class Footnote(val text: String, val word: Int)
+/** A footnote shown over the page: its words, the word where it sits in the text, and the mark that was tapped ("12", "*"). */
+internal data class Footnote(val text: String, val word: Int, val mark: String = "")
+
+/**
+ * True when a link is a footnote mark: its text is a number, a letter, a roman numeral or a sign like * or †
+ * (with or without brackets), or it points to a place named like a note ("#fn12", "#note-3", "#endnote_4").
+ */
+internal fun isNoteMark(mark: String, fragment: String): Boolean {
+    val m = mark.trim().trim('(', ')', '[', ']', '{', '}').trim()
+    if (m.isNotEmpty() && m.length <= 6 && Regex("""^(\d{1,4}|[a-z]|[ivx]{1,4}|[*†‡§¶#]+|[\u00B9\u00B2\u00B3\u2070-\u2079]+)$""", RegexOption.IGNORE_CASE).matches(m)) return true
+    return Regex("""(^|[^a-z])(fn|ftn|footnote|endnote|rearnote|note|nt|en)[-_:.]?\d""", RegexOption.IGNORE_CASE).containsMatchIn(fragment)
+}
 
 /**
  * The note a link from word [from] points to at word [target], to show over the page. Null when it is
  * better to go there: it is close by, it is a heading (a chapter, not a note), or it is long.
  */
-internal fun footnoteAt(d: app.obsi.core.data.TranscriptDoc, heads: List<Heading>, target: Int, from: Int): Footnote? {
-    if (kotlin.math.abs(target - from) < 300) return null
+internal fun footnoteAt(d: app.obsi.core.data.TranscriptDoc, heads: List<Heading>, target: Int, from: Int, mark: String = "", fragment: String = ""): Footnote? {
+    // A real note mark always shows over the page, near or far. Any other link only when it is far away.
+    val noteMark = isNoteMark(mark, fragment)
+    if (!noteMark && kotlin.math.abs(target - from) < 300) return null
+    if (target == from) return null
     val pi = d.paras.indexOfLast { it.firstWord in 0..target }
     val p = d.paras.getOrNull(pi) ?: return null
     fun isHead(q: app.obsi.core.data.Para) = heads.any { it.word in q.firstWord..q.lastWord }
@@ -541,15 +555,20 @@ internal fun footnoteAt(d: app.obsi.core.data.TranscriptDoc, heads: List<Heading
     var text = textOf(p)
     // Only the note's number on its own line: its words are in the next paragraph.
     if (text.length < 12) d.paras.getOrNull(pi + 1)?.takeIf { !isHead(it) }?.let { text = "$text ${textOf(it)}".trim() }
-    if (text.isBlank() || text.length > 1200) return null
-    return Footnote(text, target)
+    if (text.isBlank() || text.length > (if (noteMark) 2400 else 1200)) return null
+    return Footnote(text, target, mark.trim().takeIf { noteMark && it.length <= 6 }.orEmpty())
 }
 
 /** A footnote over the page, so reading it never loses your place. "Go to note" goes to it in the text. */
 @Composable
-internal fun FootnoteSheet(note: Footnote, onGo: () -> Unit, onDismiss: () -> Unit) {
-    SmoothSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
+internal fun FootnoteSheet(note: Footnote, onGo: () -> Unit, onDismiss: () -> Unit, origin: SheetOrigin? = null) {
+    // It grows out of the mark you tapped and goes back into it.
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false), origin = origin) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
+            if (note.mark.isNotEmpty()) Text(
+                "Note ${note.mark.trim('[', ']', '(', ')')}",
+                Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+            )
             Text(
                 note.text,
                 Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),

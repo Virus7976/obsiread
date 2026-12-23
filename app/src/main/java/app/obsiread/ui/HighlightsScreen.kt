@@ -35,6 +35,8 @@ fun HighlightsScreen(onBack: () -> Unit) {
         onRestore = { id, h -> app.library.edit(id) { v -> v.copy(highlights = v.highlights + h) } },
         emptyHint = "Hold a word in an article to highlight it. Everything you highlight or note shows up here.",
         canExport = true,
+        // Each card's Save and share: a .obsi file that opens the book or article at this highlight.
+        saveShare = { src, h -> byId[src.id]?.let { ReadShare.highlightOptions(app, it, h) }.orEmpty() },
         reviews = app.reviews,
         onEdit = { id, hid, change ->
             app.library.edit(id) { v -> v.copy(highlights = v.highlights.map { if (it.id == hid) change(it) else it }) }

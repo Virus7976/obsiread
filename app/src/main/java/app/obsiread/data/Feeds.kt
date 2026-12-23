@@ -26,9 +26,19 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** One post in a feed. */
+/**
+ * One post in a feed. [words] counts the words the feed itself gives (0 when not known): a feed that gives the
+ * whole post has hundreds, one that gives a summary only has a few. [author] is the writer, when the feed says.
+ */
 @Serializable
-data class FeedItem(val title: String, val link: String, val published: Long = 0, val summary: String = "")
+data class FeedItem(
+    val title: String,
+    val link: String,
+    val published: Long = 0,
+    val summary: String = "",
+    val words: Int = 0,
+    val author: String = "",
+)
 
 /** A site you follow. */
 @Serializable
@@ -46,10 +56,18 @@ data class Feed(
 )
 
 @Serializable
-data class FeedState(val feeds: List<Feed> = emptyList(), val hidden: List<String> = emptyList())
+data class FeedState(
+    val feeds: List<Feed> = emptyList(),
+    val hidden: List<String> = emptyList(),
+    /** Words, "by:" writers and "site:" sites whose posts never show as new (see [FeedSmarts.muteHits]). */
+    val mutes: List<String> = emptyList(),
+)
 
-/** A new post, with the feed it came from. */
-data class FreshItem(val item: FeedItem, val feed: Feed)
+/**
+ * A new post, with the feed it came from. [alsoIn] names the other feeds that carry the same post: it shows
+ * once, and hiding or saving it takes every copy away.
+ */
+data class FreshItem(val item: FeedItem, val feed: Feed, val alsoIn: List<String> = emptyList())
 
 /** Reads RSS and Atom feeds, and finds the feed of a web page. */
 object FeedParser {
@@ -77,11 +95,19 @@ object FeedParser {
             val l = txt(e, "link").ifBlank { link(e) }.ifBlank { kid(e, "guid")?.takeIf { it.attr("isPermaLink") != "false" }?.text()?.trim().orEmpty() }
             if (l.isBlank()) return null
             val title = txt(e, "title").ifBlank { plain(txt(e, "description"), 80) }
-            return FeedItem(plain(title, 300), abs(l, base), date(txt(e, "pubDate".lowercase()).ifBlank { txt(e, "date") }), plain(txt(e, "description")))
+            val body = txt(e, "encoded").ifBlank { txt(e, "description") }
+            return FeedItem(
+                plain(title, 300), abs(l, base), date(txt(e, "pubDate".lowercase()).ifBlank { txt(e, "date") }), plain(txt(e, "description")),
+                words = wordCount(body), author = author(txt(e, "creator").ifBlank { txt(e, "author") }),
+            )
         }
         fun atom(e: org.jsoup.nodes.Element): FeedItem? {
             val l = link(e).ifBlank { return null }
-            return FeedItem(plain(txt(e, "title"), 300), abs(l, base), date(txt(e, "published").ifBlank { txt(e, "updated") }), plain(txt(e, "summary").ifBlank { txt(e, "content") }))
+            return FeedItem(
+                plain(txt(e, "title"), 300), abs(l, base), date(txt(e, "published").ifBlank { txt(e, "updated") }), plain(txt(e, "summary").ifBlank { txt(e, "content") }),
+                words = wordCount(txt(e, "content").ifBlank { txt(e, "summary") }),
+                author = author(kid(e, "author")?.let { a -> txt(a, "name").ifBlank { a.text() } }.orEmpty()),
+            )
         }
         val root = doc.children().firstOrNull { local(it) in setOf("rss", "rdf", "feed") } ?: return null
         when (local(root)) {
@@ -167,11 +193,32 @@ object FeedParser {
         return if (t.length <= max) t else t.take(max).substringBeforeLast(' ') + "…"
     }
 
+    /** Words in a post's body, which may hold HTML. */
+    fun wordCount(html: String): Int {
+        if (html.isBlank()) return 0
+        val t = plain(html, Int.MAX_VALUE)
+        return if (t.isEmpty()) 0 else t.split(' ').count { w -> w.any { it.isLetterOrDigit() } }
+    }
+
+    /**
+     * A writer's name as feeds give it: RSS often sends "mail@site.com (Ann Lee)", or a bare address. The name
+     * in brackets wins; a bare address gives nothing.
+     */
+    fun author(s: String): String {
+        val t = plain(s, 120)
+        Regex("\\(([^)]+)\\)").find(t)?.let { return it.groupValues[1].trim() }
+        return if ('@' in t && ' ' !in t) "" else t
+    }
+
     private fun rssItem(e: Element, base: String): FeedItem? {
         val link = text(e, "link").ifBlank { child(e, "guid")?.takeIf { it.getAttribute("isPermaLink") != "false" }?.textContent?.trim().orEmpty() }
         if (link.isBlank()) return null
         val title = text(e, "title").ifBlank { plain(text(e, "description"), 80) }
-        return FeedItem(plain(title, 300), abs(link, base), date(text(e, "pubDate").ifBlank { text(e, "date") }), plain(text(e, "description")))
+        return FeedItem(
+            plain(title, 300), abs(link, base), date(text(e, "pubDate").ifBlank { text(e, "date") }), plain(text(e, "description")),
+            words = wordCount(text(e, "encoded").ifBlank { text(e, "description") }),
+            author = author(text(e, "creator").ifBlank { text(e, "author") }),
+        )
     }
 
     private fun atomItem(e: Element, base: String): FeedItem? {
@@ -180,6 +227,8 @@ object FeedParser {
             plain(text(e, "title"), 300), abs(link, base),
             date(text(e, "published").ifBlank { text(e, "updated") }),
             plain(text(e, "summary").ifBlank { text(e, "content") }),
+            words = wordCount(text(e, "content").ifBlank { text(e, "summary") }),
+            author = author(child(e, "author")?.let { a -> text(a, "name").ifBlank { a.textContent?.trim().orEmpty() } }.orEmpty()),
         )
     }
 
@@ -315,6 +364,32 @@ class FeedStore(context: Context) : JsonFileStore<FeedState>(File(context.filesD
         persist(_state.value)
     }
 
+    /**
+     * Every new post but [keep] is not new any more: "Hide the rest" after a catch-up. Returns what was seen
+     * before, for Undo with [unhideAll].
+     */
+    fun hideAllBut(keep: Set<String>): Map<String, List<String>> {
+        val before = _state.value.feeds.associate { it.url to it.seen }
+        _state.update { s -> s.copy(feeds = s.feeds.map { f -> f.copy(seen = f.items.map { it.link }.filter { it !in keep || it in f.seen }) }) }
+        persist(_state.value)
+        return before
+    }
+
+    /** Posts with [mute] in them stop showing as new. Returns false when it was muted already. */
+    fun mute(mute: String): Boolean {
+        val m = FeedSmarts.cleanMute(mute) ?: return false
+        if (_state.value.mutes.any { it.equals(m, true) }) return false
+        _state.update { s -> s.copy(mutes = s.mutes + m) }
+        persist(_state.value)
+        return true
+    }
+
+    /** Takes a mute away, for Undo or from the list of muted words. */
+    fun unmute(mute: String) {
+        _state.update { s -> s.copy(mutes = s.mutes.filterNot { it.equals(mute, true) }) }
+        persist(_state.value)
+    }
+
     /** Hides one post, for one you read or do not want. */
     fun hide(link: String) {
         _state.update { s -> if (link in s.hidden) s else s.copy(hidden = (s.hidden + link).takeLast(2000)) }
@@ -367,13 +442,17 @@ class FeedStore(context: Context) : JsonFileStore<FeedState>(File(context.filesD
         fun toSave(s: FeedState, inLibrary: Set<String>, perFeed: Int = 10): List<FreshItem> =
             fresh(s, inLibrary).filter { it.feed.autoSave }.groupBy { it.feed.url }.values.flatMap { it.take(perFeed) }
 
-        /** New posts from every feed: not hidden, and not in the library yet. Newest first. */
+        /**
+         * New posts from every feed: not hidden, not muted, and not in the library yet. Newest first. The same
+         * post in two feeds (the same link, or the same long title a few days apart) shows once, and when any
+         * copy of it was hidden or saved, none shows.
+         */
         fun fresh(s: FeedState, inLibrary: Set<String>): List<FreshItem> {
             val hidden = s.hidden.toSet()
-            return s.feeds.flatMap { f -> val seen = f.seen.toSet(); f.items.filter { it.link !in seen }.map { FreshItem(it, f) } }
-                .filter { it.item.link !in hidden && Clipper.idFor(it.item.link) !in inLibrary }
-                .distinctBy { it.item.link }
+            val all = s.feeds.flatMap { f -> val seen = f.seen.toSet(); f.items.filter { it.link !in seen }.map { FreshItem(it, f) } }
                 .sortedByDescending { it.item.published }
+            val gone: (FreshItem) -> Boolean = { it.item.link in hidden || Clipper.idFor(it.item.link) in inLibrary }
+            return FeedSmarts.dedupe(all, gone).filterNot { FeedSmarts.isMuted(it, s.mutes) }
         }
     }
 }

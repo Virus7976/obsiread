@@ -195,6 +195,10 @@ internal fun Article.inStatus(status: String) = when (status) {
     "unread" -> !done && !reading()
     "reading" -> reading()
     "done" -> done
+    // The smart lists: offered only once there are enough to fill one (see LibraryViews).
+    "quick" -> app.obsiread.data.ReadingFlow.isQuick(this)
+    "long" -> app.obsiread.data.ReadingFlow.isLong(this)
+    "forgotten" -> app.obsiread.data.ReadingFlow.isForgotten(this, System.currentTimeMillis())
     else -> true
 }
 
@@ -403,6 +407,20 @@ private fun LazyListScope.foldersView(st: LibraryState, input: LibraryInput, inS
 
 private fun articleCount(n: Int) = "$n article${if (n == 1) "" else "s"}"
 
+/**
+ * Quick reads, long reads and the ones you forgot: each shows only once [ReadingFlow.SMART_MIN] articles are in
+ * it (or while it is the one picked), so the menu stays short until a list is worth having.
+ */
+private fun smartChoices(a: List<Article>, picked: String): List<MenuChoice> {
+    val now = System.currentTimeMillis()
+    val flow = app.obsiread.data.ReadingFlow
+    return listOf(
+        Triple("quick", "Quick reads, ${flow.QUICK_MINUTES} min or less", a.count { flow.isQuick(it) }),
+        Triple("long", "Long reads, ${flow.LONG_MINUTES} min or more", a.count { flow.isLong(it) }),
+        Triple("forgotten", "Not opened in a month", a.count { flow.isForgotten(it, now) }),
+    ).filter { (id, _, n) -> n >= flow.SMART_MIN || id == picked }.map { (id, label, n) -> MenuChoice(id, label, n) }
+}
+
 /** One row: the view, which articles by how far you are, the sort, how they are laid out, and New folder. */
 @Composable
 private fun LibraryViews(st: LibraryState, input: LibraryInput, onLayout: (String) -> Unit, onSort: (String, Boolean) -> Unit, onStatus: (String) -> Unit) {
@@ -429,7 +447,7 @@ private fun LibraryViews(st: LibraryState, input: LibraryInput, onLayout: (Strin
                     MenuChoice("unread", "To read", a.count { !it.done && !it.reading() }),
                     MenuChoice("reading", "Reading", a.count { it.reading() }),
                     MenuChoice("done", "Done", a.count { it.done }),
-                ),
+                ) + smartChoices(a, st.status.value),
                 st.status.value, { st.status.value = it; onStatus(it) },
             )
         }

@@ -1,5 +1,6 @@
 package app.obsiread.ui
 
+import app.obsiread.data.BookPace
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Info
 import app.obsi.core.ui.SelectAction
@@ -517,6 +518,8 @@ fun BookCard(b: Article, modifier: Modifier, onOpen: (String) -> Unit, onMore: (
         val under = listOfNotNull(
             b.meta.author.ifBlank { null },
             if (p > 0.005f && !b.done) "${(p * 100).toInt()}%" else null,
+            // When you will likely finish at your own pace, once there is enough reading to say.
+            if (p > 0.005f && !b.done) BookPace.of(b)?.let { BookPace.short(it, java.time.LocalDate.now()) } else null,
             readTimes(b.reads).ifBlank { null },
         ).joinToString(" · ")
         if (under.isNotBlank()) Text(under, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

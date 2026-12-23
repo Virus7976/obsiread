@@ -9,8 +9,10 @@ import androidx.compose.runtime.remember
 import app.obsi.core.data.Highlight
 import app.obsi.core.export.ExportDoc
 import app.obsi.core.export.ExportOption
+import app.obsi.core.export.analyzeOptions
 import app.obsi.core.export.ExportPictures
 import app.obsi.core.export.ExportSheet
+import app.obsi.core.export.HighlightExport
 import app.obsi.core.export.ObsiFile
 import app.obsi.core.ui.SheetOrigin
 import app.obsiread.ObsiReadApp
@@ -61,7 +63,25 @@ object ReadShare {
         out += ExportOption.action("obsidian", "Note in Obsidian", "Makes or updates its note in your vault", Icons.Rounded.Diamond, group = "Obsi") {
             AutoClip.toObsidian(app, id)
         }
+        if (!highlightsOnly || hasMarks) {
+            out += analyzeOptions(app, ReadExport.doc(a, null), itemKey = "read:$id", words = m.words.takeIf { it > 0 }) { whole.get() }
+        }
         return out
+    }
+
+    /**
+     * Save and share for one highlight on the Highlights page: a `.obsi` file that opens the book or article at that
+     * highlight, with just it. Core adds the highlight as text after this.
+     */
+    fun highlightOptions(app: ObsiReadApp, a: Article, h: Highlight): List<ExportOption> {
+        val m = a.meta
+        val title = m.title.trim().ifEmpty { "Untitled" }
+        val file = if (m.doc) DocStore.file(app, m.id) else null
+        // The place as the Highlights page shows it (a page number would read a whole PDF here, on the main thread).
+        val where = Place.label(h.startSec, m.words)
+        val item = ReadExport.obsiItem(a, word = h.startSec.toInt()).copy(highlights = listOf(h))
+        val row = ExportOption.obsi(item, obsiAssets(app, a, file))
+        return listOf(HighlightExport.named(row, HighlightExport.title(title, where)))
     }
 
     /** The original file's row: "The book (EPUB)", its size, as it came in. */
