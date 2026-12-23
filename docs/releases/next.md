@@ -1,0 +1,11 @@
+- For (all apps): a highlight's ⋮ has For a note. Pick one of your Obsidian notes (the ones picked lately first, the Obsi folder left out); next time the last one is one tap ("For My essay"). It shows as a "For My essay" chip under the note, the ⋮ turns the accent colour, and Not for My essay or the chip's × takes it off, each with Undo.
+- Highlights page: a card's ⋮ and hold sheet have For a note, and a selection's menu puts many highlights For one note at once, with Undo. Cards say "For My essay" where the tag would be.
+- It goes into the vault note as a #for/My-essay tag on that highlight, so on the computer the Clips plugin shows it first in Gather highlights for this note, and lists every note with highlights waiting.
+- Highlights page: every card's ⋮ (and its hold sheet) has Save and share: a .obsi file that opens the book or article at that highlight, and the highlight as Markdown, PDF, a web page or text.
+- All apps, Save and share: failures say what to do ("No connection. Check your internet and try again.", "The phone is out of space...") instead of raw errors.
+- NFC tags (all apps, on phones with NFC): Settings > NFC tags. Tap Add a tag and hold any sticker, card or key fob to the phone, name it, then add what a tap does.
+- A tag runs steps in any Obsi app on the phone: each step says which app runs it. Steps can wait on times, days, whether an ObsiTime timer runs, or the first tap of the day. A tag can take turns (tap 1 starts, tap 2 stops) or pick by time of day.
+- Write to a tag makes it open the right app even with every app closed, with no chooser. Lock the tag asks first. Run it now tests a tag. Delete, removing a step and removing a turn all have Undo.
+- While an Obsi app is open it reads tags itself, so no chooser comes up. A tag that is not set up offers Set it up (switch that off on the Tags page).
+- Tags are shared by all Obsi apps on the phone and can be saved to and loaded from the vault (Obsi/<App>/NFC tags.json) or a file.
+- NFC steps from ObsiRead: Continue, Open an article or book, Play or pause, Next, Quick note, and open Highlights, Stats, Review or Listen settings.
