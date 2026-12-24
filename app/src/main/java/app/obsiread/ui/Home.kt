@@ -445,9 +445,11 @@ fun HomeScreen(
     var holdId by remember { mutableStateOf<String?>(null) }
     var holdOpen by remember { mutableStateOf(false) }
     var actionsStep by remember { mutableStateOf<String?>(null) }
-    val hold: (String) -> Unit = { holdId = it; holdOpen = true }
-    val holdMenu: @Composable (String) -> Unit = { id ->
-        if (holdId == id) VideoHoldMenu(
+    // The same item can be in two lists at once (Pick up and the library), so the key carries the list too.
+    val holdAt: (String, String) -> Unit = { list, id -> holdId = list + ":" + id; holdOpen = true }
+    fun holdIn(list: String): (String) -> Unit = { holdAt(list, it) }
+    val holdMenu: @Composable (String, String) -> Unit = { list, id ->
+        if (holdId == list + ":" + id) VideoHoldMenu(
             id, holdOpen, onDismiss = { holdOpen = false }, onOpen = onOpen,
             onSheet = { step ->
                 actionsStep = step
@@ -660,9 +662,9 @@ fun HomeScreen(
                 items(resumeAll.take(3), key = { "r" + it.meta.id }) { v ->
                     Box {
                         SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { togglePin(v.meta.id) }) {
-                            VideoRow(v, onMoreVideo, onLongPress = hold, progress = readFraction(v)) { onOpen(v.meta.id) }
+                            VideoRow(v, onMoreVideo, onLongPress = holdIn("r"), progress = readFraction(v)) { onOpen(v.meta.id) }
                         }
-                        holdMenu(v.meta.id)
+                        holdMenu("r", v.meta.id)
                     }
                 }
             }
@@ -710,7 +712,7 @@ fun HomeScreen(
                 },
             )
 
-            if (showBooks) booksTab(bookList, books, bookWork, query, onOpen, bookFolders, onHold = hold, holdMenu = holdMenu)
+            if (showBooks) booksTab(bookList, books, bookWork, query, onOpen, bookFolders, onHold = holdAt, holdMenu = holdMenu)
 
             // The card above already shows this video, so it is not repeated here.
             val pinnedRow = pinned.filter { it.meta.id != resumeAll.firstOrNull()?.meta?.id }
@@ -718,8 +720,8 @@ fun HomeScreen(
                 item("pinned-label") { SectionHeader("Pinned", pinned.size, limit = 3) { page = "pinned" } }
                 items(pinnedRow.take(3), key = { "pn" + it.meta.id }) { v ->
                     Box {
-                        SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { togglePin(v.meta.id) }) { VideoRow(v, onMoreVideo, onLongPress = hold) { onOpen(v.meta.id) } }
-                        holdMenu(v.meta.id)
+                        SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { togglePin(v.meta.id) }) { VideoRow(v, onMoreVideo, onLongPress = holdIn("pn")) { onOpen(v.meta.id) } }
+                        holdMenu("pn", v.meta.id)
                     }
                 }
             }
@@ -804,7 +806,7 @@ fun HomeScreen(
                         }
                         Text(why, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    items(list, key = { "pg" + it.meta.id }) { v -> Box { VideoRow(v, onMoreVideo, onLongPress = hold, progress = if (page == "resume") readFraction(v) else null) { onOpen(v.meta.id) }; holdMenu(v.meta.id) } }
+                    items(list, key = { "pg" + it.meta.id }) { v -> Box { VideoRow(v, onMoreVideo, onLongPress = holdIn("pg"), progress = if (page == "resume") readFraction(v) else null) { onOpen(v.meta.id) }; holdMenu("pg", v.meta.id) } }
                 }
             }
 
@@ -856,7 +858,7 @@ fun HomeScreen(
                     onMore = onMoreVideo,
                     onMoreInList = { actionsInPlaylist = true; actionsFor = it },
                     onToggleDone = ::toggleDone,
-                    onHold = hold,
+                    onHold = holdAt,
                     holdMenu = holdMenu,
                 )
             }

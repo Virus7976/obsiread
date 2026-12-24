@@ -252,8 +252,8 @@ fun LazyListScope.libraryTab(
     onMoreInList: (String) -> Unit,
     onToggleDone: (String) -> Unit,
     /** A hold on a row (not picking): opens [holdMenu] out of that row. Null opens the sheet, as ⋮ does. */
-    onHold: ((String) -> Unit)? = null,
-    holdMenu: @Composable (String) -> Unit = {},
+    onHold: ((list: String, id: String) -> Unit)? = null,
+    holdMenu: @Composable (list: String, id: String) -> Unit = { _, _ -> },
 ) {
     val articles = input.articles
     val searching = input.query.isNotBlank()
@@ -272,7 +272,7 @@ fun LazyListScope.libraryTab(
     st.shownIds = emptySet()
     /** [where]: each row also says which folder it is in, for search, where the folder is not open. */
     fun shown(all: List<Article>, tag: String, more: (String) -> Unit = onMore, where: Boolean = false) {
-        val hold: (String) -> Unit = { id -> if (st.picking.value) st.toggle(id) else (onHold ?: more)(id) }
+        val hold: (String) -> Unit = { id -> if (st.picking.value) st.toggle(id) else if (onHold != null) onHold(tag, id) else more(id) }
         // An article can be in a list twice after a sync merge; each shows once, so no two rows share a key.
         val list = all.distinctBy { it.meta.id }
         st.shownIds = st.shownIds + list.map { it.meta.id }
@@ -281,21 +281,21 @@ fun LazyListScope.libraryTab(
             items(list, key = { "lw$tag" + it.meta.id }) { v ->
                 Box {
                     VideoRow(v, more, onLongPress = hold, picked = if (picking) v.meta.id in picked else null, folder = input.folders.folderOf(v.meta.id)) { tap(v.meta.id) }
-                    holdMenu(v.meta.id)
+                    holdMenu(tag, v.meta.id)
                 }
             }
             return
         }
         when (input.layout) {
-            "grid" -> items(list.chunked(2), key = { "lg$tag" + it.first().meta.id }) { pair -> VideoGridRow(pair, tap, more, onLongPress = hold, picked = picked, holdMenu = holdMenu) }
-            "compact" -> items(list, key = { "lc$tag" + it.meta.id }) { v -> Box { VideoCompactRow(v, tap, more, onLongPress = hold, picked = v.meta.id in picked); holdMenu(v.meta.id) } }
+            "grid" -> items(list.chunked(2), key = { "lg$tag" + it.first().meta.id }) { pair -> VideoGridRow(pair, tap, more, onLongPress = hold, picked = picked, holdMenu = { id -> holdMenu(tag, id) }) }
+            "compact" -> items(list, key = { "lc$tag" + it.meta.id }) { v -> Box { VideoCompactRow(v, tap, more, onLongPress = hold, picked = v.meta.id in picked); holdMenu(tag, v.meta.id) } }
             else -> items(list, key = { "lv$tag" + it.meta.id }) { v ->
                 Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) {
                     val app = LocalApp.current
                     SwipeDone(v.done, { onToggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }, enabled = !picking) {
                         VideoRow(v, more, onLongPress = hold, picked = if (picking) v.meta.id in picked else null) { tap(v.meta.id) }
                     }
-                    holdMenu(v.meta.id)
+                    holdMenu(tag, v.meta.id)
                 }
             }
         }

@@ -329,8 +329,8 @@ fun LazyListScope.booksTab(
     /** The folders of books. Private ones, and what is in them, are left out until unlocked in Settings › Private. */
     folders: FolderView,
     /** A hold on a book (not picking): opens [holdMenu] out of its cover. Null opens the book's sheet. */
-    onHold: ((String) -> Unit)? = null,
-    holdMenu: @Composable (String) -> Unit = {},
+    onHold: ((list: String, id: String) -> Unit)? = null,
+    holdMenu: @Composable (list: String, id: String) -> Unit = { _, _ -> },
 ) {
     if (work != null) item("bk-work") {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -348,7 +348,8 @@ fun LazyListScope.booksTab(
     // While picking, a tap picks. A long press opens the book's sheet, like everywhere in the app; its first row,
     // Select, starts picking with that book picked.
     val open: (String) -> Unit = { id -> if (st.picking) st.toggle(id) else onOpen(id) }
-    val more: (String) -> Unit = { id -> if (st.picking) st.toggle(id) else if (onHold != null) onHold(id) else st.bookFor.value = id }
+    // A book can show twice (Reading now and the shelf): the hold carries which list, so one menu opens.
+    fun moreIn(tag: String): (String) -> Unit = { id -> if (st.picking) st.toggle(id) else if (onHold != null) onHold(tag, id) else st.bookFor.value = id }
 
     // What you are reading now, as covers you can reach with one thumb.
     val reading = shelf.reading
@@ -356,7 +357,7 @@ fun LazyListScope.booksTab(
         item("bk-reading-label") { app.obsi.core.ui.SectionLabel("Reading now", trailing = "${reading.size}") }
         item("bk-reading") {
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                items(reading.take(12), key = { "rn" + it.meta.id }) { b -> Box { BookCard(b, Modifier.width(118.dp), open, more, st.picked.value?.contains(b.meta.id)); holdMenu(b.meta.id) } }
+                items(reading.take(12), key = { "rn" + it.meta.id }) { b -> Box { BookCard(b, Modifier.width(118.dp), open, moreIn("rn"), st.picked.value?.contains(b.meta.id)); holdMenu("rn", b.meta.id) } }
             }
         }
     }
@@ -366,16 +367,16 @@ fun LazyListScope.booksTab(
     val filtered = shelf.filtered
     val picked = st.picked.value
     when {
-        searching -> grid(shelf.grid, "s", open, more, picked, holdMenu)
+        searching -> grid(shelf.grid, "s", open, moreIn("s"), picked, holdMenu)
         st.author.value != null -> {
             val a = st.author.value!!
             item("bk-author-head") { BackRow(a.ifBlank { "Unknown author" }, { st.author.value = null }, countOf(shelf.grid.size, "book")) }
-            grid(shelf.grid, "a", open, more, picked, holdMenu)
+            grid(shelf.grid, "a", open, moreIn("a"), picked, holdMenu)
         }
         st.series.value != null -> {
             val s = st.series.value!!
             item("bk-series-head") { BackRow(s, { st.series.value = null }, countOf(shelf.grid.size, "book")) }
-            grid(shelf.grid, "r", open, more, picked, holdMenu)
+            grid(shelf.grid, "r", open, moreIn("r"), picked, holdMenu)
         }
         st.view.value == "folders" -> {
             // A folder that is gone (deleted here, or on another phone): up to the nearest one still there.
@@ -401,7 +402,7 @@ fun LazyListScope.booksTab(
                 )
             }
             if (kids.isNotEmpty() && shelf.grid.isNotEmpty()) item("bk-fgap") { Spacer(Modifier.height(8.dp)) }
-            grid(shelf.grid, "f", open, more, picked, holdMenu)
+            grid(shelf.grid, "f", open, moreIn("f"), picked, holdMenu)
             if (kids.isEmpty() && shelf.grid.isEmpty()) item("bk-fnone") {
                 if (here.isNotEmpty() && folders.count(here) == 0) app.obsi.core.ui.EmptyState(Icons.Rounded.Folder, "This folder is empty", "Hold a book and tap Move to a folder.")
                 else Hint(if (here.isEmpty()) "No book matches this filter." else "Nothing in this folder matches this filter.")
@@ -416,7 +417,7 @@ fun LazyListScope.booksTab(
         }
         else -> {
             shelf.groups.forEach { g -> item("bk-ls-${g.key}") { GroupRow(Icons.Rounded.LibraryBooks, g.title, g.subtitle) { st.series.value = g.key } } }
-            grid(shelf.grid, "g", open, more, picked, holdMenu)
+            grid(shelf.grid, "g", open, moreIn("g"), picked, holdMenu)
         }
     }
     if (!searching && filtered.isEmpty() && st.view.value != "folders") item("bk-none") { Hint("No book matches this filter.") }
@@ -427,11 +428,11 @@ fun LazyListScope.booksTab(
 private const val LONG_SERIES = 10
 
 /** Books three to a row, as covers. [picked] is set while picking: those books show a check. */
-private fun LazyListScope.grid(list: List<Article>, tag: String, open: (String) -> Unit, more: (String) -> Unit, picked: Set<String>?, holdMenu: @Composable (String) -> Unit = {}) {
+private fun LazyListScope.grid(list: List<Article>, tag: String, open: (String) -> Unit, more: (String) -> Unit, picked: Set<String>?, holdMenu: @Composable (String, String) -> Unit = { _, _ -> }) {
     items(list.chunked(3), key = { row -> "bk$tag" + row.first().meta.id }) { row ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             // The hold menu grows out of the cover.
-            row.forEach { b -> Box(Modifier.weight(1f)) { BookCard(b, Modifier.fillMaxWidth(), open, more, picked?.contains(b.meta.id)); holdMenu(b.meta.id) } }
+            row.forEach { b -> Box(Modifier.weight(1f)) { BookCard(b, Modifier.fillMaxWidth(), open, more, picked?.contains(b.meta.id)); holdMenu(tag, b.meta.id) } }
             repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
