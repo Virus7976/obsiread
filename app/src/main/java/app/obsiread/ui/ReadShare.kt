@@ -10,6 +10,7 @@ import app.obsi.core.data.Highlight
 import app.obsi.core.export.ExportDoc
 import app.obsi.core.export.ExportOption
 import app.obsi.core.export.analyzeOptions
+import app.obsi.core.export.AnalyzeSheet
 import app.obsi.core.export.ExportPictures
 import app.obsi.core.export.ExportSheet
 import app.obsi.core.export.HighlightExport
@@ -67,6 +68,12 @@ object ReadShare {
             out += analyzeOptions(app, ReadExport.doc(a, null), itemKey = "read:$id", words = m.words.takeIf { it > 0 }) { whole.get() }
         }
         return out
+    }
+
+    /** Only the Analyze rows for [a], for ⋮ › Analyze…: the text is read only when a row runs. */
+    fun analyze(app: ObsiReadApp, a: Article): List<ExportOption> {
+        val whole = DocOnce { build(app, a.meta.id, a, withText = true) }
+        return analyzeOptions(app, ReadExport.doc(a, null), itemKey = "read:${a.meta.id}", words = a.meta.words.takeIf { it > 0 }) { whole.get() }
     }
 
     /**
@@ -161,4 +168,12 @@ fun ReadShareSheet(a: Article, onDismiss: () -> Unit, origin: SheetOrigin? = nul
         heading = if (highlightsOnly) "Save and share highlights" else "Save and share",
         origin = origin,
     )
+}
+
+/** The Analyze sheet for one item (⋮ › Analyze…): your highlights, deep analysis and past analyses, grown from [origin]. */
+@Composable
+fun ReadAnalyzeSheet(a: Article, onDismiss: () -> Unit, origin: SheetOrigin? = null) {
+    val app = LocalApp.current
+    val options = remember(a.meta.id, a.highlights) { ReadShare.analyze(app, a) }
+    AnalyzeSheet(a.meta.title, options, onDismiss, origin = origin)
 }

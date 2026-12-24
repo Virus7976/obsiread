@@ -3,6 +3,9 @@ package app.obsiread.ui
 import app.obsiread.data.BookPace
 import app.obsiread.data.BookLook
 import app.obsiread.data.ChapterEnd
+import app.obsi.core.export.AnalyzeMenuItem
+import app.obsi.core.export.AnalyzeState
+import app.obsi.core.export.rememberAnalyzeState
 import app.obsi.core.phone.Haptics
 import app.obsi.core.ui.TimePeekAnchor
 import app.obsi.core.ui.rememberTimePeek
@@ -273,6 +276,9 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     var showSave by remember { mutableStateOf(false) }
     // Save and share: every way to get this out, grown from the ⋮ button.
     var sharing by remember { mutableStateOf(false) }
+    // ⋮ › Analyze…: only with AI set up. Its name and a ring on ⋮ say when an analysis is ready to review.
+    var analyzing by remember { mutableStateOf(false) }
+    val analyze = rememberAnalyzeState("read:$videoId", video.meta.title)
     val shareOrigin = rememberSheetOrigin()
     var showHighlights by remember { mutableStateOf(false) }
     var showContents by remember { mutableStateOf(false) }
@@ -1185,7 +1191,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 }
                 TimePeekAnchor(peek) { Box {
                     // Two rings can show at once: pictures going in (inner), a long job like making context (outer).
-                    JobsRing { PicturesRing(picturesLeft) { IconButton(onClick = { menu = true }, modifier = Modifier.sheetOrigin(shareOrigin)) { Icon(Icons.Rounded.MoreVert, "More") } } }
+                    JobsRing(ready = analyze == AnalyzeState.Ready) { PicturesRing(picturesLeft) { IconButton(onClick = { menu = true }, modifier = Modifier.sheetOrigin(shareOrigin)) { Icon(Icons.Rounded.MoreVert, "More") } } }
                     DrawerMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(24.dp)) {
                         val quick = listOf(
                             QuickAction("find", "Find", Icons.Rounded.Search, on = searching) { menu = false; searching = true },
@@ -1302,6 +1308,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                             leadingIcon = { Icon(Icons.Rounded.IosShare, null) },
                             onClick = { menu = false; sharing = true },
                         )
+                        analyze?.let { st -> AnalyzeMenuItem(st, "read:$videoId") { menu = false; analyzing = true } }
                         MenuGroupRow("This $thing", Icons.Rounded.Sell, if (video.meta.url.isNotBlank()) "Share, tags, read it again" else "Tags, read it again") { open("item") }
                         }
                     }
@@ -1576,6 +1583,7 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     }
     if (showActions) VideoActionsSheet(videoId, onDismiss = { showActions = false })
     if (sharing) ReadShareSheet(video, onDismiss = { sharing = false }, origin = shareOrigin)
+    if (analyzing) ReadAnalyzeSheet(video, onDismiss = { analyzing = false }, origin = shareOrigin)
 }
 
 /** A small button that floats over the text. It casts a shadow, so it never reads as part of the page. */

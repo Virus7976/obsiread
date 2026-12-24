@@ -295,6 +295,8 @@ fun LazyListScope.libraryTab(
     }
     val status = st.status.value
     val inStatus = articles.filter { it.inStatus(status) }
+    // A state filter that hides everything says so, with the one way out right there (as in ObsiTube).
+    val clear: (() -> Unit)? = if (status != "all") ({ st.status.value = "all"; onStatus("all") }) else null
 
     if (searching) {
         // Search looks in every folder, and each row says where it is.
@@ -334,12 +336,12 @@ fun LazyListScope.libraryTab(
                 }
                 if (groups.isEmpty()) item("lib-g-none") {
                     val anyAtAll = when (v) { "tags" -> articles.any { it.tags.isNotEmpty() }; "categories" -> articles.any { it.category.isNotBlank() }; else -> articles.isNotEmpty() }
-                    Hint(when {
+                    FilterHint(when {
                         anyAtAll -> "Nothing matches this filter."
                         v == "tags" -> "No article has a tag yet. Hold an article to add tags."
-                        v == "categories" -> "No article has a category yet."
+                        v == "categories" -> "No article has a category yet. Hold an article and tap Edit details."
                         else -> "Nothing matches this filter."
-                    })
+                    }, clear)
                 }
                 groups.forEach { (name, list) ->
                     val icon = when (v) { "sites" -> Icons.Rounded.Public; "tags" -> Icons.Rounded.Tag; else -> Icons.Rounded.Category }
@@ -351,11 +353,11 @@ fun LazyListScope.libraryTab(
             } else {
                 val list = groups[open].orEmpty()
                 item("lib-g-head") { BackRow(if (v == "tags") "#$open" else open, { st.group.value = null }, articleCount(list.size)) }
-                if (list.isEmpty()) item("lib-g-empty") { Hint("Nothing here matches this filter.") }
+                if (list.isEmpty()) item("lib-g-empty") { FilterHint("Nothing here matches this filter.", clear) }
                 shown(sorted(list), "g")
             }
         }
-        else -> foldersView(st, input, inStatus) { list -> shown(sorted(list), "a") }
+        else -> foldersView(st, input, inStatus, clear) { list -> shown(sorted(list), "a") }
     }
 }
 
@@ -363,7 +365,7 @@ fun LazyListScope.libraryTab(
  * The Folders view, like a file manager: where you are, the folders in it, then its articles. At the top,
  * Read later comes first, and the articles below are the ones in no folder.
  */
-private fun LazyListScope.foldersView(st: LibraryState, input: LibraryInput, inStatus: List<Article>, articlesOf: (List<Article>) -> Unit) {
+private fun LazyListScope.foldersView(st: LibraryState, input: LibraryInput, inStatus: List<Article>, clear: (() -> Unit)?, articlesOf: (List<Article>) -> Unit) {
     val fv = input.folders
     // A folder that is gone (deleted, or emptied on another phone): up to the nearest one still there.
     var at = st.path.value
@@ -398,10 +400,19 @@ private fun LazyListScope.foldersView(st: LibraryState, input: LibraryInput, inS
         when {
             here.isNotEmpty() && fv.count(here) == 0 ->
                 EmptyState(Icons.Rounded.Folder, "This folder is empty", "Hold an article and tap Move to a folder. Or pick several, then Move.")
-            here.isNotEmpty() -> Hint("Nothing in this folder matches this filter.")
+            here.isNotEmpty() -> FilterHint("Nothing in this folder matches this filter.", clear)
             input.articles.isNotEmpty() && input.articles.all { it.pinned } && input.pinnedAbove -> Hint("Everything here is pinned.")
-            else -> Hint("No article matches this filter.")
+            else -> FilterHint("No article matches this filter.", clear)
         }
+    }
+}
+
+/** A line saying the filter hides everything, with Clear the filter under it when [onClear] is given. */
+@Composable
+private fun FilterHint(text: String, onClear: (() -> Unit)?) {
+    Column(Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) {
+        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (onClear != null) TextButton(onClick = onClear, contentPadding = PaddingValues(0.dp)) { Text("Clear the filter") }
     }
 }
 

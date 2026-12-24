@@ -123,6 +123,9 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.rounded.Search
+import app.obsi.core.export.AnalyzeListRow
+import app.obsi.core.export.rememberAnalyzeState
+import app.obsi.core.export.AnalyzePanel
 
 val LibrarySorts = listOf(
     "recent" to "Recently opened",
@@ -295,6 +298,12 @@ fun VideoActionsSheet(
                     ListRow(Icons.Rounded.IosShare, "Save and share…", subtitle = "PDF, e-book, Markdown, Obsidian and more") { go("save") }
                     RowDivider()
                 }
+                // With AI set up: Analyze, as in the reader's ⋮.
+                val analyze = rememberAnalyzeState("read:$videoId", v.meta.title, available = inLib)
+                if (analyze != null) {
+                    AnalyzeListRow(analyze, "read:$videoId") { go("analyze") }
+                    RowDivider()
+                }
                 ListRow(Icons.Rounded.MoreHoriz, "More") { go("more") }
             }
             // An article goes at once, with Undo on Home. A book still asks first.
@@ -389,6 +398,10 @@ fun VideoActionsSheet(
         ) { onDismiss(); app.removeVideo(videoId) }
         else androidx.compose.runtime.LaunchedEffect(page) { step = null }
         // Save and share: the whole text in every format, highlights only, the original file, a .obsi file, a note.
+        "analyze" -> {
+            val options = remember(videoId, v.highlights) { ReadShare.analyze(app, v) }
+            AnalyzePanel(v.meta.title, options, onBack = { back() })
+        }
         "save" -> {
             val options = remember(videoId) { ReadShare.options(app, v) }
             SaveSharePanel(v.meta.title, options, onBack = { back() })
