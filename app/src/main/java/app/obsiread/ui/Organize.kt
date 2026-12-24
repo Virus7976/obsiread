@@ -987,7 +987,8 @@ fun LazyListScope.queueTab(
     }
     if (rows.isEmpty()) {
         item("q-empty") {
-            EmptyState(androidx.compose.material.icons.Icons.Rounded.Headphones, "Nothing is waiting", "Tap Queue in an article's ⋮ menu. Up next is read aloud one article after another.")
+            // The tab's own icon, and the words the hold menu uses, so the hint can be followed as written.
+            EmptyState(Icons.AutoMirrored.Rounded.PlaylistPlay, "Nothing is waiting", "Hold an article and tap ${QueueWords.next}. Up next reads them aloud, one after another.")
         }
     }
     items(rows, key = { "q" + it.meta.id }) { v ->
