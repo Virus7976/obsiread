@@ -325,7 +325,11 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     var settled by remember(videoId) { mutableStateOf(false) }
     ReaderBrightness(settings.readerBrightness)
     // Time and place are kept in memory and written now and then, not on every stop (see Library.editSoon).
-    ReadTimer({ lastMove }) { ms -> app.library.editSoon(videoId) { it.copy(readMs = it.readMs + ms) } }
+    ReadTimer({ lastMove }) { ms ->
+        app.library.editSoon(videoId) { it.copy(readMs = it.readMs + ms) }
+        // Each sitting, for how long you usually read of an evening ("Finish tonight" on Home).
+        app.readSittings.add(ms)
+    }
     DisposableEffect(videoId) { onDispose { app.library.flush() } }
     LaunchedEffect(videoId) { if (video.startedAt == 0L) app.library.edit(videoId) { it.copy(startedAt = System.currentTimeMillis()) } }
     // Reading it to the end counts one read. While a big book is laid out the place is not real, so it waits.
@@ -546,8 +550,10 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     LaunchedEffect(video.readingSpot) {
         if (video.readingSpot >= 0 && video.readingSpot != place.spot) place = place.mark(video.readingSpot)
     }
-    // Time left goes by your own reading speed once the app has seen enough of it.
-    val wpm = readingWpm(video.readMs, (video.placeWord.coerceAtLeast(0)).coerceAtMost(video.meta.words))
+    // Time left goes by your own reading speed in this text once the app has seen enough of it; till then by
+    // your speed over everything you read, never a fixed guess.
+    val learnedWpm by app.readWpm.collectAsState()
+    val wpm = readingWpm(video.readMs, (video.placeWord.coerceAtLeast(0)).coerceAtMost(video.meta.words), learnedWpm)
     // The headings, each with the first word under it, for the side panel.
     val heads = remember(built) { headingsOf(built) }
     // Changes only when the chapter does, so scrolling a line never recomposes the whole reader.
@@ -1522,6 +1528,8 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         settleText()
         val at = video.positionSec.toInt()
         if (at > 0) tv.jumpToWord(at)
+        // You were here: the paragraph you left off in glows softly for a moment, then fades.
+        if (at > 0 && !video.done) tv.markPlace(at)
         progress = tv.progress()
         settled = true
         // Back after a day or more, part way in: say so, and offer to read the bit before your place again.

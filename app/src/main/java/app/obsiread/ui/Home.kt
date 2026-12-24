@@ -1114,6 +1114,10 @@ fun HomeScreen(
 @Composable
 internal fun VideoRow(v: Article, onMore: (String) -> Unit, onLongPress: (String) -> Unit = onMore, picked: Boolean? = null, progress: Float? = null, folder: String = "", onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
+    // Your own reading speed, and how long you usually read of an evening, for the time left.
+    val app = LocalApp.current
+    val wpm by app.readWpm.collectAsState()
+    val evening by app.usualEvening.collectAsState()
     Row(
         Modifier.fillMaxWidth()
             .then(if (picked == true) Modifier.background(selectedFill()) else Modifier)
@@ -1139,7 +1143,7 @@ internal fun VideoRow(v: Article, onMore: (String) -> Unit, onLongPress: (String
             val facts = RowLines.join(
                 // In search and Every article, where it lives, since the folder is not open.
                 FolderTree.where(folder).takeIf { it.isNotEmpty() },
-                when { Waiting.isWaiting(v) -> Waiting.lineFor(v); v.done -> "Done"; else -> timeLine(v) },
+                when { Waiting.isWaiting(v) -> Waiting.lineFor(v); v.done -> "Done"; else -> timeLine(v, wpm, evening) },
                 RowLines.highlights(v.highlights.size),
                 sourceOf(v),
             )
@@ -1267,13 +1271,20 @@ internal fun byLine(v: Article): String {
 /** The site or author an article is from; null when neither is known. */
 internal fun sourceOf(v: Article): String? = v.meta.siteName.ifBlank { v.meta.author }.ifBlank { null }
 
-/** "8 min" before you start, "34% · 5 min left" on the way; null when done or the length is unknown. */
-internal fun timeLine(v: Article): String? {
+/**
+ * "8 min" before you start, "34% · 5 min left" on the way; null when done or the length is unknown. Minutes go by
+ * [wpm], your own reading speed. With [evening] (how long you usually read of an evening) and what is left fitting
+ * in it: "34% · 25 min left · Finish tonight".
+ */
+internal fun timeLine(v: Article, wpm: Int = ReadHabit.FALLBACK_WPM, evening: Long? = null, now: Long = System.currentTimeMillis()): String? {
     val p = v.progress()
     return when {
         v.done || v.meta.words <= 0 -> null
-        v.reading() && p >= 0.01f -> "${(p * 100).toInt()}%" + RowLines.SEP + minutesLabel(((1f - p) * v.meta.words).toInt().let { (it + 229) / 230 }) + " left"
-        else -> minutesLabel(v.meta.minutes)
+        v.reading() && p >= 0.01f -> {
+            val left = ReadHabit.minutes(((1f - p) * v.meta.words).toInt(), wpm)
+            RowLines.join("${(p * 100).toInt()}%", minutesLabel(left.coerceAtLeast(1)) + " left", "Finish tonight".takeIf { ReadHabit.finishTonight(left, evening, now) })
+        }
+        else -> minutesLabel(ReadHabit.minutes(v.meta.words, wpm))
     }
 }
 

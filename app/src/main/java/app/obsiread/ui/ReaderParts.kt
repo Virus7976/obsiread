@@ -485,14 +485,14 @@ internal fun contentsSummary(spot: Int, words: Int, highlights: Int, bookmarks: 
 }
 
 /**
- * Your own reading speed in words a minute, once there is enough of it to go on (ten minutes read), kept
- * between 120 and 600. Else the usual 230.
+ * Your own reading speed in this text in words a minute, once there is enough of it to go on (ten minutes
+ * read), kept between 120 and 600. Else [learned]: your speed over everything you read (ObsiReadApp.readWpm).
  */
-internal fun readingWpm(readMs: Long, wordsRead: Int): Int {
-    if (readMs < 10 * 60_000L || wordsRead <= 0) return 230
+internal fun readingWpm(readMs: Long, wordsRead: Int, learned: Int = 230): Int {
+    if (readMs < 10 * 60_000L || wordsRead <= 0) return learned
     val wpm = (wordsRead / (readMs / 60_000.0)).toInt()
     // Far outside a reading speed means a jump, not reading (opened in the middle, or left open a day).
-    return if (wpm in 120..600) wpm else 230
+    return if (wpm in 120..600) wpm else learned
 }
 
 /** A quote to share: the words in quote marks, then where they are from, then the link when there is one. */

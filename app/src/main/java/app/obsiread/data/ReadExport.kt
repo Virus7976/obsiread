@@ -67,6 +67,8 @@ object ReadExport {
             blocks = if (html.isNullOrBlank()) emptyList() else ExportDoc.blocksFromHtml(html, m.url),
             highlights = marks, tags = a.tags, link = Links.readLink(m.id),
             language = m.lang.ifBlank { "en" }, summary = m.description.takeIf { m.isBook }.orEmpty(), properties = props,
+            // A deep analysis links each point to where it is said: the word ObsiRead opens at.
+            openAt = { w -> Links.readLink(m.id, w) },
         ).markBody()
     }
 

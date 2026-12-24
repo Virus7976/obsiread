@@ -15,6 +15,8 @@ import app.obsi.core.link.*
 import app.obsi.core.share.*
 
 import android.app.Application
+import app.obsi.core.ai.AnalysisBook
+import app.obsi.core.ai.AnalysisBooks
 import app.obsiread.data.Article
 import app.obsiread.data.Clipper
 import app.obsiread.data.Library
@@ -29,6 +31,8 @@ import app.obsi.core.data.SettingsStore
 import app.obsi.core.data.VaultStore
 import app.obsi.core.obsidian.ClipperImport
 import app.obsi.core.update.SelfUpdate
+import app.obsi.core.data.ReadHabit
+import app.obsi.core.data.ReadSittings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -145,6 +149,21 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         settings.state.map { it.recentTags }.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, settings.value.recentTags)
     }
 
+    /** Each sitting of reading on this phone, for how long you usually read of an evening ([ReadHabit]). */
+    val readSittings: ReadSittings by lazy { ReadSittings(java.io.File(filesDir, "read-sittings.json")) }
+
+    /** Your reading speed, words a minute, learned from everything you read; 230 until there is enough. */
+    val readWpm: kotlinx.coroutines.flow.StateFlow<Int> by lazy {
+        library.articles.map { list -> ReadHabit.wpm(list.map { it.readMs to it.placeWord.coerceIn(0, it.meta.words.coerceAtLeast(0)) }) }
+            .distinctUntilChanged().stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, ReadHabit.FALLBACK_WPM)
+    }
+
+    /** How long you usually read of an evening, or null until a few evenings are known. */
+    val usualEvening: kotlinx.coroutines.flow.StateFlow<Long?> by lazy {
+        readSittings.log.map { ReadHabit.usualEvening(it, System.currentTimeMillis()) }
+            .distinctUntilChanged().stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
+    }
+
     /** An article another Obsi app asked to open, and where in it. The app opens it and clears it. */
     val openItem = MutableStateFlow<Pair<String, Double>?>(null)
 
@@ -176,6 +195,17 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         ObsiOpen.register(this)
         // NFC tags: ObsiRead's own actions (its screens, Up next, Listen).
         ReadNfc.register(this)
+        // "Add to ObsiRead Books" on an analysis made here: straight into Books, no share step.
+        AnalysisBooks.addHere = { _, file ->
+            val (id, _) = addDocFrom(android.net.Uri.fromFile(file), file.name, toBooks = true)
+            openItem.value = id to -1.0
+            // Back to the reader from the analysis screen, where the book opens.
+            withContext(Dispatchers.Main) {
+                packageManager.getLaunchIntentForPackage(packageName)?.let { i ->
+                    runCatching { startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) }
+                }
+            }
+        }
         showBookWork()
         // Notes list the words saved from each article, under its highlights.
         app.obsiread.obsidian.NoteBuilder.vocab = { app.obsi.core.data.Vocabulary.get(this).everything() }
@@ -535,15 +565,20 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         val taken = withContext(Dispatchers.IO) { app.obsiread.data.DocStore.take(this@ObsiReadApp, uri, name) }
             ?: throw java.io.IOException("That file could not be read.")
         val (id, title, ext) = taken
+        // An analysis book (from Analyze, in any Obsi app) replaces the earlier book of the same analysis.
+        val analysis = if (ext == "epub") app.obsiread.data.DocStore.file(this, id)?.let { AnalysisBook.keyIn(it) } else null
         library.get(id)?.let { a ->
             if (toBooks && !a.meta.isBook) library.edit(id) { it.copy(meta = it.meta.copy(inBooks = true)) }
+            if (analysis != null) bookPrefs.edit().putString("analysis:$analysis", id).apply()
             return id to false
         }
         return withContext(Dispatchers.Default) {
             // A file with no text is not kept on the phone.
             try {
                 val file = app.obsiread.data.DocStore.file(this@ObsiReadApp, id) ?: throw java.io.IOException("That file could not be read.")
-                keepDoc(file, id, ext, title, "", toBooks) to true
+                val kept = keepDoc(file, id, ext, title, "", toBooks)
+                if (analysis != null) replaceAnalysisBook(analysis, kept)
+                kept to true
             } catch (e: Throwable) {
                 app.obsiread.data.DocStore.file(this@ObsiReadApp, id)?.delete()
                 app.obsiread.data.DocStore.pictureDir(this@ObsiReadApp, id).deleteRecursively()
@@ -564,6 +599,23 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         library.upsert(Article(meta = meta, addedAt = System.currentTimeMillis()))
         // A document can run to hundreds of pages, so its voice is made only when it is asked for.
         return meta.id
+    }
+
+    /**
+     * The new book of an analysis takes the earlier one's place: your reading place, time read, highlights,
+     * bookmarks and tags come across, and the earlier book goes.
+     */
+    private fun replaceAnalysisBook(key: String, id: String) {
+        val old = bookPrefs.getString("analysis:$key", null)?.takeIf { it != id }
+        bookPrefs.edit().putString("analysis:$key", id).apply()
+        val was = old?.let { library.get(it) } ?: return
+        library.edit(id) { a ->
+            a.copy(
+                positionSec = was.positionSec, readingSpot = was.readingSpot, readMs = was.readMs, startedAt = was.startedAt,
+                playedAt = was.playedAt, highlights = was.highlights, bookmarks = was.bookmarks, tags = was.tags, pinned = was.pinned,
+            )
+        }
+        removeVideo(old)
     }
 
     // ---------- books ----------

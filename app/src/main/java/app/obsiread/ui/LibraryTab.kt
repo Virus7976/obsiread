@@ -437,10 +437,15 @@ private fun FolderFinish(offer: ListFinish.Offer, total: Int, here: String, spac
             ListFinish.Offer.Archive -> {
                 val folders = if (space == app.bookFolders.space) app.bookFolders else app.articleFolders
                 val from = FolderTree.parent(here)
+                val had = folders.paths().any { FolderTree.same(it, ListFinish.ARCHIVE) }
                 val box = folders.ensure(ListFinish.ARCHIVE)
                 folders.move(here, box)?.let { moved ->
                     onGo(from)
-                    app.undoable.value = ObsiReadApp.Undoable("Moved ${FolderTree.name(here)} to ${ListFinish.ARCHIVE}") { folders.move(moved, from) }
+                    // The Archive folder, when this made it: Undo takes it away again while nothing else is in it.
+                    app.undoable.value = ObsiReadApp.Undoable("Moved ${FolderTree.name(here)} to ${ListFinish.ARCHIVE}") {
+                        folders.move(moved, from)
+                        if (!had && folders.isEmpty(box)) folders.delete(box)
+                    }
                 }
             }
         }

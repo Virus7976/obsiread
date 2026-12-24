@@ -6,8 +6,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * How the text looks, kept for each book: the font, its size and weight, the spacing and the margins. A book
- * opens the way you left it; a book you never opened starts from the look you used last. Articles share one
+ * How the text looks, kept for each book: the font, its size and weight, the spacing, the margins and the page's
+ * colours. A book opens the way you left it; a book you never opened starts from the look you used last. Articles share one
  * look of their own, so a big novel font never lands on a news page.
  */
 @Serializable
@@ -25,6 +25,8 @@ data class BookLook(
     val lineLength: Int = 1,
     val justify: Boolean = false,
     val hyphenate: Boolean = true,
+    /** The page's colours (Settings › Reader theme). Blank in a look kept before this: the theme in use stays. */
+    val theme: String = "",
 ) {
     /** [s] with this look in it. Everything else in [s] stays. */
     fun applyTo(s: AppSettings): AppSettings = s.copy(
@@ -42,6 +44,7 @@ data class BookLook(
         lineLength = lineLength,
         justify = justify,
         hyphenate = hyphenate,
+        readerTheme = theme.ifBlank { s.readerTheme },
     )
 
     companion object {
@@ -52,6 +55,7 @@ data class BookLook(
             font = s.readerFont, fontPath = s.customFontPath, fontName = s.customFontName, weight = s.fontWeight,
             size = s.readerFontSize, line = s.lineHeight, paragraph = s.paragraphSpacing, letters = s.letterSpacing,
             side = s.sideMargin, width = s.maxWidth, lineLength = s.lineLength, justify = s.justify, hyphenate = s.hyphenate,
+            theme = s.readerTheme,
         )
 
         /** Whose look an item keeps: its own for a book or a file, the shared one for an article. */

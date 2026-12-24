@@ -122,6 +122,12 @@ class HighlightRoundThreeTest {
         assertEquals(BookLook.ARTICLES, BookLook.keyFor("id1", false))
     }
 
+    @Test fun aBookKeepsItsThemeAndAnOldLookKeepsTheOneInUse() {
+        val s = AppSettings(readerTheme = "app")
+        assertEquals("sepia", BookLook.of(s.copy(readerTheme = "sepia")).applyTo(s).readerTheme)
+        assertEquals("app", BookLook(theme = "").applyTo(s).readerTheme)
+    }
+
     @Test fun aRemovedFontFileFallsBackToTheOneInUse() {
         val s = AppSettings(customFontPath = "/fonts/now.ttf")
         assertEquals("/fonts/now.ttf", BookLook(fontPath = "").applyTo(s).customFontPath)
