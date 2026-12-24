@@ -17,3 +17,70 @@
 - NFC tags: new step Open today's daily note, made from your template when today has none yet.
 - NFC tags: new steps Up next (listen to it or open it) and Listen (reads aloud what you read last, or one you pick).
 - Back to now now sits on the time under the title (and on the time by the seek bar): it turns accent with ⌖; tap it to go back. The floating dot is gone.
+- Tag ideas only set up steps that can work: Gym plays your queue when you have no playlists, Kitchen reads Up next when you follow no podcasts, Study leaves out the course when you have none.
+- Open today's daily note from a tag never makes a second copy of the note.
+- With AI set up, ⋮ in the reader has its own Analyze… row: analyze your highlights, run a deep analysis or open past ones, one tap from the page.
+- When an analysis is ready to review, a ring shows on ⋮ and the row says Analysis ready to review; tapping it opens the review.
+- Search for analyze, deep or AI to find your analyses, or how to set AI up.
+- Analyses sits under More on Home, beside Highlights, with how many wait for review.
+- In Save and share, tap Select on a group (clips, chapters, files) to tick several, then Save them all in one go or Share them as one zip. All picks every one of the kind you ticked.
+- Hold a row in Save and share for its options: Save as, Rename, and for a clip, move its start or end a second at a time.
+- Deep analysis uses far fewer AI tokens: repeated caption lines are dropped, the shared part of each request is cached, and running it again reuses the parts that did not change.
+- Deep analysis runs wholly on the service you pick for big jobs, so DeepSeek on its own works; long DeepSeek answers no longer time out or go over its limits.
+- Everything a deep analysis finds is kept on the phone, so the same item never has to be analysed again.
+- Everything AI learns about an item is kept on the phone and in your vault (Obsi/ObsiRead/Knowledge), so it never has to read it again. The Clips plugin on the computer reads the same files.
+- What AI did: Settings › AI lists every AI job with what it was about, the model, tokens and cost, what it made, and Undo where it can be taken back.
+- Ask a question in search ("who is…", "what does … say about…"): answered from what you have read and watched, with numbered sources that open the right place. Save the answer as a note.
+- Search shows "Everything about X" for people, places and ideas AI found, across every item.
+- Analyze shows the model and about what it will cost before it runs, and how many parts were reused after.
+- Fewer AI calls: tags, fields and highlight context reuse what was already worked out.
+- Books keep their ISBN, publisher and year in the analysis note and the knowledge file, so each book is clearly that book.
+- The Analyze sheet no longer says Analyze twice.
+- With no highlights yet, the Analyze sheet still shows Analyze my highlights and says how to make one, so it is clear why only Deep analysis can run.
+- An item AI worked on (context, tags, fields) but never analysed shows What AI did in its Analyze rows, to see or undo what it made.
+- Hold an item in the library for Analyze… too (with AI set up), the same as ⋮ in the reader. It says when an analysis is running or ready to review.
+- Rename in Save and share starts with the words you added last time ("Lecture " before the name, say), so one tap names it the same way.
+- While picking in a Save and share group, All picks the kind you saved last time ("All MP4").
+- Every pick bar has All right in the bar, as in Save and share, instead of Select all inside ⋮.
+- On the Highlights page, hold a card for its options (the same menu as its ⋮), with Select several at the end. While picking, the bar says how many are picked and has All and None.
+- A hold on an action row in Save and share no longer opens an empty menu.
+- When a state filter hides every article, Clear the filter is right under the message.
+- In Save and share, after you nudge a clip, pick another quality or rename a row, a tap saves the new file instead of opening the one saved before.
+- While picking in Save and share, TalkBack says whether each row is ticked.
+- Cancel on Save N stops before the next file starts.
+- With AI set up only for big jobs (DeepSeek on its own, say), Analyze my highlights and Ask work instead of saying to set up AI.
+- An item's knowledge file in the vault keeps one name, so a changed title never leaves a second, stale copy for Clips, and the file never grows past what Clips reads.
+- Ask's "who is…" answer quotes the item it lists first, and a saved answer whose question has a backslash or quotes keeps its properties in Obsidian.
+- A deep analysis no longer fails when AI quotes a very long passage written short with "…".
+- Search with AI results is quicker: what AI knows is read once, not on every letter.
+- Hold an article or a book for a menu that opens out of it: Open (Read for a book), Listen next, Move to the folder you used last (one tap, with Undo), Move to another folder, Mark as done, Analyze (with AI set up), Save and share, More and Remove, with Select several last. Same order as ObsiTube and ObsiLearn.
+- Move to a folder lists the folder you used last first, for one article, picked articles and picked books.
+- The sleep timer you set last sits right after Off.
+- An article row says how long a read it is, or how far you are and how much is left.
+- A followed feed says how many posts are new.
+- An answer you asked for, found in another Obsi app's search, opens its Ask page in ObsiRead instead of an empty screen.
+- Open in an article's hold menu has a book icon instead of Play.
+- An article row's second line says how far you are and how much is left first, then highlights, then the site, so it fits. How often you read it and Clipped are in its sheet, under the title. Reading now puts the time first too.
+- Under a book's cover, how far you are comes first. How often you read it is in its sheet.
+- Rows in every list use the same dot between their parts.
+- Hold a feed post for the same menu as a library row: Read, Save without opening, Share, More and Hide.
+- Hold an article or a book in search for its menu, as in the library.
+- Settings: Read aloud shows the voice and speed.
+- An article's More page has What AI did for this when AI made or found anything for it.
+- Pull to refresh checks four feeds at a time, and a feed that has not changed answers in a few bytes, so it is quicker and uses less data.
+- With the search box empty, your last 5 searches sit at the top. Tap one to search again, hold it to forget it (with Undo).
+- A search you only read the results of is remembered too when you close search, as long as it found something.
+- In search, a hold menu's Move to a folder and Mark as done show Undo on the search sheet. Mark as done from search can now be undone.
+- The app icon's Continue shortcut says what it opens: "Read" and the article's name.
+- When every article in a folder is done, one row at the bottom opens the next folder with something left, or moves this one into an Archive folder (with Undo).
+- With only one folder to move to, an article's hold menu offers Move to it in one tap.
+- An empty Up next says how to fill it with the words the menu uses: hold an article and tap Listen next. Its icon matches the Up next tab.
+- Settings: Highlights shows the layout each highlight is written in; Weekly note shows On or Off.
+- Undo after archiving a finished folder also takes away the Archive folder it made, when nothing else is in it.
+- Time left on articles and books goes by your own reading speed, learned from everything you read, from the first page of a new book.
+- Reading now says Finish tonight when what is left fits in the time you usually read of an evening.
+- Opening a book where you left off, the paragraph you were in glows softly for a moment, then fades.
+- Each book keeps its own reader theme too, as it already kept its font and size.
+- Deep analysis now compiles what a book or article says by topic, with links to every place it comes up, and picks a layout for the kind of text (argument, how-to, lessons, story).
+- The analysis review shows the topics; tap a place to open the book there.
+- A finished analysis has "Add to ObsiRead Books": it goes straight into Books as "<title> (analysis)"; an analysis sent from ObsiTube or ObsiLearn lands there too, and a new one replaces the old one with your place kept.
