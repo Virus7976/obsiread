@@ -89,7 +89,7 @@ fun bylineOf(m: ArticleMeta): String = listOfNotNull(
     m.siteName.takeIf { it.isNotBlank() && !it.equals(m.author.trim(), ignoreCase = true) },
     Template.formatDate(m.published, "D MMM YYYY"),
     "${m.minutes} min read".takeIf { !m.doc && !m.isBook },
-).joinToString("  ·  ")
+).joinToString(" · ")
 
 private class Peeked(val json: String, val meta: ArticleMeta, val built: ArticleDoc.Built)
 

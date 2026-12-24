@@ -22,6 +22,7 @@ import app.obsi.core.share.*
 import app.obsiread.data.Place
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -181,6 +182,12 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
     val counts = all.groupingBy { it.kind }.eachCount()
     val shown = if (filter == null || counts[filter] == null) all else all.filter { it.kind == filter }
 
+    // A hold on an article or book row: the library's menu, out of the row. A deeper choice opens its sheet.
+    var holdKey by remember { mutableStateOf<String?>(null) }
+    var holdOpen by remember { mutableStateOf(false) }
+    var actionsFor by remember { mutableStateOf<String?>(null) }
+    var actionsStep by remember { mutableStateOf<String?>(null) }
+
     fun open(h: Hit) {
         if (query.isNotBlank()) app.settings.update { it.copy(recentSearches = SearchHistory.addSearch(it.recentSearches, query)) }
         SearchHistory.opened(ctx, SearchOpen(h.kind.name, h.videoId.ifEmpty { h.ref }, h.title, h.snippet?.takeIf { h.kind == HitKind.Highlight || h.kind == HitKind.Text }?.let { Words.clip(it.removePrefix("…"), 80) } ?: h.subtitle, h.sec))
@@ -273,13 +280,23 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
                     if (!sq.hasFilters) lookUpWord(words)
                     // Keys must never repeat, or the list crashes: the same word twice in one line is two hits.
                     items(shown.distinctBy { hitKey(it) }, key = { hitKey(it) }) { h ->
-                        HitRow(h, byId[h.videoId]?.meta) { open(h) }
+                        val id = h.videoId.takeIf { it.isNotEmpty() && byId[it] != null }
+                        Box {
+                            HitRow(h, byId[h.videoId]?.meta, onLongClick = id?.let { { holdKey = hitKey(h); holdOpen = true } }) { open(h) }
+                            if (id != null && holdKey == hitKey(h)) VideoHoldMenu(
+                                id, holdOpen, onDismiss = { holdOpen = false }, onOpen = { nav.openVideo(it); onDismiss() },
+                                onSheet = { step -> actionsStep = step; actionsFor = id },
+                                onSelect = null,
+                                onToggleDone = { x -> byId[x]?.let { app.setDone(x, !it.done) } },
+                            )
+                        }
                     }
                     otherAppsResults(others, words)
                 }
             }
         }
     }
+    actionsFor?.let { id -> VideoActionsSheet(id, startStep = actionsStep, onDismiss = { actionsFor = null; actionsStep = null }) }
 }
 
 private fun hitKey(h: Hit) = listOf(h.kind.name, h.videoId, h.sec.toString(), h.ref, h.snippetMatch?.first?.toString().orEmpty(), h.title).joinToString("|")
@@ -351,11 +368,12 @@ private fun EmptyState(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun HitRow(h: Hit, meta: app.obsiread.data.ArticleMeta? = null, onClick: () -> Unit) {
+private fun HitRow(h: Hit, meta: app.obsiread.data.ArticleMeta? = null, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongClick, onClick = onClick).padding(horizontal = 20.dp, vertical = 9.dp),
         verticalAlignment = Alignment.Top,
     ) {
         when (h.kind) {
@@ -391,7 +409,7 @@ private fun HitRow(h: Hit, meta: app.obsiread.data.ArticleMeta? = null, onClick:
                     )
                 }
                 Text(
-                    h.title + if (h.subtitle.isNotBlank()) "  ·  " + h.subtitle else "",
+                    h.title + if (h.subtitle.isNotBlank()) " · " + h.subtitle else "",
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),
                 )
@@ -401,7 +419,7 @@ private fun HitRow(h: Hit, meta: app.obsiread.data.ArticleMeta? = null, onClick:
                 val sub = listOfNotNull(
                     meta?.shelf?.takeIf { h.kind == HitKind.Video }?.let { FolderTree.where(it) }?.ifBlank { null },
                     h.subtitle.ifBlank { null },
-                ).joinToString("  ·  ")
+                ).joinToString(" · ")
                 if (sub.isNotBlank()) Text(
                     sub, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )

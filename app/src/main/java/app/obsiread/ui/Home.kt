@@ -459,6 +459,14 @@ fun HomeScreen(
             onToggleDone = { toggleDone(it) },
         )
     }
+    // A hold on a feed post: the same menu as a library row, out of the row. More… opens the post's sheet.
+    val postMenu: @Composable (String, FreshItem, Boolean) -> Unit = { list, f, isNew ->
+        if (holdId == list + ":" + f.item.link) FeedPostHoldMenu(
+            f, holdOpen, onDismiss = { holdOpen = false }, onOpen = { openFeedItem(f.item.link) },
+            onHide = if (isNew) ({ hidePost(f.item.link) }) else null,
+            onMore = { postFor = f to isNew },
+        )
+    }
     fun togglePin(id: String) {
         val was = byId[id]?.pinned ?: return
         app.library.edit(id) { it.copy(pinned = !was) }
@@ -728,7 +736,10 @@ fun HomeScreen(
             if (browsing && fresh.isNotEmpty()) {
                 item("feed-label") { SectionHeader("New from your feeds", fresh.size, always = true, limit = 3) { page = "feeds" } }
                 items(shownNew.take(3), key = { "fd" + it.item.link }) { f ->
-                    FeedRow(f, { openFeedItem(f.item.link) }, { hidePost(f.item.link) }, loading = f.item.link in feedLoading, onHold = { postFor = f to true })
+                    Box {
+                        FeedRow(f, { openFeedItem(f.item.link) }, { hidePost(f.item.link) }, loading = f.item.link in feedLoading, onHold = { holdAt("fd", f.item.link) })
+                        postMenu("fd", f, true)
+                    }
                 }
             } else if (browsing && feedState.feeds.isNotEmpty()) {
                 // Nothing new, but the feeds you follow are still one tap away, to read old posts or stop one.
@@ -745,8 +756,11 @@ fun HomeScreen(
                 }
                 if (feed != null) items(feedPosts, key = { "fi" + it.item.link }) { f ->
                     val post = f.item
-                    FeedRow(f, { openFeedItem(post.link) }, null, loading = post.link in feedLoading, onHold = { postFor = f to false },
-                        selected = keyList.getOrNull(keyIdx)?.item?.link == post.link)
+                    Box {
+                        FeedRow(f, { openFeedItem(post.link) }, null, loading = post.link in feedLoading, onHold = { holdAt("fi", post.link) },
+                            selected = keyList.getOrNull(keyIdx)?.item?.link == post.link)
+                        postMenu("fi", f, false)
+                    }
                 }
             } else if (showLibrary && page != null) {
                 val pageTitle = when (page) { "feeds" -> "Feeds"; "resume" -> "Reading now"; else -> "Pinned" }
@@ -782,8 +796,11 @@ fun HomeScreen(
                         SectionHeader(if (catchingUp) "Best of what is new" else "New posts", fresh.size, limit = Int.MAX_VALUE) {}
                     }
                     items(shownNew, key = { "fp" + it.item.link }) { f ->
-                        FeedRow(f, { openFeedItem(f.item.link) }, { hidePost(f.item.link) }, loading = f.item.link in feedLoading, onHold = { postFor = f to true },
-                            selected = keyList.getOrNull(keyIdx)?.item?.link == f.item.link)
+                        Box {
+                            FeedRow(f, { openFeedItem(f.item.link) }, { hidePost(f.item.link) }, loading = f.item.link in feedLoading, onHold = { holdAt("fp", f.item.link) },
+                                selected = keyList.getOrNull(keyIdx)?.item?.link == f.item.link)
+                            postMenu("fp", f, true)
+                        }
                     }
                     // After the best few: every post, or the rest put away in one go (with Undo).
                     if (catchingUp) item("feeds-rest") {
@@ -1117,17 +1134,16 @@ internal fun VideoRow(v: Article, onMore: (String) -> Unit, onLongPress: (String
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             // One quiet line with what matters about it.
-            val facts = listOfNotNull(
+            // Most useful first, since a long line is cut at the end: how far and what is left, then highlights,
+            // then where it is from. How often it was read and Clipped live in its sheet.
+            val facts = RowLines.join(
                 // In search and Every article, where it lives, since the folder is not open.
                 FolderTree.where(folder).takeIf { it.isNotEmpty() },
-                byLine(v).takeIf { it.isNotBlank() },
-                // How long a read it is, or how far you are and what is left. A row with a ring shows that instead.
-                if (v.done || progress != null) null else RowLines.reading(v.placeWord.toDouble(), v.meta.words),
-                v.highlights.size.takeIf { it > 0 }?.let { if (it == 1) "1 highlight" else "$it highlights" },
-                "Done".takeIf { v.done },
-                "Clipped".takeIf { v.clippedAt > 0 },
+                when { Waiting.isWaiting(v) -> Waiting.lineFor(v); v.done -> "Done"; else -> timeLine(v) },
+                RowLines.highlights(v.highlights.size),
+                sourceOf(v),
             )
-            if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (facts.isNotEmpty()) Text(facts, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OfflineBadge(v.meta.id)
         }
         when {
@@ -1239,20 +1255,26 @@ private fun SectionHeader(title: String, count: Int, always: Boolean = false, li
 }
 
 /**
- * The line under an article's title: its site (or who wrote it), then how long it is or how far you are,
- * then how many times you read it. "nytimes.com · 40% · 7 min left".
+ * The line under an article's title: how far you are or how long it is, then its site (or who wrote it), since
+ * a long line is cut at the end. "40% · 7 min left · nytimes.com". How many times you read it is in its sheet.
  */
 internal fun byLine(v: Article): String {
-    val from = v.meta.siteName.ifBlank { v.meta.author }.ifBlank { null }
+    // A link shared with no internet says so, quietly, until its page is read.
+    if (Waiting.isWaiting(v)) return RowLines.join(Waiting.lineFor(v), sourceOf(v))
+    return RowLines.join(timeLine(v), sourceOf(v))
+}
+
+/** The site or author an article is from; null when neither is known. */
+internal fun sourceOf(v: Article): String? = v.meta.siteName.ifBlank { v.meta.author }.ifBlank { null }
+
+/** "8 min" before you start, "34% · 5 min left" on the way; null when done or the length is unknown. */
+internal fun timeLine(v: Article): String? {
     val p = v.progress()
-    val time = when {
+    return when {
         v.done || v.meta.words <= 0 -> null
-        v.reading() && p >= 0.01f -> "${(p * 100).toInt()}% · ${minutesLabel(((1f - p) * v.meta.words).toInt().let { (it + 229) / 230 })} left"
+        v.reading() && p >= 0.01f -> "${(p * 100).toInt()}%" + RowLines.SEP + minutesLabel(((1f - p) * v.meta.words).toInt().let { (it + 229) / 230 }) + " left"
         else -> minutesLabel(v.meta.minutes)
     }
-    // A link shared with no internet says so, quietly, until its page is read.
-    if (Waiting.isWaiting(v)) return listOfNotNull(from, Waiting.lineFor(v)).joinToString(" · ")
-    return listOfNotNull(from, time, app.obsi.core.data.readTimes(v.reads).ifBlank { null }).joinToString(" · ")
 }
 
 /**

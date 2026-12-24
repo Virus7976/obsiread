@@ -57,6 +57,9 @@ import app.obsiread.data.Feed
 import app.obsiread.data.FeedSmarts
 import app.obsiread.data.FreshItem
 import app.obsi.core.ui.ListRow
+import app.obsi.core.ui.HoldItem
+import app.obsi.core.ui.LibraryHoldMenu
+import androidx.compose.material.icons.rounded.MoreHoriz
 import app.obsi.core.ui.GroupCard
 import app.obsi.core.ui.RowAction
 import app.obsi.core.ui.SheetHeader
@@ -230,6 +233,29 @@ fun FeedPostSheet(
             }
         }
     }
+}
+
+/**
+ * What a hold on a feed post opens: the same menu as a library row, in the same order, growing out of the row.
+ * More… opens the post's sheet, with Open in the browser and Mute posts like this.
+ */
+@Composable
+fun FeedPostHoldMenu(f: FreshItem, expanded: Boolean, onDismiss: () -> Unit, onOpen: () -> Unit, onHide: (() -> Unit)?, onMore: () -> Unit) {
+    val readApp = LocalApp.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val link = f.item.link
+    LibraryHoldMenu(
+        expanded, onDismiss,
+        open = HoldItem("Read", Icons.AutoMirrored.Rounded.MenuBook, onClick = onOpen),
+        addTo = HoldItem("Save without opening", Icons.Rounded.BookmarkAdd) { saveFeedPost(readApp, link) },
+        saveShare = HoldItem("Share…", Icons.Rounded.Share) {
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(android.content.Intent.EXTRA_TEXT, link).putExtra(android.content.Intent.EXTRA_SUBJECT, f.item.title)
+            runCatching { ctx.startActivity(android.content.Intent.createChooser(send, null)) }
+        },
+        more = HoldItem("More…", Icons.Rounded.MoreHoriz, onClick = onMore),
+        remove = onHide?.let { HoldItem("Hide", Icons.Rounded.VisibilityOff, onClick = it) },
+    )
 }
 
 /** One thing to mute, as a round tap target. */

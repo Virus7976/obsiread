@@ -320,7 +320,7 @@ fun AppRoot(app: ObsiReadApp, incomingLink: String?, onLinkConsumed: () -> Unit)
                         Screen.Settings -> SettingsScreen(
                             onBack = { pop() },
                             onEditTemplate = { stack.add(Screen.Template(it)) },
-                            appPages = listOf(SettingsEntry("listen", "Read aloud", "Voice, speed, offline audio", androidx.compose.material.icons.Icons.Rounded.Headphones)),
+                            appPages = listOf(SettingsEntry("listen", "Read aloud", "Voice, speed, offline audio", androidx.compose.material.icons.Icons.Rounded.Headphones, rememberListenValue())),
                             onAppPage = { if (it == "listen") stack.add(Screen.Listen) },
                         )
                         Screen.Listen -> ListenSettingsScreen(onBack = { pop() })

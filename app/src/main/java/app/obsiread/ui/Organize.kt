@@ -83,8 +83,10 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import app.obsi.core.ui.DrawerMenu
@@ -225,6 +227,7 @@ fun VideoActionsSheet(
                         listOfNotNull(
                             if (v.done) "Done" else if (p > 0.005f) "${(p * 100).toInt()}% read" else "Not started",
                             if (v.readMs > 60_000) readTimeLabel(v.readMs) + " spent" else null,
+                            readTimes(v.reads).ifBlank { null },
                             if (p > 0.005f && !v.done) "${minutesLabel(((v.meta.words * (1 - p)).toInt() + 229) / 230)} left"
                             else "${minutesLabel((v.meta.words + 229) / 230)} to read",
                         ).joinToString("\n"),
@@ -239,6 +242,9 @@ fun VideoActionsSheet(
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Text(v.meta.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(v.meta.author, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // What the row leaves out to stay short: how often it was read, and whether it went to the vault.
+                    val also = RowLines.join(readTimes(v.reads).ifBlank { null }, "Clipped".takeIf { v.clippedAt > 0 })
+                    if (also.isNotEmpty()) Text(also, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (onOpen != null && inLib) {
@@ -348,6 +354,12 @@ fun VideoActionsSheet(
                 // A row you can only fail with is not offered. It shows up once there is a note to open.
                 if (videoNote(app, v) != null) {
                     if (any) RowDivider(); ListRow(Icons.Rounded.Description, "Open note") { if (openVideoNote(ctx, app, v)) onDismiss() }; any = true
+                }
+                // Everything AI made or found for this one, to see or undo. Only when there is something.
+                rememberAiDidFor("read:$videoId")?.let { did ->
+                    if (any) RowDivider()
+                    ListRow(Icons.Rounded.AutoAwesome, "What AI did for this", subtitle = did) { AnalysisUi.openAiDid(ctx, "read:$videoId"); onDismiss() }
+                    any = true
                 }
                 // Name, picture, category and tags: all the typing lives here, never on the first page.
                 if (inLib) {
@@ -475,7 +487,7 @@ fun VideoHoldMenu(
     val analyze = rememberAnalyzeState("read:$videoId", v.meta.title)
     LibraryHoldMenu(
         expanded, onDismiss,
-        open = HoldItem(if (book) "Read" else "Open", Icons.Rounded.PlayArrow) { onOpen(videoId) },
+        open = HoldItem(if (book) "Read" else "Open", Icons.AutoMirrored.Rounded.MenuBook) { onOpen(videoId) },
         playNext = if (book) null else HoldItem(QueueWords.next, Icons.AutoMirrored.Rounded.PlaylistPlay) { app.queue.playNext(videoId) },
         addToLast = last?.let { to ->
             HoldItem("Move to ${FolderTree.name(to)}", Icons.Rounded.DriveFileMove) {

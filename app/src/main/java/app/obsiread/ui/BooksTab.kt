@@ -13,6 +13,7 @@ import app.obsi.core.ui.ExportChoice
 import app.obsi.core.ui.ExportSheet
 import app.obsi.core.ui.PickItem
 import app.obsi.core.ui.QuickPick
+import app.obsi.core.ui.RowLines
 import app.obsi.core.ui.bulkMakePrivate
 import app.obsi.core.ui.undoNotice
 import app.obsi.core.data.readTimes
@@ -521,13 +522,13 @@ fun BookCard(b: Article, modifier: Modifier, onOpen: (String) -> Unit, onMore: (
             }
         }
         Text(b.meta.title, Modifier.padding(top = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-        val under = listOfNotNull(
-            b.meta.author.ifBlank { null },
+        // How far first, since the line is cut at the end. How often it was read is in its sheet.
+        val under = RowLines.join(
             if (p > 0.005f && !b.done) "${(p * 100).toInt()}%" else null,
             // When you will likely finish at your own pace, once there is enough reading to say.
             if (p > 0.005f && !b.done) BookPace.of(b)?.let { BookPace.short(it, java.time.LocalDate.now()) } else null,
-            readTimes(b.reads).ifBlank { null },
-        ).joinToString(" · ")
+            b.meta.author.ifBlank { null },
+        )
         if (under.isNotBlank()) Text(under, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

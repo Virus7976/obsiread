@@ -1,6 +1,7 @@
 package app.obsiread.data
 
 import android.content.Context
+import app.obsi.core.data.HttpWords
 import app.obsi.core.data.JsonFileStore
 import app.obsi.core.data.KnownFeeds
 import app.obsi.core.data.storeJson
@@ -12,6 +13,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
 import org.w3c.dom.Element
 import org.w3c.dom.Node
@@ -53,6 +59,9 @@ data class Feed(
     val seen: List<String> = emptyList(),
     /** New posts go into the library by themselves and are read to be there offline, like a newsletter. */
     val autoSave: Boolean = false,
+    /** What the site said its feed was last time (ETag, Last-Modified), so the next check can ask only for news. */
+    val etag: String = "",
+    val modified: String = "",
 )
 
 @Serializable
@@ -276,6 +285,30 @@ class FeedStore(context: Context) : JsonFileStore<FeedState>(File(context.filesD
         }
     }
 
+    /** A feed's text and what the site called this copy of it. */
+    private class Fetched(val body: String, val etag: String, val modified: String)
+
+    /**
+     * Reads [f] again, or null when the site says nothing changed since the last read (a 304: a few bytes, not
+     * the whole feed). It asks that only when there are posts from last time to keep showing.
+     */
+    private suspend fun getIfChanged(f: Feed): Fetched? = withContext(Dispatchers.IO) {
+        val b = okhttp3.Request.Builder().url(f.url)
+            .header("User-Agent", "ObsiRead/" + BuildConfig.VERSION_NAME + " (https://github.com/Virus7976/obsiread)")
+            .header("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.8")
+        if (f.items.isNotEmpty()) {
+            if (f.etag.isNotBlank()) b.header("If-None-Match", f.etag)
+            if (f.modified.isNotBlank()) b.header("If-Modified-Since", f.modified)
+        }
+        http.newCall(b.build()).execute().use { r ->
+            if (r.code == 304) return@use null
+            if (!r.isSuccessful) throw IOException(HttpWords.say(r.code, "The site"))
+            val body = r.body ?: throw IOException("The site sent nothing.")
+            if (body.contentLength() > 8_000_000) throw IOException("That page is too big.")
+            Fetched(body.string(), r.header("ETag").orEmpty(), r.header("Last-Modified").orEmpty())
+        }
+    }
+
     /**
      * Follows the feed at [url], or the feed that the page at [url] names, or one at a usual place like /feed.
      * Only its newest few posts show as new. Returns it, or throws with a message.
@@ -409,15 +442,28 @@ class FeedStore(context: Context) : JsonFileStore<FeedState>(File(context.filesD
     suspend fun check(olderThanMs: Long = 30 * 60_000L): Int = checking.withLock {
         val now = System.currentTimeMillis()
         var failed = 0
-        for (f in _state.value.feeds) {
-            if (now - f.checkedAt < olderThanMs) continue
-            val parsed = runCatching { FeedParser.parse(get(f.url).second, f.url) }.getOrNull()
+        val due = _state.value.feeds.filter { now - it.checkedAt >= olderThanMs }
+        // Four sites at a time, so a pull to refresh waits for the slowest site, not for every site in turn.
+        val gate = Semaphore(4)
+        val answers = coroutineScope { due.map { f -> async { gate.withPermit { runCatching { getIfChanged(f) } } } }.awaitAll() }
+        for ((i, f) in due.withIndex()) {
+            val got = answers[i]
+            if (got.isFailure) { failed++; continue }
+            val fetched = got.getOrNull()
+            // Nothing new on the site: only the time it was checked changes, and nothing is read or parsed.
+            if (fetched == null) {
+                _state.update { s -> s.copy(feeds = s.feeds.map { if (it.url == f.url) it.copy(checkedAt = now) else it }) }
+                continue
+            }
+            val parsed = runCatching { FeedParser.parse(fetched.body, f.url) }.getOrNull()
             if (parsed == null) { failed++; continue }
             val known = parsed.items.map { it.link }.toSet()
             val items = (parsed.items + f.items.filterNot { it.link in known }).take(MAX_ITEMS)
             val links = items.map { it.link }.toSet()
             _state.update { s ->
-                s.copy(feeds = s.feeds.map { if (it.url == f.url) it.copy(items = items, checkedAt = now, seen = it.seen.filter { l -> l in links }) else it })
+                s.copy(feeds = s.feeds.map {
+                    if (it.url == f.url) it.copy(items = items, checkedAt = now, seen = it.seen.filter { l -> l in links }, etag = fetched.etag, modified = fetched.modified) else it
+                })
             }
         }
         persist(_state.value)
