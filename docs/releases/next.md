@@ -9,3 +9,11 @@
 - While an Obsi app is open it reads tags itself, so no chooser comes up. A tag that is not set up offers Set it up (switch that off on the Tags page).
 - Tags are shared by all Obsi apps on the phone and can be saved to and loaded from the vault (Obsi/<App>/NFC tags.json) or a file.
 - NFC steps from ObsiRead: Continue, Open an article or book, Play or pause, Next, Quick note, and open Highlights, Stats, Review or Listen settings.
+- For a note: Undo now takes back only the For tag, so tags you added after it stay.
+- NFC tags: Ideas. Desk, Bed, Car, Gym, Study, Book, Kitchen and Morning are ready to use in one tap, made only from what your apps can do, then you can change anything.
+- NFC tags: an idea guesses for you. Desk picks your own Work path, Study your Study path and last course, Gym your gym path and the playlist you played last. It asks one thing at most.
+- NFC tags: a new tag offers the ideas as soon as you hold it to the phone. More menu: Start from an idea.
+- NFC tags: move a tap or a choice up or down. The next tap still does what it would have.
+- NFC tags: new step Open today's daily note, made from your template when today has none yet.
+- NFC tags: new steps Up next (listen to it or open it) and Listen (reads aloud what you read last, or one you pick).
+- Back to now now sits on the time under the title (and on the time by the seek bar): it turns accent with ⌖; tap it to go back. The floating dot is gone.
