@@ -458,11 +458,15 @@ class FeedStore(context: Context) : JsonFileStore<FeedState>(File(context.filesD
             val parsed = runCatching { FeedParser.parse(fetched.body, f.url) }.getOrNull()
             if (parsed == null) { failed++; continue }
             val known = parsed.items.map { it.link }.toSet()
-            val items = (parsed.items + f.items.filterNot { it.link in known }).take(MAX_ITEMS)
-            val links = items.map { it.link }.toSet()
+            // Merged with the feed as it is now, not as it was before the reads: a follow or change made while
+            // the sites answered is kept.
             _state.update { s ->
                 s.copy(feeds = s.feeds.map {
-                    if (it.url == f.url) it.copy(items = items, checkedAt = now, seen = it.seen.filter { l -> l in links }, etag = fetched.etag, modified = fetched.modified) else it
+                    if (it.url != f.url) it else {
+                        val items = (parsed.items + it.items.filterNot { p -> p.link in known }).take(MAX_ITEMS)
+                        val links = items.map { p -> p.link }.toSet()
+                        it.copy(items = items, checkedAt = now, seen = it.seen.filter { l -> l in links }, etag = fetched.etag, modified = fetched.modified)
+                    }
                 })
             }
         }
