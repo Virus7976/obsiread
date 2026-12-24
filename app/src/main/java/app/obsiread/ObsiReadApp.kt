@@ -1,6 +1,5 @@
 package app.obsiread
 
-import app.obsi.core.nfc.NfcScreens
 import app.obsi.core.lock.withoutPrivate
 import app.obsi.core.widget.ContinueText
 import app.obsi.core.widget.WidgetSource
@@ -175,8 +174,8 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         app.obsi.core.ObsiStart.onCreate(this)
         // A .obsi file sent by a friend (or yourself): the article or book comes in with its highlights, at its place.
         ObsiOpen.register(this)
-        // NFC tags: the screens a tag can open here.
-        NfcScreens.offer("highlights" to "Highlights", "stats" to "Stats", "review" to "Review", "listen" to "Listen settings")
+        // NFC tags: ObsiRead's own actions (its screens, Up next, Listen).
+        ReadNfc.register(this)
         showBookWork()
         // Notes list the words saved from each article, under its highlights.
         app.obsiread.obsidian.NoteBuilder.vocab = { app.obsi.core.data.Vocabulary.get(this).everything() }
