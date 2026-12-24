@@ -20,6 +20,7 @@ import app.obsi.core.link.*
 import app.obsi.core.share.*
 
 import app.obsiread.data.Place
+import app.obsiread.ObsiReadApp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -62,9 +63,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,8 +110,10 @@ import androidx.compose.material.icons.rounded.Subject
  *
  * Filters stay hidden until a colon is typed (`by:`, `tag:`, `is:new`, `in:books`, `after:7d`, `<10m`, see
  * [LibrarySearch]); then a row of hints unfolds under the box. The keyboard's search key opens the top result.
- * With the box empty: recent searches and what you opened from search lately, each one swipe from gone (with
- * Undo). [startWith] opens it with words already in, like the last search (hold the search button).
+ * With the box empty: your last searches and what you opened from search lately, each one a hold or a swipe
+ * from gone (with Undo). A search you only read the results of is kept too, when the sheet closes. Undo for a
+ * hold menu's one-tap changes shows on the sheet itself, not under it. [startWith] opens it with words already
+ * in, like the last search (hold the search button).
  */
 @Composable
 fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, startWith: String = "") {
@@ -181,6 +186,12 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
     val others = rememberOtherHits(if (sq.hasFilters) "" else words)
     val counts = all.groupingBy { it.kind }.eachCount()
     val shown = if (filter == null || counts[filter] == null) all else all.filter { it.kind == filter }
+    // The words typed when the sheet closes, while they found something: kept as a recent search.
+    val closing = remember { arrayOf("") }
+    closing[0] = if (shown.isNotEmpty() || others.isNotEmpty()) query else ""
+    DisposableEffect(Unit) {
+        onDispose { closing[0].takeIf { it.isNotBlank() }?.let { q -> app.settings.update { it.copy(recentSearches = SearchHistory.keepOnClose(it.recentSearches, q, found = true)) } } }
+    }
 
     // A hold on an article or book row: the library's menu, out of the row. A deeper choice opens its sheet.
     var holdKey by remember { mutableStateOf<String?>(null) }
@@ -204,7 +215,10 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
         onDismiss()
     }
 
+    // The app's Undo line ("Moved to Essays · Undo") is drawn under this sheet too; this copy shows it on top.
+    val undoLine = LocalUndoSnackbar.current
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+        Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             SearchField(
                 query, { query = it; filter = null }, "Search articles, highlights, notes", Modifier.focusRequester(focus),
@@ -287,13 +301,19 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
                                 id, holdOpen, onDismiss = { holdOpen = false }, onOpen = { nav.openVideo(it); onDismiss() },
                                 onSheet = { step -> actionsStep = step; actionsFor = id },
                                 onSelect = null,
-                                onToggleDone = { x -> byId[x]?.let { app.setDone(x, !it.done) } },
+                                onToggleDone = { x ->
+                                    byId[x]?.let { a ->
+                                        app.setDoneWithUndo(listOf(x), !a.done)?.let { back -> app.undoable.value = ObsiReadApp.Undoable(if (a.done) "Marked as not done" else "Marked as done", back) }
+                                    }
+                                },
                             )
                         }
                     }
                     otherAppsResults(others, words)
                 }
             }
+        }
+        SnackbarHost(undoLine, Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding().padding(bottom = 8.dp)) { ObsiSnackbar(it) }
         }
     }
     actionsFor?.let { id -> VideoActionsSheet(id, startStep = actionsStep, onDismiss = { actionsFor = null; actionsStep = null }) }

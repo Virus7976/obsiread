@@ -481,8 +481,11 @@ fun VideoHoldMenu(
     val space = if (book) app.bookFolders else app.articleFolders
     val key = if (book) Usual.FOLDER + ":book" else Usual.FOLDER
     // The folder you moved to last, while it is still there, not private, and not where this one already is.
+    // With one folder to move to and none picked yet, that one: there is nothing to ask.
     val last = remember(expanded, v.meta.shelf) {
-        Usual.get(ctx, key)?.takeIf { p -> !p.equals(v.meta.shelf, true) && space.paths().any { it.equals(p, true) } && !space.isPrivate(p) }
+        val choices = space.paths().filter { p -> !p.equals(v.meta.shelf, true) && !space.isPrivate(p) }
+        val saved = Usual.get(ctx, key)?.let { s -> choices.firstOrNull { it.equals(s, true) } }
+        Usual.pick(saved, emptyMap(), choices)
     }
     val analyze = rememberAnalyzeState("read:$videoId", v.meta.title)
     LibraryHoldMenu(

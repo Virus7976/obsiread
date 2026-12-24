@@ -88,6 +88,8 @@ import app.obsi.core.ui.sortedFor
 import app.obsi.core.ui.SwipeDone
 import app.obsiread.data.Article
 import app.obsiread.ObsiReadApp
+import app.obsi.core.data.ListFinish
+import app.obsi.core.ui.FinishRow
 
 /**
  * What the Library tab shows, like the Books tab: its view (folders, every article, sites, tags, categories),
@@ -403,6 +405,17 @@ private fun LazyListScope.foldersView(st: LibraryState, input: LibraryInput, inS
         if (kids.isNotEmpty()) item("lf-gap") { Spacer(Modifier.padding(top = 8.dp)) }
         articlesOf(list)
     }
+    // Every article in this folder done: one row at the foot opens the next folder with something left, or puts
+    // this one away in Archive. Folders already in Archive are never offered as next.
+    if (here.isNotEmpty() && input.query.isBlank()) {
+        fun put(p: String) = p.equals(ListFinish.ARCHIVE, true) || p.startsWith(ListFinish.ARCHIVE + "/", true)
+        val mine = fv.itemsIn(here)
+        val offer = ListFinish.offer(
+            fv.paths.filter { it == here || !put(it) }.map { p -> ListFinish.Part(p, FolderTree.where(p), fv.itemsIn(p)) },
+            here, { byId[it]?.done == true }, canArchive = !put(here),
+        )
+        if (offer != null) item("lf-finish") { FolderFinish(offer, mine.size, here, fv.space) { st.path.value = it } }
+    }
     if (kids.isEmpty() && list.isEmpty()) item("lf-none") {
         when {
             here.isNotEmpty() && fv.count(here) == 0 ->
@@ -412,6 +425,26 @@ private fun LazyListScope.foldersView(st: LibraryState, input: LibraryInput, inS
             else -> FilterHint("No article matches this filter.", clear)
         }
     }
+}
+
+/** The finished folder's one row: Next opens that folder; Archive moves this one into Archive, with Undo. */
+@Composable
+private fun FolderFinish(offer: ListFinish.Offer, total: Int, here: String, space: String, onGo: (String) -> Unit) {
+    val app = LocalApp.current
+    FinishRow(offer, total, archive = "Archive this folder", onClick = {
+        when (offer) {
+            is ListFinish.Offer.Next -> onGo(offer.id)
+            ListFinish.Offer.Archive -> {
+                val folders = if (space == app.bookFolders.space) app.bookFolders else app.articleFolders
+                val from = FolderTree.parent(here)
+                val box = folders.ensure(ListFinish.ARCHIVE)
+                folders.move(here, box)?.let { moved ->
+                    onGo(from)
+                    app.undoable.value = ObsiReadApp.Undoable("Moved ${FolderTree.name(here)} to ${ListFinish.ARCHIVE}") { folders.move(moved, from) }
+                }
+            }
+        }
+    })
 }
 
 /** A line saying the filter hides everything, with Clear the filter under it when [onClear] is given. */
