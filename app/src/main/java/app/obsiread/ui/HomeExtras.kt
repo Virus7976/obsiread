@@ -118,11 +118,14 @@ fun BoxScope.PixelIndicator(state: PullToRefreshState, refreshing: Boolean, char
 /** Two cards per row. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun VideoGridRow(pair: List<Article>, onOpen: (String) -> Unit, onMore: (String) -> Unit, onLongPress: (String) -> Unit = onMore, picked: Set<String>? = null) {
+fun VideoGridRow(pair: List<Article>, onOpen: (String) -> Unit, onMore: (String) -> Unit, onLongPress: (String) -> Unit = onMore, picked: Set<String>? = null, holdMenu: @Composable (String) -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         pair.forEach { v ->
+          // The hold menu grows out of this card.
+          Box(Modifier.weight(1f)) {
+            holdMenu(v.meta.id)
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
                     .then(if (picked != null && v.meta.id in picked) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
                     .combinedClickable(onLongClick = { onLongPress(v.meta.id) }) { onOpen(v.meta.id) },
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -139,6 +142,7 @@ fun VideoGridRow(pair: List<Article>, onOpen: (String) -> Unit, onMore: (String)
                 Text(byLine(v), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (v.done) DoneBadge()
             }
+          }
         }
         if (pair.size == 1) Spacer(Modifier.weight(1f))
     }

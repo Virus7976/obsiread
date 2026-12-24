@@ -179,6 +179,8 @@ fun VideoActionsSheet(
     onDismiss: () -> Unit,
     /** Starts picking several, with this one picked. When set, "Select" is the sheet's first row. */
     onSelect: (() -> Unit)? = null,
+    /** A step to open at ("move", "save", "analyze", "remove"), for a hold menu row that goes deeper. Back goes to the first page. */
+    startStep: String? = null,
 ) {
     val app = LocalApp.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -193,7 +195,7 @@ fun VideoActionsSheet(
     val scope = rememberCoroutineScope()
     // Looking costs nothing. A choice that needs the video in the library puts it there first.
     fun act(block: () -> Unit) { if (inLib) block() }
-    var step by remember(videoId) { mutableStateOf<String?>(null) }
+    var step by remember(videoId) { mutableStateOf(startStep) }
     // A step opened from More goes back to More; one opened from the first page goes back there.
     var parent by remember(videoId) { mutableStateOf<String?>(null) }
     fun go(to: String) { parent = step; step = to }
@@ -433,12 +435,67 @@ fun VideoActionsSheet(
                 },
                 onBack = { back() },
                 newIn = fv.folderOf(videoId),
+                // The folder used last comes first, and the next hold offers it in one tap.
+                usualKey = if (book) Usual.FOLDER + ":book" else Usual.FOLDER,
             )
         }
         else -> androidx.compose.runtime.LaunchedEffect(page) { step = null }
       } }
     }
 
+}
+
+/**
+ * What a hold on a library row opens: a menu growing out of the row ([LibraryHoldMenu]), in the same order as in
+ * ObsiTube and ObsiLearn. "Move to" the folder you used last is one tap, with Undo. A deeper row opens the item's
+ * sheet at that step through [onSheet]; null opens its first page.
+ */
+@Composable
+fun VideoHoldMenu(
+    videoId: String,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onOpen: (String) -> Unit,
+    onSheet: (String?) -> Unit,
+    onSelect: (() -> Unit)?,
+    /** Marks it done or not, with Undo on Home. */
+    onToggleDone: (String) -> Unit,
+) {
+    val app = LocalApp.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val videos by app.library.articles.collectAsState()
+    val v = videos.firstOrNull { it.meta.id == videoId } ?: return
+    val book = v.meta.isBook
+    val space = if (book) app.bookFolders else app.articleFolders
+    val key = if (book) Usual.FOLDER + ":book" else Usual.FOLDER
+    // The folder you moved to last, while it is still there, not private, and not where this one already is.
+    val last = remember(expanded, v.meta.shelf) {
+        Usual.get(ctx, key)?.takeIf { p -> !p.equals(v.meta.shelf, true) && space.paths().any { it.equals(p, true) } && !space.isPrivate(p) }
+    }
+    val analyze = rememberAnalyzeState("read:$videoId", v.meta.title)
+    LibraryHoldMenu(
+        expanded, onDismiss,
+        open = HoldItem(if (book) "Read" else "Open", Icons.Rounded.PlayArrow) { onOpen(videoId) },
+        playNext = if (book) null else HoldItem(QueueWords.next, Icons.AutoMirrored.Rounded.PlaylistPlay) { app.queue.playNext(videoId) },
+        addToLast = last?.let { to ->
+            HoldItem("Move to ${FolderTree.name(to)}", Icons.Rounded.DriveFileMove) {
+                val before = v.meta.shelf
+                space.moveItems(listOf(videoId), to)
+                Usual.used(ctx, key, to)
+                app.undoable.value = ObsiReadApp.Undoable("Moved to ${FolderTree.name(to)}") {
+                    app.library.editMany(setOf(videoId)) { a -> a.copy(meta = a.meta.copy(shelf = before)) }
+                }
+            }
+        },
+        addTo = HoldItem(if (last != null) "Move to another folder…" else "Move to a folder…", Icons.Rounded.DriveFileMove) { onSheet("move") },
+        done = HoldItem(if (v.done) "Mark as not done" else "Mark as done", Icons.Rounded.CheckCircle) { onToggleDone(videoId) },
+        analyze = analyze, analyzeKey = "read:$videoId", onAnalyze = { onSheet("analyze") },
+        saveShare = HoldItem("Save and share…", Icons.Rounded.IosShare) { onSheet("save") },
+        more = HoldItem("More…", Icons.Rounded.MoreHoriz) { onSheet(null) },
+        // An article goes at once, with Undo on Home. A book still asks first.
+        remove = HoldItem("Remove", Icons.Rounded.Delete, danger = true) { if (book) onSheet("remove") else app.removeSoon(listOf(videoId)) },
+        onSelect = onSelect,
+    )
 }
 
 /** A book's details on Edit the book, as text you can change. Nothing is saved until you tap Save. */

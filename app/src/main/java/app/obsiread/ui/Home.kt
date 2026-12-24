@@ -441,6 +441,22 @@ fun HomeScreen(
         val was = byId[id]?.done ?: return
         setDoneWithUndo(setOf(id), !was)
     }
+    // A hold on a library row: a menu out of that row (VideoHoldMenu). One row's menu at a time.
+    var holdId by remember { mutableStateOf<String?>(null) }
+    var holdOpen by remember { mutableStateOf(false) }
+    var actionsStep by remember { mutableStateOf<String?>(null) }
+    val hold: (String) -> Unit = { holdId = it; holdOpen = true }
+    val holdMenu: @Composable (String) -> Unit = { id ->
+        if (holdId == id) VideoHoldMenu(
+            id, holdOpen, onDismiss = { holdOpen = false }, onOpen = onOpen,
+            onSheet = { step ->
+                actionsStep = step
+                if (byId[id]?.meta?.isBook == true) books.bookFor.value = id else { actionsInPlaylist = false; actionsFor = id }
+            },
+            onSelect = if (byId[id]?.meta?.isBook == true) ({ books.picked.value = setOf(id) }) else if (showLibrary) ({ lib.startPicking(id) }) else null,
+            onToggleDone = { toggleDone(it) },
+        )
+    }
     fun togglePin(id: String) {
         val was = byId[id]?.pinned ?: return
         app.library.edit(id) { it.copy(pinned = !was) }
@@ -642,8 +658,11 @@ fun HomeScreen(
                 // The same row as every list here, with a ring for how far you are.
                 // Swipe like the library's rows: right for done, left to pin.
                 items(resumeAll.take(3), key = { "r" + it.meta.id }) { v ->
-                    SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { togglePin(v.meta.id) }) {
-                        VideoRow(v, onMoreVideo, progress = readFraction(v)) { onOpen(v.meta.id) }
+                    Box {
+                        SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { togglePin(v.meta.id) }) {
+                            VideoRow(v, onMoreVideo, onLongPress = hold, progress = readFraction(v)) { onOpen(v.meta.id) }
+                        }
+                        holdMenu(v.meta.id)
                     }
                 }
             }
@@ -691,14 +710,17 @@ fun HomeScreen(
                 },
             )
 
-            if (showBooks) booksTab(bookList, books, bookWork, query, onOpen, bookFolders)
+            if (showBooks) booksTab(bookList, books, bookWork, query, onOpen, bookFolders, onHold = hold, holdMenu = holdMenu)
 
             // The card above already shows this video, so it is not repeated here.
             val pinnedRow = pinned.filter { it.meta.id != resumeAll.firstOrNull()?.meta?.id }
             if (browsing && pinnedRow.isNotEmpty()) {
                 item("pinned-label") { SectionHeader("Pinned", pinned.size, limit = 3) { page = "pinned" } }
                 items(pinnedRow.take(3), key = { "pn" + it.meta.id }) { v ->
-                    SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { togglePin(v.meta.id) }) { VideoRow(v, onMoreVideo) { onOpen(v.meta.id) } }
+                    Box {
+                        SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { togglePin(v.meta.id) }) { VideoRow(v, onMoreVideo, onLongPress = hold) { onOpen(v.meta.id) } }
+                        holdMenu(v.meta.id)
+                    }
                 }
             }
             if (browsing && fresh.isNotEmpty()) {
@@ -778,11 +800,11 @@ fun HomeScreen(
                         val why = when {
                             query.isNotBlank() -> "Nothing here matches."
                             page == "resume" -> "Nothing half read. What you start reading shows here."
-                            else -> "Nothing is pinned. Press and hold an item, then tap Pin to the top."
+                            else -> "Nothing is pinned. Swipe an item left to pin it, or tap its ⋮ and More."
                         }
                         Text(why, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    items(list, key = { "pg" + it.meta.id }) { v -> VideoRow(v, onMoreVideo, progress = if (page == "resume") readFraction(v) else null) { onOpen(v.meta.id) } }
+                    items(list, key = { "pg" + it.meta.id }) { v -> Box { VideoRow(v, onMoreVideo, onLongPress = hold, progress = if (page == "resume") readFraction(v) else null) { onOpen(v.meta.id) }; holdMenu(v.meta.id) } }
                 }
             }
 
@@ -834,6 +856,8 @@ fun HomeScreen(
                     onMore = onMoreVideo,
                     onMoreInList = { actionsInPlaylist = true; actionsFor = it },
                     onToggleDone = ::toggleDone,
+                    onHold = hold,
+                    holdMenu = holdMenu,
                 )
             }
         }
@@ -864,6 +888,7 @@ fun HomeScreen(
                     }
                 },
                 newIn = lib.path.value,
+                usualKey = Usual.FOLDER,
             )
         }
         // Add one tag to every picked article, or set one category for all: type a new one or pick one you use.
@@ -924,7 +949,7 @@ fun HomeScreen(
                 onMessage = { m -> scope.launch { snackbar.showSnackbar(m) } },
             )
         }
-        books.bookFor.value?.let { id -> BookSheet(id, onOpen = onOpen, onDismiss = { books.bookFor.value = null }, onSelect = { books.picked.value = setOf(id) }) }
+        books.bookFor.value?.let { id -> BookSheet(id, onOpen = onOpen, onDismiss = { books.bookFor.value = null; actionsStep = null }, onSelect = { books.picked.value = setOf(id) }, startStep = actionsStep) }
         if (showBooks) BooksOverlays(books, remember(videos) { videos.filter { it.meta.isBook } }, query, snackbar, bookFolders)
 
         // Held in the Library: the sheet's first row starts picking several, with this one picked.
@@ -968,8 +993,9 @@ fun HomeScreen(
         }
         actionsFor?.let { id ->
             VideoActionsSheet(
-                id, inPlaylist = actionsInPlaylist, pending = actionsMeta, onDismiss = { actionsFor = null },
+                id, inPlaylist = actionsInPlaylist, pending = actionsMeta, onDismiss = { actionsFor = null; actionsStep = null },
                 onSelect = if (showLibrary) ({ lib.startPicking(id) }) else null,
+                startStep = actionsStep,
             )
         }
 
@@ -1093,6 +1119,8 @@ internal fun VideoRow(v: Article, onMore: (String) -> Unit, onLongPress: (String
                 // In search and Every article, where it lives, since the folder is not open.
                 FolderTree.where(folder).takeIf { it.isNotEmpty() },
                 byLine(v).takeIf { it.isNotBlank() },
+                // How long a read it is, or how far you are and what is left. A row with a ring shows that instead.
+                if (v.done || progress != null) null else RowLines.reading(v.placeWord.toDouble(), v.meta.words),
                 v.highlights.size.takeIf { it > 0 }?.let { if (it == 1) "1 highlight" else "$it highlights" },
                 "Done".takeIf { v.done },
                 "Clipped".takeIf { v.clippedAt > 0 },

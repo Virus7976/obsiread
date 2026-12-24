@@ -265,6 +265,8 @@ class MainActivity : ComponentActivity() {
 
     /** Another Obsi app asked to open one of our articles, at a highlight. */
     private fun openFrom(intent: Intent?) {
+        // An answer you asked for, from another app's search: its Ask page.
+        if (Links.takeAsk(this, intent)) return
         if (intent?.getBooleanExtra(app.obsi.core.speech.ReadAloudService.EXTRA_OPEN, false) == true) {
             intent.removeExtra(app.obsi.core.speech.ReadAloudService.EXTRA_OPEN)
             app.obsi.core.speech.ReadAloud.peek()?.ui?.value?.docId?.takeIf { it.isNotBlank() }?.let {

@@ -143,8 +143,10 @@ internal fun feedPostLine(f: FreshItem, now: Long = System.currentTimeMillis()):
 /** "12 posts · checked 5m ago": what the feed has and when it was last looked at. No "0 posts". */
 internal fun followedLine(feed: Feed, now: Long = System.currentTimeMillis()): String {
     val posts = feed.items.size.takeIf { it > 0 }?.let { if (it == 1) "1 post" else "$it posts" }
+    // How many you have not seen yet, so the feed worth opening stands out.
+    val fresh = if (feed.items.isEmpty()) 0 else { val seen = feed.seen.toHashSet(); feed.items.count { it.link !in seen } }
     val checked = ago(feed.checkedAt, now).takeIf { it.isNotBlank() }?.let { if (it == "now") "checked just now" else "checked $it ago" }
-    return listOfNotNull(posts, checked, if (feed.autoSave) "saves new posts" else null).joinToString(" · ")
+    return listOfNotNull(posts, if (fresh > 0) "$fresh new" else null, checked, if (feed.autoSave) "saves new posts" else null).joinToString(" · ")
 }
 
 /** A feed you follow. A tap shows its posts; a hold opens its actions; Stop unfollows it. */
