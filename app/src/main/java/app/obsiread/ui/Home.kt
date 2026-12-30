@@ -446,7 +446,15 @@ fun HomeScreen(
     var holdOpen by remember { mutableStateOf(false) }
     var actionsStep by remember { mutableStateOf<String?>(null) }
     // The same item can be in two lists at once (Pick up and the library), so the key carries the list too.
-    val holdAt: (String, String) -> Unit = { list, id -> holdId = list + ":" + id; holdOpen = true }
+    // A hold on a book or library item opens its full sheet at once, the same as ⋮: the small menu in front of it
+    // only added a step, and its closing could eat the first tap on the sheet. Feed posts keep their menu.
+    val holdAt: (String, String) -> Unit = { list, id ->
+        val v = byId[id]
+        if (v != null) {
+            actionsStep = null
+            if (v.meta.isBook) books.bookFor.value = id else { actionsInPlaylist = false; actionsFor = id }
+        } else { holdId = list + ":" + id; holdOpen = true }
+    }
     fun holdIn(list: String): (String) -> Unit = { holdAt(list, it) }
     val holdMenu: @Composable (String, String) -> Unit = { list, id ->
         if (holdId == list + ":" + id) VideoHoldMenu(
