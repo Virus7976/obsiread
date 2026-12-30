@@ -1,0 +1,3 @@
+- Hold a book or an article to open its full menu at once, the same as before. The small menu in front of it is gone, and the menu's buttons work again.
+- Deep analyses and their books read like a short book: chapters by idea, never a play-by-play, lists only where they add something.
+- Context on a highlight is short: who says it, what came just before, why it is worth keeping, and an answer to your own note. No trivia.
