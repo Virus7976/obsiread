@@ -1,3 +1,9 @@
 - Hold a book or an article to open its full menu at once, the same as before. The small menu in front of it is gone, and the menu's buttons work again.
 - Deep analyses and their books read like a short book: chapters by idea, never a play-by-play, lists only where they add something.
 - Context on a highlight is short: who says it, what came just before, why it is worth keeping, and an answer to your own note. No trivia.
+- Hold a book or an article to open its full menu at once, the same as before. The small menu in front of it is gone, and the menu's buttons work again.
+- Deep analyses and their books read like a short book: chapters by idea, never a play-by-play, lists only where they add something.
+- Context on a highlight is short: who says it, what came just before, why it is worth keeping, and an answer to your own note. No trivia.
+- The card that popped up with your highlights from the chapter is gone: it covered the page.
+- New setting, Pause while looking up: Listen pauses while you look up a word and goes on after.
+- Long analyses come out whole and cost less (see ObsiTube).
