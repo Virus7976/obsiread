@@ -2,7 +2,6 @@ package app.obsiread.ui
 
 import app.obsiread.data.BookPace
 import app.obsiread.data.BookLook
-import app.obsiread.data.ChapterEnd
 import app.obsi.core.export.AnalyzeMenuItem
 import app.obsi.core.export.AnalyzeState
 import app.obsi.core.export.rememberAnalyzeState
@@ -456,7 +455,6 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     // A picture tapped on the page, full screen: its place in the text and where it was drawn.
     var zoomed by remember(videoId) { mutableStateOf<Pair<Int, android.graphics.RectF>?>(null) }
     // Your highlights from the chapter just finished, on a card over the page.
-    var chapterCard by remember(videoId) { mutableStateOf<ChapterEnd.Card?>(null) }
     val thing = if (video.meta.isBook) "book" else if (video.meta.doc) "file" else "page"
     LaunchedEffect(searching) {
         tview?.searching = searching
@@ -606,22 +604,6 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
                 editingId = null
                 app.library.edit(videoId) { cur -> cur.copy(highlights = (cur.highlights.filterNot { h -> was.any { it.id == h.id } } + was).sortedBy { it.w0 }) }
             }
-        }
-    }
-    // The chapter-end card: read on into the next chapter of a book and your highlights from the one you finished
-    // show on a small card. Never for a jump, a search hit or the first moment after opening.
-    val chapterStarts = remember(heads) { ChapterEnd.chapters(heads.map { it.level to it.word }) }
-    LaunchedEffect(videoId, chapterStarts) {
-        if (!(video.meta.isBook || video.meta.doc) || chapterStarts.size < 2) return@LaunchedEffect
-        var last = -1
-        androidx.compose.runtime.snapshotFlow { if (measuring || seekHold || !movedSinceOpen) -1 else lookWord }.collect { w ->
-            if (w < 0) { last = -1; return@collect }
-            chapterCard?.let { c -> if (ChapterEnd.stale(c, w)) chapterCard = null }
-            val range = if (last >= 0) ChapterEnd.finished(chapterStarts, last, w) else null
-            last = w
-            if (range == null || editingId != null || speedFrom != null || paraFrom != null || searching) return@collect
-            val hs = ChapterEnd.highlightsIn(app.library.get(videoId)?.highlights.orEmpty(), range)
-            if (hs.isNotEmpty()) chapterCard = ChapterEnd.Card(heads.firstOrNull { it.word == range.first }?.text, hs, w, range)
         }
     }
     /** Goes to the next of [words] after this place, round to the first. [none]: said when there is no other. */
@@ -1106,25 +1088,6 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
         )
         PageListenPlayer(pageListen, Modifier.align(Alignment.BottomCenter).padding(bottom = listenLift), showBar = editingId == null, noun = thing)
 
-        // The chapter-end card rises from the bottom edge, above the bars and the player, and goes back down.
-        val stillCard = reduceMotion()
-        AnimatedVisibility(
-            visible = chapterCard != null && editingId == null,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = listenLift + (if (listenActive) 76.dp else 12.dp)),
-            enter = if (stillCard) fadeIn() else androidx.compose.animation.slideInVertically(spring(0.85f, 500f)) { it } + fadeIn(),
-            exit = if (stillCard) fadeOut() else androidx.compose.animation.slideOutVertically(spring(1f, 600f)) { it } + fadeOut(),
-        ) {
-            var lastCard by remember { mutableStateOf(chapterCard) }
-            chapterCard?.let { lastCard = it }
-            lastCard?.let { c ->
-                ChapterEndCard(
-                    c,
-                    onJump = { h -> chapterCard = null; if (h.w0 >= 0) goWord(h.w0) },
-                    onMore = { chapterCard = null; showHighlights = true },
-                    onDismiss = { chapterCard = null },
-                )
-            }
-        }
 
         // The headings in the phone's own pull-up sheet. The one you are in is marked, and a tap jumps there.
         if (showContents) {
