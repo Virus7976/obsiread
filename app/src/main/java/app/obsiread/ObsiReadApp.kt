@@ -1473,13 +1473,19 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         val a = library.get(id) ?: return
         if (shown(listOf(a)).isEmpty()) return
         val next = queue.ids.value.firstOrNull { it != id }?.let { library.get(it) }?.takeIf { shown(listOf(it)).isNotEmpty() }
+        // Said a new way each time (Settings › Notifications › Wording); the lock screen keeps "Finished reading".
+        val full = app.obsi.core.notify.NoticeRules.itemTitle(a.meta.title, false, "Finished")
+        val said = app.obsi.core.notify.ObsiWords.say(
+            this, app.obsi.core.notify.NoticePools.READ_DONE, app.obsi.core.notify.NoticePools.readDone,
+            app.obsi.core.notify.NoticePools.item(a.meta.title, full, next?.meta?.title),
+        )
         app.obsi.core.notify.ItemNotices.post(
             this,
             app.obsi.core.notify.ItemNotice(
                 id = app.obsi.core.notify.NoticeIds.DONE,
                 tag = id,
-                title = "Finished",
-                text = app.obsi.core.notify.NoticeRules.itemTitle(a.meta.title, false, "Finished"),
+                title = said?.title ?: "Finished",
+                text = said?.text ?: full,
                 lockTitle = "Finished reading",
                 open = app.obsi.core.notify.ObsiNotify.openItem(this, id),
                 reply = app.obsi.core.notify.NoticeReply(KIND_THOUGHT, id, label = "Add a thought", hint = "What stayed with you?"),
