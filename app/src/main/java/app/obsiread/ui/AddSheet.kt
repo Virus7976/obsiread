@@ -73,6 +73,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
@@ -171,6 +173,45 @@ fun AddSheet(initial: String?, prefill: String? = null, onDismiss: () -> Unit) {
         }
     }
 
+    // A note from your Obsidian vault: one search over every note, newest first, then one tap.
+    val settingsNow by app.settings.state.collectAsState()
+    val vault = settingsNow.linkedVault(settingsNow.vault)
+    var vaultPick by remember { mutableStateOf(false) }
+    fun addVault(path: String) {
+        val v = vault ?: return
+        error = null
+        busyText = "Reading the note…"
+        busy = true
+        app.appScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            runCatching { app.addVaultNote(v, path) }
+                .onSuccess { id -> if (open.get()) { onDismiss(); nav.openVideo(id) } else toast("Added: " + (app.library.get(id)?.meta?.title ?: "the note")) }
+                .onFailure { if (open.get()) error = HttpWords.error(it, "Could not read that note.") else toast(HttpWords.error(it, "Could not read that note.")) }
+            busy = false
+            busyText = "Reading the page…"
+        }
+    }
+    if (vaultPick && vault != null) {
+        val indexes by app.vaults.indexes.collectAsState()
+        val scanning by app.vaults.busy.collectAsState()
+        // Read the vault again when the list is old, so a note made a minute ago is there.
+        LaunchedEffect(vault) { app.vaults.refresh(vault) }
+        val added = remember(indexes) {
+            app.library.articles.value.filter { it.meta.vaultName == vault }.map { it.meta.vaultPath.lowercase() }.toHashSet()
+        }
+        val items = remember(indexes, added) {
+            indexes[vault]?.notes.orEmpty().sortedByDescending { it.mtime }.map { n ->
+                PickItem(n.path, n.name, n.folder, if (n.path.lowercase() in added) "Added" else "")
+            }
+        }
+        QuickPick(
+            "From your vault", items, null,
+            onPick = { vaultPick = false; addVault(it.id) },
+            onDismiss = { vaultPick = false },
+            placeholder = "Find a note",
+            empty = if (scanning.containsKey(vault)) "Reading your vault…" else "No notes in $vault.",
+        )
+    }
+
     // A saved list from Pocket, Instapaper, Omnivore, Readwise, Raindrop or a browser's bookmarks.
     val pickList = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -216,6 +257,8 @@ fun AddSheet(initial: String?, prefill: String? = null, onDismiss: () -> Unit) {
                         if (text.isNullOrBlank()) error = "The clipboard is empty." else { input = text; go(text) }
                     }
                 } else ListRow(Icons.Rounded.RssFeed, "Follow this site", subtitle = "New posts show on Home") { if (!busy) follow(input) }
+                // A note from the vault: searched by name, no folders to walk through.
+                if (input.isBlank() && vault != null) ListRow(Icons.Rounded.Diamond, "From your vault", subtitle = "Find a note in $vault") { if (!busy) vaultPick = true }
                 // A PDF, a book or another file: from the phone, or one saved in another app.
                 ListRow(Icons.Rounded.Description, "Add a file") { if (!busy) pickPdf.launch(docTypes) }
                 // Years of saved pages from another app come along in one go.

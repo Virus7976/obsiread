@@ -558,6 +558,20 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
     suspend fun addDocFromUri(uri: android.net.Uri, name: String?): String = addDocFrom(uri, name).first
 
     /**
+     * Adds a note from the linked vault, picked by its place in the vault. It is linked to its file at once, so an
+     * edit in Obsidian shows in the reader without any guessing by name. A note added before is only opened.
+     */
+    suspend fun addVaultNote(vault: String, path: String): String {
+        val ref = vaults.index(vault)?.notes?.firstOrNull { it.path == path } ?: throw java.io.IOException("That note is not in the vault any more.")
+        library.articles.value.firstOrNull { it.meta.vaultName == vault && it.meta.vaultPath.equals(path, ignoreCase = true) }?.let { return it.meta.id }
+        val uri = android.net.Uri.parse(ref.uri)
+        val id = addDocFrom(uri, path.substringAfterLast('/')).first
+        val mtime = withContext(Dispatchers.IO) { VaultFiles.mtime(this@ObsiReadApp, uri) } ?: 0L
+        library.edit(id) { it.copy(meta = it.meta.copy(vaultName = vault, vaultPath = ref.path, vaultMtime = mtime)) }
+        return id
+    }
+
+    /**
      * Like [addDocFromUri], and says whether it is new: false when the file was in the library already.
      * With [toBooks] the file goes to the Books tab, whatever its type; one already in the library moves there.
      */
