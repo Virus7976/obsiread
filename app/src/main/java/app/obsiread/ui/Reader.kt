@@ -213,6 +213,7 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -287,6 +288,18 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     var headerHidden by remember { mutableStateOf(false) }
     var topRowHeight by remember { mutableStateOf(0) }
     var reloads by remember(videoId) { mutableIntStateOf(0) }
+    // A note from the vault follows the vault: edited there, the new text shows here within a few seconds, with
+    // your place and highlights kept. Looked at only while the reader is in front.
+    val readerOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(videoId) {
+        launch { app.noteUpdated.collect { if (it == videoId) reloads++ } }
+        readerOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) {
+                app.syncVaultNote(videoId)
+                kotlinx.coroutines.delay(3_000)
+            }
+        }
+    }
     var showReading by remember { mutableStateOf(false) }
     // A PDF can also be looked at as pages, as it was made.
     var showPages by remember { mutableStateOf(false) }

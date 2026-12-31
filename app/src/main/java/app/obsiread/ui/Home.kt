@@ -256,6 +256,8 @@ fun HomeScreen(
     val highlightKey = remember(videos) { videos.sumOf { a -> a.highlights.sumOf { 31L * it.id.hashCode() + it.text.length } } }
     // Only while Home is on screen: the screen stays built behind other apps, and this asks the other apps.
     val homeOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    // Notes read from the vault catch up when you come back to the app, so their saved audio follows your edits too.
+    LaunchedEffect(homeOwner) { homeOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { app.syncVaultNotes() } }
     val dueCount by androidx.compose.runtime.produceState(0, highlightKey, reviewCards, vocabWords, settings.reviewNewPerDay, settings.reviewMaxPerDay, homeOwner) {
         homeOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             while (true) {

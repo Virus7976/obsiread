@@ -58,9 +58,16 @@ data class ArticleMeta(
     val pageImage: String = "",
     /** A file added as a book (a PDF, FictionBook, comic, text): it lives in the Books tab. An EPUB always does. */
     val inBooks: Boolean = false,
+    /**
+     * A note from a linked vault: the vault, the note's path in it and when the file last changed as read. The
+     * note is read again when it changes there (ObsiReadApp.syncVaultNote). Empty for everything else.
+     */
+    val vaultName: String = "",
+    val vaultPath: String = "",
+    val vaultMtime: Long = 0L,
 ) {
     /** This new reading of the file, with the details you set by hand kept. Only what comes from the text is new. */
-    fun keepEdits(old: ArticleMeta): ArticleMeta = if (!old.edited) this
+    fun keepEdits(old: ArticleMeta): ArticleMeta = if (!old.edited) copy(vaultName = old.vaultName, vaultPath = old.vaultPath, vaultMtime = old.vaultMtime)
         else old.copy(words = words, site = site, doc = doc, docExt = docExt, docPath = docPath, bookVer = bookVer)
 
     /** True for a book: an EPUB, or any file added as a book. It lives in the Books tab. */

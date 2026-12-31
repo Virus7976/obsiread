@@ -1060,6 +1060,83 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
         saveReread(a.meta.id, meta, html)
     }
 
+    // ---------- notes from the vault ----------
+
+    /** The id of a note that was just brought up to date from the vault, so an open reader shows the new text. */
+    val noteUpdated = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
+    private val noteLock = kotlinx.coroutines.sync.Mutex()
+    /** Notes with no match in the vault, and the vault scan they were looked for in, so they are not looked for every time. */
+    private val noVaultNote = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private fun isNote(a: Article) = a.meta.doc && a.meta.docExt.lowercase() in setOf("md", "markdown")
+
+    /**
+     * Finds the vault note a note in the library was read from: the same name, and the same text (or, when only one
+     * note has the name, the same start, for a note edited since). Never by name alone, so another file that
+     * happens to share a name is never read in its place.
+     */
+    private fun linkVaultNote(a: Article): Article? {
+        val scans = vaults.indexes.value.values.sumOf { it.scannedAt }
+        if (noVaultNote[a.meta.id] == scans) return null
+        val mine = app.obsiread.data.DocStore.file(this, a.meta.id)?.let { runCatching { it.readBytes() }.getOrNull() } ?: return null
+        val name = a.meta.title.trim()
+        val hits = vaults.indexes.value.flatMap { (v, idx) ->
+            idx.notes.filter { it.path.substringAfterLast('/').removeSuffix(".md").equals(name, ignoreCase = true) }.map { v to it }
+        }
+        fun bytes(r: NoteRef) = runCatching { contentResolver.openInputStream(android.net.Uri.parse(r.uri))?.use { it.readBytes() } }.getOrNull()
+        val exact = hits.firstOrNull { bytes(it.second)?.contentEquals(mine) == true }
+        val head = minOf(300, mine.size)
+        val close = exact ?: hits.singleOrNull()?.takeIf { h -> bytes(h.second)?.let { it.size >= head && it.copyOf(head).contentEquals(mine.copyOf(head)) } == true }
+        if (close == null) { noVaultNote[a.meta.id] = scans; return null }
+        val (v, ref) = close
+        // The same text: up to date now. Edited since: it is read again at once.
+        val mtime = if (exact != null) VaultFiles.mtime(this, android.net.Uri.parse(ref.uri)) ?: 0L else 0L
+        library.edit(a.meta.id) { it.copy(meta = it.meta.copy(vaultName = v, vaultPath = ref.path, vaultMtime = mtime)) }
+        return library.get(a.meta.id)
+    }
+
+    /**
+     * Brings a note read from the vault up to date. When its file, or a picture or drawing in it, changed in the vault,
+     * the note is read again: highlights move with their words, your place stays, and saved audio is made again for
+     * the changed sentences only. True when it changed. When nothing changed it costs one look at the file's date,
+     * so the reader runs it every few seconds.
+     */
+    suspend fun syncVaultNote(id: String): Boolean = withContext(Dispatchers.IO) {
+        val first = library.get(id)?.takeIf { isNote(it) } ?: return@withContext false
+        if (!noteLock.tryLock()) return@withContext false
+        try {
+            val a = if (first.meta.vaultPath.isBlank()) linkVaultNote(first) ?: return@withContext false else first
+            val ref = vaults.indexes.value[a.meta.vaultName]?.notes?.firstOrNull { it.path.equals(a.meta.vaultPath, ignoreCase = true) }
+                ?: return@withContext false
+            val uri = android.net.Uri.parse(ref.uri)
+            val mtime = VaultFiles.mtime(this@ObsiReadApp, uri) ?: return@withContext false
+            val dir = app.obsiread.data.DocStore.pictureDir(this@ObsiReadApp, id)
+            val pictures = VaultFiles.changedSources(this@ObsiReadApp, dir)
+            if (mtime == a.meta.vaultMtime && pictures.isEmpty()) return@withContext false
+            if (mtime != a.meta.vaultMtime) app.obsiread.data.DocStore.copy(this@ObsiReadApp, uri, id, a.meta.docExt) ?: return@withContext false
+            VaultFiles.forget(dir, pictures)
+            rebuildDoc(a)
+            library.edit(id) { it.copy(meta = it.meta.copy(vaultMtime = mtime)) }
+            noteUpdated.tryEmit(id)
+            app.obsi.core.speech.ReadAloud.peek()?.let { listen ->
+                if (listen.hasKept(id)) listenDoc(id)?.let { listen.keep(it, prune = true) }
+            }
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            android.util.Log.w("ObsiRead", "Could not bring the note up to date", e)
+            false
+        } finally {
+            noteLock.unlock()
+        }
+    }
+
+    /** Brings every note read from the vault up to date, as when the app comes back to the front. */
+    suspend fun syncVaultNotes() {
+        library.articles.value.filter { isNote(it) && it.meta.vaultPath.isNotBlank() }.forEach { syncVaultNote(it.meta.id) }
+    }
+
     /** Puts a file you picked in place of a book or document whose own file is gone, then reads it again. */
     suspend fun replaceDocFile(id: String, uri: android.net.Uri) {
         val a = library.get(id) ?: return
