@@ -1,0 +1,2 @@
+- Add a page has From your vault: type a few letters of any note in your vault, tap it, and it opens. It stays linked to the note, so edits in Obsidian show here.
+- Pictures pasted into an Excalidraw drawing now show in the drawing, not as grey boxes. Big photos are made smaller so the drawing opens fast.
