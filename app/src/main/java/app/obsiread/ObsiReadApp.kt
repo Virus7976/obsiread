@@ -355,6 +355,10 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
             }
             next
         }
+        // Previous at the very start of an article goes back to the one read before it, and the one you left goes
+        // back to the front of the queue, so Next reads it again.
+        listen.reopen = { id -> listenFrom(id) }
+        listen.onWentBack = { left, started -> queue.putFirst(listOf(left)); queue.nowPlaying(started) }
         // Read aloud to the very end with nothing after it, while you are away: "Finished" with a box for a thought.
         listen.onStoppedAtEnd = { id, _ -> appScope.launch { runCatching { finishedNotice(id) } } }
         // Listening saves your place like reading does, so the article and the queue start there next time.
