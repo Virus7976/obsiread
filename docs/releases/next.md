@@ -1,0 +1,3 @@
+- New Settings › Reading › Pictures in articles: turn it off and every page, Wikipedia article and feed item opens without pictures. Turn pictures on for one page from its ⋮ menu and that page remembers it; the next link you open still follows the setting.
+- Pictures that are off are no longer downloaded, which saves data. Turned on, they load then.
+- New Settings › Look › Hide covers: pick All, Private, Books, Files, Web pages or Wikipedia. A hidden cover shows its letter or the book's name instead, in the library, the Books tab and folder pictures, and is not downloaded.
