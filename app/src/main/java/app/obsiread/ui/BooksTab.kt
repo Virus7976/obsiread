@@ -396,7 +396,7 @@ fun LazyListScope.booksTab(
             items(kids, key = { "bk-f-" + it.lowercase() }) { p ->
                 FolderRow(
                     FolderTree.name(p), folders.label(p, "book", "books"),
-                    folders.coverIds(p).mapNotNull { id -> byId[id]?.meta?.image?.takeIf { it.isNotBlank() } },
+                    shownCovers(folders.coverIds(p).mapNotNull { id -> byId[id]?.meta }),
                     onClick = { st.folder.value = p }, onLongClick = { st.folderFor.value = p },
                     // Books are tall, so their folder pictures are too.
                     thumb = Modifier.width(52.dp).aspectRatio(2f / 3f),
@@ -535,10 +535,12 @@ fun BookCard(b: Article, modifier: Modifier, onOpen: (String) -> Unit, onMore: (
 
 /** The book's own cover, or one made from its name and author in a colour of its own. */
 @Composable
-fun BookCover(b: Article, modifier: Modifier) {
+fun BookCover(b: Article, modifier: Modifier, alwaysShow: Boolean = false) {
     // A cover that cannot be shown (its file is gone, or a type the phone cannot draw) gets the made one.
     var failed by remember(b.meta.image) { mutableStateOf(false) }
-    if (b.meta.image.isNotBlank() && !failed) {
+    // So does one hidden in Settings › Look › Hide covers. [alwaysShow] is for the form where you pick it.
+    val hidden = !alwaysShow && rememberCoverHidden(b.meta)
+    if (b.meta.image.isNotBlank() && !failed && !hidden) {
         coil3.compose.AsyncImage(
             model = b.meta.image, contentDescription = null, contentScale = ContentScale.Crop,
             modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh),

@@ -109,11 +109,18 @@ class ObsiReadApp : Application(), coil3.SingletonImageLoader.Factory, app.obsi.
      * private keys to go by: screens pass [app.obsi.core.lock.PrivateMarks.inLists], so while Private is open
      * the folder's articles show like any other. The default (every mark) is for widgets, sync and the vault.
      */
-    fun inPrivateFolder(a: Article, hidden: Set<String> = app.obsi.core.lock.PrivateMarks.hidden.value): Boolean {
+    fun inPrivateFolder(a: Article, hidden: Set<String> = app.obsi.core.lock.PrivateMarks.hidden.value): Boolean = inPrivateFolder(a.meta, hidden)
+
+    /** [inPrivateFolder] from an item's details alone. */
+    fun inPrivateFolder(m: ArticleMeta, hidden: Set<String> = app.obsi.core.lock.PrivateMarks.hidden.value): Boolean {
         val marks = app.obsi.core.lock.PrivateRules.ids(hidden, FolderTree.KIND)
-        if (marks.isEmpty() || a.meta.shelf.isBlank()) return false
-        return FolderTree.hiddenBy(a.meta.shelf, FolderTree.privatePaths(if (a.meta.isBook) "books" else "articles", marks))
+        if (marks.isEmpty() || m.shelf.isBlank()) return false
+        return FolderTree.hiddenBy(m.shelf, FolderTree.privatePaths(if (m.isBook) "books" else "articles", marks))
     }
+
+    /** True when [m]'s cover is hidden by Settings › Look › Hide covers. It then shows its made tile. */
+    fun coverHidden(m: ArticleMeta, hide: List<String> = settings.value.hideCovers): Boolean =
+        app.obsiread.data.CoverLook.hidden(m, hide) { app.obsi.core.lock.PrivateMarks.isPrivate("article", m.id) || inPrivateFolder(m) }
 
     /**
      * Lists are folders now. Once on each phone, every article and book on a list goes into the folder of the

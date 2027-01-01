@@ -427,9 +427,10 @@ private fun ReaderBody(videoId: String, onBack: () -> Unit) {
     val imageWidth = minOf(style.maxWidthPx, screenW - with(density) { 36.dp.roundToPx() })
 
     // Null for a moment while the saved pictures load, so the page is laid out once with them in.
-    // Hidden pictures still load, so turning them back on does not lay the page out from scratch.
+    // Pictures that are off are not downloaded at all (saves data); turned on, they load then. Off follows
+    // Settings › Reading › Pictures in articles unless this page has its own choice from the ⋮ menu.
     val picturesOn = video.picturesOn(settings)
-    val pictures = rememberPicturesReady(built, imageWidth)?.let { if (picturesOn) it else emptyMap() }
+    val pictures = rememberPicturesReady(built, imageWidth, load = picturesOn)?.let { if (picturesOn) it else emptyMap() }
     // Pictures on or off for this one only. The button changes at once and says what it did; the pictures
     // near your place change first, the rest as you come to them.
     fun togglePictures() {

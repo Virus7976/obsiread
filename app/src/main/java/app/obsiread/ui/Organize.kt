@@ -630,7 +630,7 @@ private fun BookEditStep(v: Article, onBack: () -> Unit, extra: @Composable () -
             Row(Modifier.padding(start = 12.dp)) {
                 Box(Modifier.width(104.dp)) {
                     BookCover(v.copy(meta = m.copy(title = form.title, author = form.author, image = form.image)),
-                        Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)))
+                        Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)), alwaysShow = true)
                     if (gettingCover) androidx.compose.material3.CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), strokeWidth = 2.dp)
                 }
                 Column(Modifier.weight(1f).padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -705,7 +705,7 @@ private fun ArticleEditStep(v: Article, onBack: () -> Unit, extra: @Composable (
             TextButton(onClick = { save() }, enabled = title.isNotBlank()) { Text("Save") }
         })
         Row(Modifier.padding(start = 12.dp)) {
-            ArticleThumb(m.copy(image = image), null, modifier = Modifier.width(120.dp).aspectRatio(4f / 3f).clip(RoundedCornerShape(10.dp)))
+            ArticleThumb(m.copy(image = image), null, modifier = Modifier.width(120.dp).aspectRatio(4f / 3f).clip(RoundedCornerShape(10.dp)), alwaysShow = true)
             Column(Modifier.weight(1f).padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 androidx.compose.material3.OutlinedButton(onClick = {
                     pick.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))

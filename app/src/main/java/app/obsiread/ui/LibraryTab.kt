@@ -395,7 +395,7 @@ private fun LazyListScope.foldersView(st: LibraryState, input: LibraryInput, inS
     items(kids, key = { "lf-f-" + it.lowercase() }) { p ->
         FolderRow(
             FolderTree.name(p), fv.label(p, "article", "articles"),
-            fv.coverIds(p).mapNotNull { id -> byId[id]?.meta?.image?.takeIf { it.isNotBlank() } },
+            shownCovers(fv.coverIds(p).mapNotNull { id -> byId[id]?.meta }),
             onClick = { st.path.value = p }, onLongClick = { st.folderFor.value = p },
         )
     }
