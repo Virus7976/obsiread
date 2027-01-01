@@ -18,6 +18,7 @@ import android.app.Application
 import app.obsi.core.ai.AnalysisBook
 import app.obsi.core.ai.AnalysisBooks
 import app.obsiread.data.Article
+import app.obsiread.data.ArticleMeta
 import app.obsiread.data.Clipper
 import app.obsiread.data.Library
 import app.obsi.core.data.Playlists
